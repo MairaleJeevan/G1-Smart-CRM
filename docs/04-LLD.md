@@ -1,11 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.3  
+**Document Version:** 1.4  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
-**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1) and Section 7 (v0.2): **drafts, proposed for Project Owner review, not approved**. Sections 5, 6 and 8: not started.
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1) and Section 7 (v0.3): **drafts, proposed for Project Owner review, not approved**. Sections 5, 6 and 8: not started.
 
 ### Document History
 
@@ -24,6 +24,7 @@
 | 1.1 | 2026-12-11 | **Section 4 draft (v0.1): authentication and session design**, proposed for Project Owner review; **not approved**. Sections 1 to 3 unchanged. Section 4 records the gaps (G4-1 to G4-8), proposed Section 1 refinements (R-16 to R-19) and inconsistencies (Y-1 to Y-12) it finds in the approved sections, without applying them. |
 | 1.2 | 2026-12-12 | **Section 7 draft (v0.1): frontend architecture**, proposed for Project Owner review; **not approved**. It is based on the UI Step 1 foundation in `frontend/`, and treats Section 4 as a draft throughout. It records principles FE1 to FE12, decisions D7-1 to D7-26, open questions OQ7-1 to OQ7-12, gaps G7-1 to G7-7 in approved documents (not applied), risks RK7-1 to RK7-10 and the test design T-UI-01 to T-UI-34. It also records the investigation of the HydrateFallback test warning and the bundle-size warning, with fixes proposed but not applied. Placed after Section 4, because Sections 5 and 6 are not written yet. Sections 1 to 4 unchanged. |
 | 1.3 | 2026-12-12 | **Section 7 draft (v0.2): review corrections**, proposed for Project Owner review; **not approved**. Three corrections from the Project Owner's review of v0.1: organization membership is recorded as provisional, because FRD open question 5 has no recorded decision (7.9.1, D7-27, G7-8); the CSRF wording distinguishes the browser-managed cookie from JavaScript storage (FE4, 7.8.6, 7.12.2, D7-15); cross-tab principal and session changes are specified (7.7.4, 7.8.3, 7.8.5, new 7.8.7, D7-28, RK7-11, T-UI-35, T-UI-36). Sections 1 to 4 unchanged. |
+| 1.4 | 2026-12-12 | **Section 7 draft (v0.3): same-principal session changes**, proposed for Project Owner review; **not approved**. The approved contracts cannot distinguish two sessions of the same principal, so 7.8.7 no longer claims to detect every session change. It lists the cases that are detected and those that are not, and sets an interim behaviour (D7-29). The gap and the decision needed are G7-9 and OQ7-13, with new risk RK7-12 and test T-UI-37. Sections 1 to 4 unchanged. |
 
 ### Approval Authority (v1.0)
 
@@ -47,7 +48,7 @@
 | 4 | Authentication and session design | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 5 | Background jobs | Not started |
 | 6 | AI: prompts, schemas, tools, client policy, evaluation | Not started |
-| 7 | Frontend architecture | **Draft (v0.2)**, proposed; pending Project Owner review |
+| 7 | Frontend architecture | **Draft (v0.3)**, proposed; pending Project Owner review |
 | 8 | Deployment, configuration and operations | Not started |
 
 Sections appear in numerical order of those written: Section 7 follows Section 4 until Sections 5 and 6 are added.
@@ -5929,7 +5930,7 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 
 # 7. Frontend Architecture
 
-**Section version:** 0.2 (draft)  
+**Section version:** 0.3 (draft)  
 **Status:** **Proposed. Not approved.** Awaiting review by the Project Owner, the sole approving authority. Nothing in this section is in force until the Project Owner approves it. Every decision in it is a proposal (Section 7.18).  
 **Scope:** the single-page application (SPA) of G1 Smart CRM. This covers:
 
@@ -5971,6 +5972,7 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 |---|---|---|
 | 0.1 | 2026-12-12 | First draft for Project Owner review. Frontend architecture over the UI Step 1 foundation. Contents: principles FE1 to FE12; technology and module ownership; shell and routing; design system; API client and error mapping; state boundaries; the authentication integration boundary pending Section 4; permission-aware rendering; forms and tables; accessibility; CSP and browser storage; UI states; testing (T-UI-01 to T-UI-34); performance with a measured bundle analysis; build and deployment integration; traceability. Registers: decision register D7-1 to D7-26; open questions OQ7-1 to OQ7-12; gaps G7-1 to G7-7; risks RK7-1 to RK7-10. Also included: the investigation of the HydrateFallback test warning and the bundle-size warning, with proposed fixes (not applied). No approved section is changed. |
 | 0.2 | 2026-12-12 | Corrections after the Project Owner's review of v0.1. (1) Organization membership: FRD open question 5 is open with a proposed answer and no recorded decision, so the single-organization behaviour is marked provisional (7.9.1; D7-27; G7-8; dependency in 7.21.2); no organization-switching API or screen is designed. (2) CSRF: the value lives only in the API-set, browser-managed `__Host-g1_csrf` cookie; the SPA reads it only to fill `X-CSRF-Token` and never copies it to storage or application state (FE4, 7.8.6, 7.12.2, D7-15, T-UI-18, T-UI-36). (3) Cross-tab principal change: detection, token gating, transition order and the minimum broadcast message set (new 7.8.7; 7.7.4, 7.8.2, 7.8.3, 7.8.5; D7-28; RK7-11; T-UI-35). The approved OQ3-11 answer is kept; no endpoint or server grace period is added. |
+| 0.3 | 2026-12-12 | Same principal, new session. Every sign-in creates a new session (Section 2.5.4, AUTH-API-04), but no approved response identifies the session to the SPA, and the SPA reads neither `sid` nor the CSRF value for detection. 7.8.7 now lists the cases it detects and those it does not, adds a `signed-in` message, and runs the full transition on every known sign-in and on possibly missed messages. A `csrf_failed` logout is handled as a session change (D7-29). The gap is recorded as G7-9 and the decision needed as OQ7-13, with risk RK7-12 and test T-UI-37. T-UI-35 and D7-28 are adjusted, and 7.7.4, 7.8.3 and 7.8.5 are aligned. No endpoint, response field or server behaviour is added. |
 
 ## 7.1 Design Principles
 
@@ -6393,8 +6395,8 @@ No other write is optimistic.
 
 ### 7.7.4 Cache isolation
 
-- The query cache is cleared (`queryClient.clear()`) on sign-in, sign-out, a session ending (401 after refresh) and any change of principal.
-- On a change of principal the order is fixed (7.8.7): protected routes are unmounted first, then in-flight queries are cancelled, then the cache is cleared, and only then is the new principal's data fetched. A tab therefore never renders a previous principal's data, including after it receives, from its own refresh or from another tab, a token that belongs to another session.
+- The query cache is cleared (`queryClient.clear()`) on sign-in, sign-out, a session ending (401 after refresh), any change of principal and any other session change a tab detects (7.8.7).
+- On a change of principal the order is fixed (7.8.7): protected routes are unmounted first, then in-flight queries are cancelled, then the cache is cleared, and only then is the new principal's data fetched. A tab therefore never renders a previous principal's data, including after it receives, from its own refresh or from another tab, a token of another principal's session. A new session of the **same** principal cannot always be detected with the approved contracts; the cases are listed in 7.8.7 (G7-9).
 - Each request records the session generation (7.8.7) in which it started. A result that arrives after the generation has changed is discarded and never written to the cache.
 - Nothing is persisted, so closing the tab leaves no CRM data in the browser. API responses carry `Cache-Control: no-store` (3.7 item 8).
 
@@ -6447,7 +6449,7 @@ The transport's auth hook asks the holder for the token before each request. It 
 3. **Sharing:** after a refresh, the tab posts the new access token and its expiry on a `BroadcastChannel`.
    - A tab waiting for the lock uses that token if it arrived after the waiting tab's own request started, and skips its own refresh.
    - The channel is same-origin and in memory, so the token still never reaches storage.
-   - The message also carries the principal key of 7.8.7. A tab adopts a shared token only when the key equals its own; otherwise it switches principal in the order 7.8.7 sets.
+   - The message also carries the principal key of 7.8.7. A tab adopts a token shared after a refresh only when the key equals its own. Otherwise, and for every token shared after a sign-in, it runs the transition of 7.8.7.
 4. **Sign-out** is also broadcast. Every tab clears its token and query cache and shows the sign-in screen. The messages and their permitted contents are listed in 7.8.7.
 5. **Browser support.** Web Locks and `BroadcastChannel` are available in the current two versions of Chrome, Edge, Firefox and Safari (BRD §7 Usability).
 6. **Proactive refresh** before expiry (for example at 80 % of `expires_in`, only while the tab is visible) is OQ7-5. The reactive path above is always present.
@@ -6486,7 +6488,7 @@ sequenceDiagram
 - **Passwords.** Password fields use the `autocomplete` values `current-password` and `new-password`, so password managers work. Passwords are never kept after submit.
 - **Password policy hint.** The hint shows the approved rule only: at least 10 characters, a letter and a number (AUTH-03). Section 4's normalization proposal (D4-4) is not assumed.
 - **Super Admin MFA.** The MFA token (Section 4 draft) is kept in memory between the password and code steps. A reload discards it, so the user starts again.
-- **Principal kind.** The login response says whether the principal is an organization user or a Super Admin (AUTH-API-04). The SPA opens the matching shell (7.4.2). Section 4's draft says one browser holds one session of either kind (4.8). If another tab signs in, as the other kind or as another user, the shared refresh cookie then belongs to that new session, so this tab's next refresh would return a token of the new session. The tab detects this at its next session message or its next refresh and switches as 7.8.7 describes, without rendering its cached data.
+- **Principal kind.** The login response says whether the principal is an organization user or a Super Admin (AUTH-API-04). The SPA opens the matching shell (7.4.2). Section 4's draft says one browser holds one session of either kind (4.8). If another tab signs in, as the other kind, as another user or as the same user, the shared refresh cookie then belongs to that new session, so this tab's next refresh would return a token of the new session. A change of principal is detected at the next session message or the next refresh, and the tab switches as 7.8.7 describes, without rendering its cached data. A new session of the same principal is detected only in the cases that 7.8.7 lists (G7-9).
 - **CAPTCHA.** Signup, resend verification and forgot password need a CAPTCHA (AUTH-01b). The provider is not chosen. Its effect on the CSP is gap G7-1.
 
 ### 7.8.6 What the SPA never does
@@ -6499,34 +6501,33 @@ sequenceDiagram
 
 ### 7.8.7 Principal and session changes across tabs
 
-**Why it is needed.** The refresh cookie is shared by every tab of the browser (3.5.1). When any tab signs in, as the same user, another user or the other principal kind, the cookie then belongs to the new session. The next refresh in **any** tab returns an access token of that new session. The refresh response carries only `access_token` and `expires_in` (AUTH-API-06), so a tab cannot tell from the response alone whose token it received. This subsection makes sure that no tab renders data of one principal while it holds a token of another.
+**Why it is needed.** The refresh cookie is shared by every tab of the browser (3.5.1). When any tab signs in, as the same user, another user or the other principal kind, the cookie then belongs to the new session. The next refresh in **any** tab returns an access token of that new session. The refresh response carries only `access_token` and `expires_in` (AUTH-API-06), so a tab cannot tell from the response alone whose token it received. This subsection makes sure that no tab renders data of one principal while it holds a token of another. It detects every change of principal. It does **not** detect every new session of the same principal, because the approved contracts give the SPA no way to tell such sessions apart; see "Same principal, new session" below.
 
 It refines the approved OQ3-11 answer (one tab refreshes and shares the new token; no server grace period) and uses only approved endpoints. It adds no endpoint, no server behaviour and no grace period. Like the rest of 7.8, it is not implemented until Section 4 is approved (D7-28).
 
 **Terms.**
 
 - *Principal key:* the principal kind and ID of the tab's current session, written `user:<id>` or `platform_user:<id>`. It is taken from `MeView.id` (ME-API-01) or `PlatformUserView.id` (PLAT-API-12), never by decoding the access token (7.8.6).
-- *Session generation:* a counter in the tab's memory, increased by one on every sign-in, sign-out and change of principal. It is never broadcast.
+- *Principal key:* it identifies the principal, not the session. Two sessions of one principal have the same key.
+- *Session generation:* a counter in the tab's memory, increased by one on every sign-in, sign-out, change of principal and other detected session change. It is never broadcast.
 
-**Detection.** A tab treats its principal as changed when one of these happens:
+**Detection.** A tab detects a change when one of these happens:
 
-1. **Message:** it receives a `token` message whose principal key differs from its own.
+1. **Message:** it receives a `token` message whose principal key differs from its own (a change of principal), or any `signed-in` message (a new session, whatever its principal key).
 2. **Own refresh:** after every successful refresh, the tab calls the "me" endpoint of its current principal kind with the new token, before it releases the token to any waiting request. A different `id` is a change. A 403 `permission_denied` means the principal kind changed (PLAT-06); the tab then calls the other kind's "me" endpoint to learn the new principal. This check does not depend on messages, so it also covers a tab that missed one.
-3. **Back-forward cache:** when the page is restored from the back-forward cache (`pageshow` with `persisted`), it may have missed messages. The tab discards its access token, so its next request refreshes and runs check 2.
+3. **Back-forward cache or resumed page:** the page is restored from the back-forward cache (`pageshow` with `persisted`), or the browser reports that a frozen page has resumed (the Page Lifecycle `resume` event, where supported). The tab may have missed messages, including a `signed-in` message. It treats this as a possible session change: it runs the transition below, then refreshes and runs check 2.
 4. **Sign-out:** it receives a `signed-out` message, or its own refresh fails. It follows the sign-out path of 7.8.4.
-
-If the principal key is unchanged (the same user signed in again in another tab), the tab keeps its cache and uses the new token. No other principal's data is involved.
 
 **Gating.** Between a refresh and its check, the session holder is in the state `verifying`. `getAccessToken()` returns nothing, requests that need a token wait, and no query result is written. Waiting requests are released with the new token only after the check passes.
 
-**Transition order on a change of principal.** The tab takes these steps in this order:
+**Transition order on a change of principal or a detected session change.** The tab takes these steps in this order:
 
 1. The session holder enters the state `switching` and stops handing out tokens.
 2. The session gate at the top of the router replaces the protected route tree (the workspace or the platform shell) with a neutral full-page "Your session changed" loading state. It renders nothing from the query cache. Protected components are unmounted before the next step.
 3. The session generation is increased. In-flight queries are cancelled (`queryClient.cancelQueries()`). Requests waiting for a token are rejected with a client "session changed" error and are not retried. Results of requests already sent, including mutations, are discarded when they arrive (7.7.4).
 4. The query cache is cleared (`queryClient.clear()`). Other session-scoped memory is reset: the assistant panel context, unsaved form state, the stored return path and any MFA token.
 5. The tab adopts the new token (from the message, or by refreshing under the Web Lock) and fetches the new principal's "me" view.
-6. It navigates, replacing the history entry, to the home of the new principal's shell: `/dashboard` or `/platform`. It does not keep the previous path, which may name a record of the previous principal.
+6. It navigates, replacing the history entry, to the home of the new principal's shell: `/dashboard` or `/platform`. It does not keep the previous path, which may name a record of the previous principal. When the principal key is unchanged, it stays on the current path instead, which names a record of the same principal; that data is fetched again.
 7. The gate mounts the protected routes again for the new principal.
 
 If step 5 finds no valid session, the tab follows the sign-out path of 7.8.4.
@@ -6535,15 +6536,75 @@ If step 5 finds no valid session, the tab follows the sign-out path of 7.8.4.
 
 | Message | Payload | Sent when |
 |---|---|---|
-| `token` | Message version, access token, its expiry time, principal key | A tab has signed in, or has refreshed and passed check 2 |
+| `signed-in` | Message version, access token, its expiry time, principal key | A tab has signed in: AUTH-API-04 or AUTH-API-05 created a session |
+| `token` | Message version, access token, its expiry time, principal key | A tab has refreshed and passed check 2 |
 | `signed-out` | Message version | A tab has signed out, or has found that the session ended |
 
 - Nothing else is broadcast: no name, email, role, permission, organization data, CRM record, query data, CSRF value, return path or URL.
 - The principal ID in the key is already the `sub` claim of the access token that the approved OQ3-11 answer shares. The key adds no new data to the channel; it lets a receiving tab decide without an extra API call.
-- Each message is validated on receipt. Malformed or unknown messages are ignored.
+- A receiving tab always runs the transition for a `signed-in` message, even when the principal key equals its own, because every sign-in creates a new session. It adopts a `token` message without the transition only when the key equals its own.
+- Each message is validated on receipt. Malformed messages are ignored. A well-formed message of a type or version this tab does not know (for example, from a newer SPA during a deployment) may report a sign-in. The tab therefore treats it as a possible session change: it does not adopt any token from it, and it runs the transition and refreshes under the Web Lock.
 - The channel is same-origin and in memory; nothing reaches storage (7.12.2).
 
-**Residual case.** A tab that misses messages, for example a frozen background tab, keeps using its own access token until that token expires (at most 15 minutes, AUTH-06). During that time it shows only data of its own principal, fetched with that principal's token. Its next refresh runs check 2, and it switches then (RK7-11).
+**Residual case.** A tab that misses messages, for example a frozen background tab, keeps using its own access token until that token expires (at most 15 minutes, AUTH-06). During that time it shows only data of its own principal, fetched with that principal's token. Its next refresh runs check 2. If the principal changed, it switches then (RK7-11). If only the session changed, it may not detect it (below).
+
+**Same principal, new session (G7-9, OQ7-13).** The following evidence comes from the approved contracts:
+
+- **A sign-in always creates a new session.**
+  - AUTH-API-04 "create[s] a session". The login sequence of Section 2.5.4 calls `auth.create_session`.
+  - A successful login attempt creates at most one session (Section 2.3.2, `auth.login_attempts.consumed_at`). Each session has its own ID (`auth.sessions.id`, the access token's `sid`).
+  - The Section 4 draft agrees: "one session per login" (4.13 C-15).
+  - A same-user sign-in in another tab therefore never reuses the existing session.
+- **Nothing approved says whether that sign-in ends the browser's earlier session.** The Section 4 draft says it does not: the new login replaces the browser's cookies, and the old session's access tokens stay valid until they expire (4.8). This is a draft, and it is not resolved here.
+- **No approved response identifies the session to the SPA.** These responses carry no session identifier:
+  - `LoginResult` (AUTH-API-04) and the AUTH-API-05 response;
+  - the AUTH-API-06 response (`access_token`, `expires_in`);
+  - `MeView` (ME-API-01) and `PlatformUserView` (PLAT-API-12).
+- **The session ID appears only where the SPA may not use it.** It is in the token's `sid` claim, which the SPA does not read (7.8.6). The CSRF cookie value is derived from it (an HMAC of the session ID, 3.5.1), but the SPA reads that value only to fill `X-CSRF-Token` (7.8.6).
+
+With the approved contracts, a tab therefore cannot tell two sessions of the same principal apart. Section 7 does not claim to detect every session change. The cases are:
+
+| Case | Detected | How |
+|---|---|---|
+| A different principal: another user, or the other kind | Yes, always | A message with a different key, or check 2 at the tab's next refresh |
+| The same principal signs in in this tab | Yes | The tab made the sign-in; the cache is cleared (7.7.4) |
+| The same principal signs in in another tab, and this tab receives the `signed-in` message | Yes | Detection 1 |
+| As above, but this tab missed the message, and the browser reports a back-forward cache restore or a resume | Yes, as a possible change | Detection 3 |
+| As above, but this tab missed the message and the browser reports nothing | **No** | – |
+| A sign-out and a new sign-in by the same principal elsewhere in the browser, while this tab missed both messages | **No** | – |
+| A logout attempted from this tab while it still holds the earlier session's token | Yes, when the logout is refused | 403 `csrf_failed` (interim rule 3) |
+
+**What an undetected case means.**
+
+- The tab keeps showing the same principal's data, fetched under the earlier session.
+- It never shows another principal's data, because every token change is still verified by check 2.
+- Every request carries one token, and the API authorizes it against that token's session (3.5.2).
+- The tab uses the earlier session's access token until it expires (at most 15 minutes). Its next refresh then moves it to the new session without detecting the change.
+- Data that the user expected a sign-out to remove can still be shown in that tab (RK7-12).
+
+**Interim behaviour (D7-29), until OQ7-13 is decided:**
+
+1. **Every known sign-in is a new session.** The signing-in tab clears its cache before rendering (7.7.4). Every tab that receives `signed-in` runs the full transition, even when the principal key is unchanged. Same-principal data is therefore never kept across a sign-in that a tab knows about.
+2. **Possibly missed messages cause the same transition.** This applies to detection 3 and to unknown message types or versions.
+3. **A refused logout is a detected session change.** A logout from a tab that still holds the earlier session's token is refused with 403 `csrf_failed`, because the CSRF value must match the session (3.5.1; Section 4 draft 4.6.7). The tab then:
+   1. runs the transition;
+   2. refreshes under the Web Lock and runs check 2;
+   3. if the principal is unchanged, repeats the logout once with the new token, which signs out the browser's current session;
+   4. if the principal differs, does not sign out that principal's session; it shows the new principal's shell with a "Your session changed" notice.
+
+   If any of these steps fails, the tab clears its local state and shows the sign-in screen.
+4. **No new data is broadcast and no token claim is read.** The messages stay as listed above. Cache isolation between principals and the transition order are unchanged.
+
+**What would close the gap.** One Project Owner decision (OQ7-13), choosing one of:
+
+- **(a) A change to the approved Section 3 contracts** that gives the SPA an opaque session reference, for example in the AUTH-API-04, AUTH-API-05 and AUTH-API-06 responses. It need not be the session ID itself. The SPA would compare references after every sign-in and refresh, and 7.8.6 would stay unchanged.
+- **(b) A decision that the SPA may compare the whole CSRF cookie value, without parsing it, as a session marker.**
+  - This needs no API change.
+  - It relaxes the rule of 7.8.6 that the cookie is read only to fill `X-CSRF-Token`.
+  - A change of the server's CSRF key would also change the value. That would cause a false detection, which is the safe direction.
+- **(c) Acceptance of residual risk RK7-12** as stated.
+
+A Section 4 decision on whether a new sign-in revokes the browser's earlier session (the 4.8 row) would shorten the time the earlier session's tokens stay valid. On its own, it would not let the SPA tell the sessions apart.
 
 ## 7.9 Organization Isolation and Permission-Aware Rendering
 
@@ -6850,7 +6911,7 @@ The transport takes a `fetch` function, so tests replace the network without Moc
 
 ### 7.14.4 Frontend acceptance tests
 
-These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-36 has been run; they are the test design.** T-UI-01 to T-UI-06 correspond to tests that already pass in UI Step 1.
+These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-37 has been run; they are the test design.** T-UI-01 to T-UI-06 correspond to tests that already pass in UI Step 1.
 
 | # | Test | Expected | Requirement |
 |---|---|---|---|
@@ -6888,8 +6949,9 @@ These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-36 has be
 | T-UI-32 | Follow-up outcome | Closing the editor without a choice sends no outcome | 3.8.18 (FC-3 open) |
 | T-UI-33 | Chunk load failure | A missing lazy chunk offers a reload | 7.16.4 |
 | T-UI-34 | Responsive | Navigation, forms and lists work at 390, 834 and 1440 px and at 200 % zoom | UI-05, D7-21 |
-| T-UI-35 | Cross-tab principal change: tab A is signed in as user X with cached lists open. Tab B signs in as user Y; separately, as a Super Admin; separately, again as X. Also with the channel disabled, so that tab A detects the change only at its own refresh. | For Y and the Super Admin: tab A shows the session-changed state, never renders X's cached data with the new token, clears its cache, and lands on the new principal's shell home. For X again: tab A keeps its data. Requests waiting during the change are not retried. Every channel message contains only the fields listed in 7.8.7. | OQ3-11, FE3, D7-28 |
+| T-UI-35 | Cross-tab principal change: tab A is signed in as user X with cached lists open. Tab B signs in as user Y; separately, as a Super Admin; separately, again as X. Also with the channel disabled, so that tab A can detect a change only at its own refresh. | For Y and the Super Admin, with or without the channel: tab A shows the session-changed state, never renders X's cached data with the new token, clears its cache, and lands on the new principal's shell home. For X again, with the channel: tab A runs the same transition, clears its cache and stays on its current path (D7-29). For X again, without the channel: the change is not detected, as 7.8.7 states (G7-9). Requests waiting during the change are not retried. Every channel message contains only the fields listed in 7.8.7. | OQ3-11, FE3, D7-28, D7-29 |
 | T-UI-36 | CSRF value handling: sign in, refresh and sign out; inspect requests, storage, channel messages and console output | The CSRF value appears only in the `X-CSRF-Token` header of the refresh and logout requests, never in web storage, IndexedDB, the Cache API, a channel message or a log; the SPA never writes `document.cookie` | 3.5.1, D3-11 |
+| T-UI-37 | Same principal, new session: tab A is signed in as X with cached lists open; a new tab B opens `/login` and signs in as X. Repeat with tab A frozen and resumed, with tab A restored from the back-forward cache, and with a well-formed message of an unknown type. Then, with tab A holding the earlier session's token, sign out from tab A. | Tab A runs the transition and clears its cache in every case that 7.8.7 marks as detected. The logout either signs out the browser's current session (same principal) or switches with a notice (different principal). No token claim and no CSRF value is used for detection. | D7-29, G7-9 |
 
 ### 7.14.5 Investigation: HydrateFallback warning
 
@@ -7035,6 +7097,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | LLD 3.9.2, D3-34 | No automatic write retry | 7.7.1, 7.10.1, 7.13.4 | T-UI-29, 30 |
 | LLD 3.10.4, 3.1 A9 | No personal data in URLs | 7.4.4, 7.12.3 | T-UI-22 |
 | LLD OQ3-11 (approved answer) | Tab coordination in the SPA | 7.8.3, 7.8.7 | T-UI-27, 35 |
+| LLD 2.5.4, 3.5.1, 3.8.1 (AUTH-API-04 to 06) | A new session per sign-in; no session reference in the responses | 7.8.7 (same principal, new session), G7-9 | T-UI-35, 37 |
 | FRD §20.2 open question 5 (proposed answer, no recorded decision) | One organization per user | 7.9.1 (provisional), G7-8 | – |
 | LLD Section 4 draft 4.12, 4.6.6 (proposed) | 401 handling and refresh | 7.8.4 | T-UI-26 |
 | HLD 17.2 ("WCAG in the frontend LLD") | Accessibility design | 7.11 | T-UI-24 |
@@ -7070,7 +7133,8 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | D7-25 | Lengths counted in Unicode code points | `String.length` | Matches the API's character counting (3.3.3) | Proposed |
 | D7-26 | Submit disabled while a mutation is pending | Allow resubmission | Double submits create duplicates (D3-34) | Proposed |
 | D7-27 | The organization comes only from the session; no organization selector or switching screen | An organization switcher | Matches the proposed answer to FRD open question 5 and the approved contracts (3.1 A1). Provisional until the Project Owner decides that question (G7-8). | Proposed (provisional) |
-| D7-28 | Cross-tab principal changes follow 7.8.7: the principal key from the "me" endpoints; a check after every refresh before the token is released; unmount, cancel, clear, then fetch and navigate, in that order; only `token` and `signed-out` messages | Read `sub` or `sid` from the access token; rely on broadcasts alone | 7.8.6 forbids decisions from token contents; a refresh can cross sessions without any message; the fixed order prevents a render of the previous principal's cache | Proposed (detail of an approved answer) |
+| D7-28 | Cross-tab principal changes follow 7.8.7: the principal key from the "me" endpoints; a check after every refresh before the token is released; unmount, cancel, clear, then fetch and navigate, in that order; only `signed-in`, `token` and `signed-out` messages | Read `sub` or `sid` from the access token; rely on broadcasts alone | 7.8.6 forbids decisions from token contents; a refresh can cross sessions without any message; the fixed order prevents a render of the previous principal's cache | Proposed (detail of an approved answer) |
+| D7-29 | Interim handling of same-principal session changes (7.8.7): every known sign-in is a new session in every tab; possibly missed or unknown messages cause the same transition; a `csrf_failed` logout is a detected session change; no claim to detect every session change | Keep the cache when the principal key is unchanged (v0.2); read `sid`, or use the CSRF value as a marker | The approved contracts cannot tell two sessions of one principal apart (G7-9); clearing is the safe direction | Proposed (interim, until OQ7-13) |
 
 ## 7.19 Open Questions
 
@@ -7088,6 +7152,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | OQ7-10 | Warn Super Admins before the 8-hour session ends? | Yes, 5 minutes before, with the return path kept. Depends on Section 4. | 7.11.1 |
 | OQ7-11 | Frontend coverage gate and tool; accessibility lint plugin | 80 % lines on `src/lib` and `features/*/api.ts` with Vitest's V8 provider (a development dependency); add `eslint-plugin-jsx-a11y` when it supports ESLint 10 | 7.14.2, 7.11.4 |
 | OQ7-12 | Ship all Inter subsets, or Latin only; preload it? | Keep all subsets (they are downloaded only when used); decide on preloading by LCP measurement | 7.15.3 |
+| OQ7-13 | How should the SPA tell two sessions of the same principal apart? Every sign-in creates a new session, but no approved response identifies it (G7-9). | Options: (a) a Section 3 change that adds an opaque session reference to the sign-in and refresh responses; (b) allow the SPA to compare the whole CSRF cookie value as a session marker, which relaxes 7.8.6; (c) accept RK7-12. Proposed: (a), because it keeps 7.8.6 unchanged. D7-29 applies until the Project Owner decides. | 7.8.7, D7-29 |
 
 ## 7.20 Gaps and Proposed Refinements to Approved Documents (not applied)
 
@@ -7101,6 +7166,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | G7-6 | LLD 3.10.2 ("CSP is set on the SPA (Section 7)") and HLD 12.2 (Nginx serves the SPA) | Not a conflict: the policy is defined here, and Nginx delivers it | – | Section 8 configures Nginx with 7.12.1 and 7.16.3 | – |
 | G7-7 | LLD 3.8.18 and FC-3 (open) | The SPA follows 3.8.18 (outcome only on an explicit choice). If FC-3 is rejected, the FRD §13.3 wording would need an unload-time report, which browsers cannot deliver reliably. | KPI 3 accuracy | Decide FC-3; T-UI-32 follows the decision | Project Owner |
 | G7-8 | FRD §20.2 open question 5 and FRD §3.2 | Question 5 ("Can a user belong to more than one organization?") is listed as open, with the proposed answer "No in v1". §3.2 states "A user belongs to one organization" as a field rule. No Project Owner decision on question 5 is recorded in the FRD or the LLD. | The single-organization behaviour of 7.9.1 has no confirmed basis | The Project Owner decides question 5. Until then 7.9.1 is provisional (D7-27). Not resolved here. | Project Owner |
+| G7-9 | LLD 3.8.1 (AUTH-API-04 to 06), 3.8.2 (ME-API-01), PLAT-API-12 and 3.5.1; Section 4 draft 4.8 | Every sign-in creates a new session (Section 2.5.4), but no approved response identifies the session to the SPA, and the SPA may not use `sid` or the CSRF value for detection (7.8.6). Nothing approved says whether a new sign-in ends the browser's earlier session; the Section 4 draft says it does not (4.8). | A tab cannot detect a new session of the same principal when it misses the `signed-in` message (7.8.7) | Decide OQ7-13. Section 4 to state whether a sign-in revokes the browser's earlier session. Not resolved here. | Project Owner |
 
 **Other open decisions of Sections 2 and 3 are not changed.** These include D3-20, D3-24, the partial-success part of D3-38, OQ3-3, OQ3-4, PD-1 to PD-7 and FC-1 to FC-3. Where the SPA depends on one, it shows what the API returns and does not choose an outcome.
 
@@ -7121,6 +7187,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | RK7-9 | CRM data left in the browser of a shared computer | Low / medium | No storage; cache cleared on sign-out; `no-store` responses |
 | RK7-10 | Vulnerable npm dependencies | Medium / medium | Lockfile and `npm ci`; `npm audit` in CI; few runtime dependencies; reviewed additions |
 | RK7-11 | A background tab misses session messages and keeps its previous principal for up to 15 minutes | Low / low | It uses only its own principal's token and data; the check after its next refresh; back-forward cache handling (7.8.7); T-UI-35 |
+| RK7-12 | A new session of the same principal goes undetected in a tab that missed the `signed-in` message. That tab can keep showing the principal's data across a sign-out and sign-in made elsewhere in the browser. | Low / low | Only the same principal's data; transition on `signed-in`, a reported resume and unknown messages; the `csrf_failed` logout rule (D7-29); closed by OQ7-13 |
 
 ### 7.21.2 Dependencies
 
@@ -7128,6 +7195,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 |---|---|---|
 | Section 4 (authentication) | Draft, not approved | Every screen; the session holder; account flows; the platform shell |
 | FRD open question 5 (one organization per user) | Proposed answer "No in v1"; no recorded Project Owner decision | The single-organization behaviour of 7.9.1 (D7-27, G7-8) |
+| OQ7-13 (same-principal session detection) | Open; for Project Owner decision | Whether 7.8.7 can detect every session change (G7-9, D7-29) |
 | Section 5 (jobs) | Not started | Email link paths (G7-2); import and export status values are already in Section 3 |
 | Section 6 (AI) | Not started | AI text grammar (G7-4); AI settings disclosure text (ORG-12) |
 | Section 8 (deployment) | Not started | Nginx headers and CSP nonce, SPA fallback, cache headers, signed link path (G7-3), base URL, CI Node version, local TLS (OQ7-9) |
@@ -7174,11 +7242,12 @@ No change to the UI Step 1 code is made by this draft.
 | Unresolved FRD question not stated as fact (v0.2) | Met: one organization per user is marked provisional (7.9.1, D7-27, G7-8) |
 | CSRF handling consistent (v0.2) | Met: FE4, 7.8.6, 7.12.2 and D7-15 distinguish the browser-managed cookie from JavaScript storage |
 | Cross-tab principal change (v0.2) | Met: detection, gating, transition order and the minimum message set in 7.8.7; OQ3-11 kept; no endpoint or grace period added |
+| Same-principal session change (v0.3) | Met: the cases detected and not detected are listed in 7.8.7; interim behaviour D7-29; gap G7-9; decision needed OQ7-13; no claim that every session change is detected |
 | No approval claimed | Met: status "Proposed" throughout |
 
 ## 7.24 Approval
 
-**Section:** 7 – Frontend Architecture (v0.2, draft)  
+**Section:** 7 – Frontend Architecture (v0.3, draft)  
 **Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No principle in 7.1, decision in 7.18, answer in 7.19 or resolution in 7.20 is in force until the Project Owner decides it.
 
 | Role | Name | Decision | Date |
