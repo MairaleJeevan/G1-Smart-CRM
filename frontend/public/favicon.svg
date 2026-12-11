@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="G1">
+  <rect width="32" height="32" rx="8" fill="#0b1630"/>
+  <path d="M8 8h16v16H8z" fill="none"/>
+  <text x="16" y="21" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700" fill="#ffffff">G1</text>
+  <rect x="9" y="24" width="14" height="2" rx="1" fill="#3b82f6"/>
+</svg>

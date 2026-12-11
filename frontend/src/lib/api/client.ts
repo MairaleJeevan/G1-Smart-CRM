@@ -1,0 +1,167 @@
+/**
+ * Minimal fetch wrapper for the G1 Smart CRM API (LLD Section 3).
+ *
+ * What it does:
+ * - prefixes every path with `/api/v1` on the SPA's own origin (no CORS, D3-40);
+ * - sends and accepts JSON (LLD 3.3.1), never caches (LLD 3.7 item 8), never follows
+ *   redirects (LLD 3.2: the API sends none);
+ * - validates the success envelope and the expected `data` with a Zod schema;
+ * - turns every failure into an `ApiError`, with the ERR-01 code, details and
+ *   reference ID when present (UI-03).
+ *
+ * What it deliberately does not do yet: authentication. No `Authorization` header and
+ * no refresh or CSRF handling are added until LLD Section 4 is approved. The access
+ * token will then be attached here, from memory only (HLD 10.1, ADR-08).
+ */
+import type { z } from 'zod'
+
+import {
+  API_BASE_PATH,
+  successEnvelopeSchema,
+  errorBodySchema,
+  type ApiWarning,
+  type PageMeta,
+} from './contract'
+import { ApiError, CLIENT_ERROR_CODES } from './errors'
+
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+
+/** Query values. Arrays repeat the parameter, as LLD 3.6 requires for multi-value filters. */
+export type QueryValue = string | number | boolean | readonly (string | number)[] | undefined
+export type Query = Readonly<Record<string, QueryValue>>
+
+export interface RequestOptions {
+  readonly method?: HttpMethod
+  readonly query?: Query
+  readonly body?: unknown
+  readonly signal?: AbortSignal
+}
+
+export interface ApiResult<T> {
+  readonly data: T
+  readonly meta: PageMeta | undefined
+  readonly warnings: readonly ApiWarning[]
+}
+
+export interface ApiClient {
+  /** A request answered with the success envelope (200, 201 or 202). */
+  request<S extends z.ZodType>(
+    path: string,
+    schema: S,
+    options?: RequestOptions,
+  ): Promise<ApiResult<z.infer<S>>>
+  /** A request answered with 204 No Content. */
+  requestNoContent(path: string, options?: RequestOptions): Promise<void>
+}
+
+type FetchFn = (input: string, init: RequestInit) => Promise<Response>
+
+export function buildUrl(path: string, query?: Query): string {
+  if (!path.startsWith('/') || path.startsWith('/api/') || path.includes('..')) {
+    throw new Error(`API paths are relative to ${API_BASE_PATH} and start with "/"`)
+  }
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(query ?? {})) {
+    if (value === undefined) continue
+    const values = Array.isArray(value) ? value : [value]
+    for (const item of values) params.append(name, String(item))
+  }
+  const search = params.toString()
+  return `${API_BASE_PATH}${path}${search ? `?${search}` : ''}`
+}
+
+/** A cancelled request (TanStack Query cancels on unmount). Checked by name: realm-safe. */
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+  )
+}
+
+function isJson(response: Response): boolean {
+  return (response.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+function unexpected(response: Response, message: string): ApiError {
+  return new ApiError(
+    response.status,
+    CLIENT_ERROR_CODES.unexpectedResponse,
+    message,
+    [],
+    response.headers.get('x-request-id'),
+  )
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  const body = isJson(response) ? await readJson(response) : undefined
+  const parsed = errorBodySchema.safeParse(body)
+  if (!parsed.success) {
+    return unexpected(response, 'The server returned an unexpected response.')
+  }
+  const { code, message, details, reference_id } = parsed.data.error
+  return new ApiError(response.status, code, message, details, reference_id)
+}
+
+export function createApiClient(fetchFn: FetchFn = (input, init) => fetch(input, init)): ApiClient {
+  async function send(path: string, options: RequestOptions): Promise<Response> {
+    const headers = new Headers({ Accept: 'application/json' })
+    const init: RequestInit = {
+      method: options.method ?? 'GET',
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+    }
+    if (options.body !== undefined) {
+      headers.set('Content-Type', 'application/json; charset=utf-8')
+      init.body = JSON.stringify(options.body)
+    }
+    if (options.signal) init.signal = options.signal
+
+    let response: Response
+    try {
+      response = await fetchFn(buildUrl(path, options.query), init)
+    } catch (error) {
+      if (isAbortError(error)) throw error
+      throw new ApiError(0, CLIENT_ERROR_CODES.network, 'The server could not be reached.')
+    }
+    if (!response.ok) throw await toApiError(response)
+    return response
+  }
+
+  return {
+    async request(path, schema, options = {}) {
+      const response = await send(path, options)
+      if (response.status === 204 || !isJson(response)) {
+        throw unexpected(response, 'The server returned no data.')
+      }
+      const envelope = successEnvelopeSchema.safeParse(await readJson(response))
+      const data = envelope.success ? schema.safeParse(envelope.data.data) : undefined
+      if (!envelope.success || !data?.success) {
+        throw unexpected(response, 'The server returned data in an unexpected format.')
+      }
+      return {
+        data: data.data,
+        meta: envelope.data.meta,
+        warnings: envelope.data.warnings,
+      }
+    },
+
+    async requestNoContent(path, options = {}) {
+      const response = await send(path, options)
+      if (response.status !== 204) {
+        throw unexpected(response, 'The server returned an unexpected response.')
+      }
+    },
+  }
+}
+
+/** The application's client. Tests create their own with a fake `fetch`. */
+export const apiClient = createApiClient()
