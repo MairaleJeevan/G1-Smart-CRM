@@ -1,11 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.1  
+**Document Version:** 1.2  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
-**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1): **draft, proposed for Project Owner review, not approved**. Sections 5–8: not started.
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1) and Section 7 (v0.1): **drafts, proposed for Project Owner review, not approved**. Sections 5, 6 and 8: not started.
 
 ### Document History
 
@@ -22,6 +22,7 @@
 | 0.9 | 2026-12-11 | Finalization review of Sections 2 and 3 on the project owner's instruction. Technical recommendations are recorded as **Project Owner Accepted**; no sign-off by the Principal Architect, Principal Database Architect (Database Owner), Technical Lead, Security Reviewer, Product Owner or Privacy / Legal is assumed. Section 2 v0.6: decision status register (2.14.1); D2-27, AD-1, AD-2, R-1 to R-10 accepted; naming items N-1 to N-3 resolved with explicit names for composite foreign keys, unique constraints and indexes (2.1.2 rule and examples, 2.3, 2.6.2 and T-DB-11 reconciled); Section 3 gaps G3-1, G3-3, G3-6, G3-7 and G3-8 and observation X-5 applied to the schema and functions; `ix_organizations__status_due` added to the index allow-list; `imports` column grant completed; T-DB-34 added. Section 3 v0.8: decision status register (3.13.1); D3-27 changed to the HLD 10.2 option (the worker reads the CSV header); EXP-API-01, IMP-API-01/02 and the AUTH flows updated for the resolved gaps; T-API-66 to T-API-68 added. Product decisions (PD-1 to PD-7, FC-1 to FC-3, D3-20, D3-24, the partial-success part of D3-38, OQ-4, OQ3-3, OQ3-4) remain decision requests with interim defaults. See Sections 2.0.1 and 3.0.1. Section 1 unchanged. |
 | 1.0 | 2026-12-11 | **Governance and approval.** Project governance decision: the Project Owner is the sole approving authority; there are no separate mandatory external approvers or reviewers. Section 2 (v0.6) and Section 3 (v0.8) are approved by the Project Owner on 2026-12-11, subject to the open decision requests in Sections 2.14.1 and 3.13.1. The external reviewer sign-offs in Sections 1.19, 2.16 and 3.16 are marked **Not applicable**. Status and approval tables (2.14.1, 2.16, 3.13.1, 3.16) and the current-status statements are updated to match. No reviewer names or signatures are recorded. **No technical content changed:** architecture, database design, RLS, roles, grants, functions, API contracts, security requirements, tests and open decision requests are unchanged; every open decision request stays open, now decided by the Project Owner. Section 1 is also approved by the Project Owner on 2026-12-11; its content is unchanged and the approved refinements R-1 to R-15 and X-1 to X-6 (Sections 2.15 and 3.15) take precedence over it until they are folded in. Section version numbers (Section 2 v0.6, Section 3 v0.8) are unchanged. |
 | 1.1 | 2026-12-11 | **Section 4 draft (v0.1): authentication and session design**, proposed for Project Owner review; **not approved**. Sections 1 to 3 unchanged. Section 4 records the gaps (G4-1 to G4-8), proposed Section 1 refinements (R-16 to R-19) and inconsistencies (Y-1 to Y-12) it finds in the approved sections, without applying them. |
+| 1.2 | 2026-12-12 | **Section 7 draft (v0.1): frontend architecture**, proposed for Project Owner review; **not approved**. It is based on the UI Step 1 foundation in `frontend/`, and treats Section 4 as a draft throughout. It records principles FE1 to FE12, decisions D7-1 to D7-26, open questions OQ7-1 to OQ7-12, gaps G7-1 to G7-7 in approved documents (not applied), risks RK7-1 to RK7-10 and the test design T-UI-01 to T-UI-34. It also records the investigation of the HydrateFallback test warning and the bundle-size warning, with fixes proposed but not applied. Placed after Section 4, because Sections 5 and 6 are not written yet. Sections 1 to 4 unchanged. |
 
 ### Approval Authority (v1.0)
 
@@ -45,8 +46,10 @@
 | 4 | Authentication and session design | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 5 | Background jobs | Not started |
 | 6 | AI: prompts, schemas, tools, client policy, evaluation | Not started |
-| 7 | Frontend architecture | Not started |
+| 7 | Frontend architecture | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 8 | Deployment, configuration and operations | Not started |
+
+Sections appear in numerical order of those written: Section 7 follows Section 4 until Sections 5 and 6 are added.
 
 The code in this document defines **interfaces and data shapes only**. Method bodies are `...`; no application code is written in this phase.
 
@@ -5916,6 +5919,1190 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 
 **Section:** 4 – Authentication and Session Design (v0.1, draft)  
 **Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No decision in Section 4.17, gap in 4.19.1, refinement in 4.19.2 or resolution in 4.21.2 is in force until the Project Owner decides it.
+
+| Role | Name | Decision | Date |
+|---|---|---|---|
+| Project Owner (sole approving authority) | – | Pending | – |
+
+---
+
+# 7. Frontend Architecture
+
+**Section version:** 0.1 (draft)  
+**Status:** **Proposed. Not approved.** Awaiting review by the Project Owner, the sole approving authority. Nothing in this section is in force until the Project Owner approves it. Every decision in it is a proposal (Section 7.18).  
+**Scope:** the single-page application (SPA) of G1 Smart CRM. This covers:
+
+- technology and folder structure;
+- application shell and routing;
+- design system;
+- API client and error handling;
+- server and client state;
+- the authentication integration boundary;
+- permission-aware rendering;
+- forms and data tables;
+- accessibility and responsive design;
+- browser security, including the Content-Security-Policy that Section 3.10.2 assigns to this section;
+- error, loading, empty and offline states;
+- testing, performance and bundle size;
+- build and deployment integration;
+- traceability, decisions, open questions, risks and dependencies.
+
+**Authority:** BRD v1.2, FRD v1.2, HLD v1.1 and LLD Sections 1 to 3 (approved, LLD v1.0) are authoritative.
+
+- This section consumes the approved API contracts of Section 3. It defines no endpoint, request or response.
+- Section 4 (authentication and session design) is a **draft and not approved**. Where this section depends on it, the dependency is stated, and nothing in Section 4 is treated as decided.
+
+**Not in scope:**
+
+- backend code;
+- screen-by-screen designs of CRM modules (built module by module after approval);
+- Nginx configuration, TLS, secret distribution and CI infrastructure (Section 8);
+- AI prompt and output grammar (Section 6);
+- job behaviour (Section 5).
+
+**Baseline:** the UI Step 1 foundation in `frontend/` (Section 7.22). This section describes it as built and proposes how it grows; it does not change it.
+
+**Sections 1 to 4 are not modified.** Changes this section needs in them, or in the BRD, FRD or HLD, are listed in Section 7.20.
+
+## 7.0 Change Log
+
+| Version | Date | Summary |
+|---|---|---|
+| 0.1 | 2026-12-12 | First draft for Project Owner review. Frontend architecture over the UI Step 1 foundation. Contents: principles FE1 to FE12; technology and module ownership; shell and routing; design system; API client and error mapping; state boundaries; the authentication integration boundary pending Section 4; permission-aware rendering; forms and tables; accessibility; CSP and browser storage; UI states; testing (T-UI-01 to T-UI-34); performance with a measured bundle analysis; build and deployment integration; traceability. Registers: decision register D7-1 to D7-26; open questions OQ7-1 to OQ7-12; gaps G7-1 to G7-7; risks RK7-1 to RK7-10. Also included: the investigation of the HydrateFallback test warning and the bundle-size warning, with proposed fixes (not applied). No approved section is changed. |
+
+## 7.1 Design Principles
+
+| # | Principle | Source |
+|---|---|---|
+| FE1 | **The API is the only authority.** The SPA never decides access, visibility or business rules. Hiding an action (UI-01) is a convenience. Every rule is enforced again by the API, and the SPA is correct only if the API refuses what it should. | HLD 5, 2.3; LLD 3.1 A3, `allowed_actions` note in 3.8.7 |
+| FE2 | **Contracts come only from LLD Section 3.** Each endpoint function and schema in the SPA is copied from the 3.8 catalogue and names its endpoint ID. Nothing is invented or inferred. Unknown response fields are ignored. | LLD 3.2, 3.8 |
+| FE3 | **Identity and organization come only from the session.** The SPA never sends an organization ID or an acting-user ID, never puts an organization in a URL, and never caches data across sessions. | LLD 3.1 A1, FRD VIS-01 |
+| FE4 | **Tokens live in memory only.** No token, personal data or CRM record is written to `localStorage`, `sessionStorage`, IndexedDB, the Cache API or a service worker. | HLD 10.1, ADR-08 |
+| FE5 | **One origin, no third-party runtime.** Scripts, styles, fonts, images and API calls come from the application's own origin. No CDN, analytics or external widget is loaded at run time. | HLD 10.2, LLD 3.10.2, D3-40 |
+| FE6 | **Untrusted text stays text.** CRM fields and AI output are rendered as text through React's escaping. HTML is never injected. AI text uses only the restricted formatting of AI-C10. | FRD AI-C10, HLD 9.7 layer 4 |
+| FE7 | **Server state has one owner.** Data from the API lives only in the TanStack Query cache. It is not copied into component or global stores. | – |
+| FE8 | **Errors are visible and traceable.** Every failure shows a plain-language message and, when the API sent one, the reference ID. | FRD UI-03, ERR-01 |
+| FE9 | **Accessible by default.** WCAG 2.1 level AA is a build requirement, not a later pass. | BRD §7 Usability, FRD UI-07 |
+| FE10 | **Feature modules are isolated.** A feature module uses another only through that module's public entry, mirroring the backend module boundaries. | HLD 2.4 |
+| FE11 | **No write is repeated by the client.** Mutations are never retried or queued automatically, because v1 has no idempotency keys. | LLD 3.9.2, D3-34 |
+| FE12 | **No mock data in the product.** Screens show only API data, or an honest empty, waiting or unavailable state. Test fixtures never ship in the bundle. | Project instruction (UI Step 1) |
+
+## 7.2 Architecture and Technology Decisions
+
+### 7.2.1 Architecture
+
+The SPA is a client-rendered React application built into static files. It runs from the same origin as the API:
+
+- **Production:** Nginx serves `dist/` and proxies `/api` (HLD 12.2).
+- **Development:** the Vite development server proxies `/api` to the backend.
+
+There is no server-side rendering and no Node.js process in the production topology.
+
+```mermaid
+flowchart LR
+    subgraph Browser
+      UI[Pages and feature components]
+      RQ[TanStack Query cache]
+      AC[API client: envelope, ERR-01, auth hook]
+      AU[Session holder: access token in memory]
+    end
+    NG[Nginx: SPA files, CSP and headers, /api proxy]
+    API[API service /api/v1]
+    UI --> RQ --> AC
+    AC --> AU
+    AC -->|same origin| NG --> API
+```
+
+### 7.2.2 Technology
+
+Status values:
+
+- **Implemented** means present in UI Step 1.
+- **Proposed** means not installed. It is added with the first feature that needs it, after approval of this section.
+
+| Concern | Choice | Status | Reason |
+|---|---|---|---|
+| Language | TypeScript 6.0. The `strict` family is on, plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noImplicitReturns`, `noPropertyAccessFromIndexSignature`, `noUnused*`, `noFallthroughCasesInSwitch`, `erasableSyntaxOnly` and `verbatimModuleSyntax`. | Implemented | FRD §19 consistency; type errors caught before review |
+| UI library | React 19.3 | Implemented | HLD 3 (React + TypeScript) |
+| Build | Vite 8 (Rolldown), output target `es2023`, no production source maps | Implemented | Fast builds; static output for Nginx; the BRD browser list supports ES2023 |
+| Styling | Tailwind CSS 4.3 with design tokens in `src/index.css` | Implemented | Approved UI direction |
+| Components | shadcn/ui source copied into `src/components/ui`, built on Radix primitives (`radix-ui`), with icons from `lucide-react` | Implemented (button, sheet) | Accessible primitives (focus trap, keyboard, ARIA) owned as source |
+| Routing | React Router 8.5 data router (`createBrowserRouter`), library mode | Implemented | Nested layouts, error elements, lazy routes, `useBlocker` |
+| Server state | TanStack Query 5 | Implemented (defaults only) | Caching, invalidation, polling (3.9.3), cancellation |
+| Validation | Zod 4 | Implemented (transport schemas) | Runtime checks of API responses; form schemas |
+| Forms | React Hook Form with `@hookform/resolvers` (Zod) | Proposed | Uncontrolled inputs; field errors (UI-02) |
+| Client state | React state and context; Zustand only under the criterion in 7.7.3 | Proposed (Zustand not installed) | Most state is server state or URL state |
+| Fonts | Inter variable, bundled locally (`@fontsource-variable/inter`) | Implemented | No third-party font host (FE5) |
+| Unit and component tests | Vitest 5, Testing Library, jsdom | Implemented | – |
+| End-to-end and accessibility tests | Playwright and axe-core | Proposed | Real browsers (BRD browser list); CSP enforced; WCAG checks |
+| Lint and format | ESLint 10 `strictTypeChecked` and `stylisticTypeChecked`, react-hooks, react-refresh, zero warnings; Prettier with Tailwind class sorting | Implemented | – |
+| Accessibility lint | `eslint-plugin-jsx-a11y` | **Not available**: it supports ESLint ≤ 9 | Interim controls in 7.11.4 |
+| Dates, numbers and money | `Intl.DateTimeFormat` and `Intl.NumberFormat`; no date or money library | Proposed | The time zone comes from `MeView.timezone`; money stays a decimal string (7.6.5) |
+| Kanban drag and drop | Not chosen | OQ7-2 | Needs a keyboard alternative (7.11) |
+| AI text rendering | An in-house restricted renderer | Proposed (D7-17) | AI-C10; the grammar depends on Section 6 (G7-4) |
+
+**Not used:**
+
+- server-side rendering or React Server Components;
+- CSS-in-JS runtimes, because they inject styles and conflict with the CSP;
+- global stores for server data;
+- service workers;
+- web storage for data;
+- third-party analytics, error trackers, CDNs or font hosts;
+- `EventSource`, which cannot send the bearer header (3.8.19).
+
+## 7.3 Folder Structure and Module Ownership
+
+### 7.3.1 Structure
+
+```
+frontend/
+  index.html                 One same-origin module script; no inline script
+  public/                    Static files copied as-is (favicon)
+  src/
+    main.tsx                 Entry: fonts, global CSS, StrictMode, <App/>
+    index.css                Design tokens and base styles (7.5.2)
+    app/                     Composition root: providers, route table, navigation registry, query client
+    config/env.ts            Validated build-time environment (7.16.2)
+    lib/                     Framework-free shared code
+      api/                   Transport: contract.ts, errors.ts, client.ts (7.6)
+      auth/                  Session holder and refresh coordination (7.8). Empty until Section 4 is approved.
+      format/                Date, time, money and label helpers (proposed)
+      utils.ts               cn() class helper
+    components/
+      ui/                    shadcn/ui primitives, owned source (7.5.3)
+      layout/                AppShell, SidebarNav, PageHeader, PageContainer, ...
+      feedback/              StatusPanel and the error, empty and loading states (7.13)
+      data/                  DataTable, Pagination, FilterBar, RecordLink, Money, DateTime (proposed)
+      forms/                 FormField and form error summary (proposed)
+      ai/                    AiGenerated label, AiText renderer (proposed)
+    features/<module>/       One folder per backend module (7.3.2), added when the module is built
+      api.ts                 Endpoint functions, schemas, query keys (copied from LLD 3.8)
+      labels.ts              Display labels for enumeration values (LLD 3.1 A10)
+      routes.tsx             The module's lazy route objects
+      components/            Module screens and components
+      index.ts               Public entry for other modules
+    pages/                   Cross-cutting pages: ScreenStatusPage, NotFoundPage, RouteErrorPage
+    test/                    Test setup and test utilities (never imported by src)
+```
+
+### 7.3.2 Feature modules and ownership
+
+Feature modules follow the backend modules of HLD 2.4, so an FRD requirement, an endpoint and a screen have one owner.
+
+| Frontend module | Backend module (HLD 2.4) | Screens (FRD §17.1) | API (LLD 3.8) |
+|---|---|---|---|
+| `features/auth` | identity | Sign up, log in, MFA, verify email, forgot and reset password, accept invitation, confirm email change | 3.8.1 |
+| `features/profile` | identity, organization | Profile | 3.8.1 (AUTH-API-11), 3.8.2 |
+| `features/organization` | organization | Settings: organization, users, teams, pipeline stages, AI settings and usage, close organization | 3.8.3 to 3.8.6 |
+| `features/leads` | leads | Leads list, lead detail, lead conversion | 3.8.7 |
+| `features/customers` | customers | Customers list and detail; contacts list and detail | 3.8.8, 3.8.9 |
+| `features/sales` | sales | Opportunities list, pipeline (Kanban), opportunity detail | 3.8.10 |
+| `features/work` | work | My tasks, tasks list; activities on record pages | 3.8.11, 3.8.12 |
+| `features/reporting` | reporting | Dashboard, sales performance report | 3.8.13 |
+| `features/notifications` | notifications | Notifications panel | 3.8.14 |
+| `features/dataio` | dataio | Import wizard, exports | 3.8.15 |
+| `features/audit` | audit | Audit trail (settings), record history | 3.8.16, LEAD-API-13 |
+| `features/ai` | ai | Score panel, follow-up editor, assistant panel, AI log | 3.8.17 to 3.8.20 |
+| `features/platform` | platform | Platform console (separate shell, 7.4.2) | 3.8.21 |
+
+**Dependency rules** (enforced with ESLint `no-restricted-imports`, which needs no new dependency):
+
+1. `lib/` and `components/` never import from `features/`, `pages/` or `app/`.
+2. A feature imports another feature only through its `index.ts`, never its internal files.
+3. `features/platform` imports no CRM feature, and no CRM feature imports `features/platform` (PLAT-06).
+4. `components/ui` contains no data fetching. Only feature components call queries and mutations.
+5. Nothing under `src/` imports from `src/test/` or from a `*.test.*` file, so test fixtures can never ship (FE12).
+
+`src/app/screens.ts` stays the navigation registry. When a module is built, its entry's route element changes from `ScreenStatusPage` to the module's lazy routes.
+
+## 7.4 Application Shell and Routing
+
+### 7.4.1 Router
+
+- The data router is created once in `App` with `createBrowserRouter(routes, { basename })`. Tests reuse the same `routes` array with `createMemoryRouter`. Both are implemented.
+- **Lazy routes.** Every feature route is a lazy route object (`lazy: () => import(...)`), so feature code is not in the entry chunk (7.15).
+- **Initial-load fallback.** The root route gets a `HydrateFallback` element: an accessible full-page loading indicator. React Router renders it while the first route's lazy module or loader is pending (7.14.5).
+- **Error elements.** Each layout route has an `errorElement`:
+  - a render or loader error shows `RouteErrorPage` with the reference ID (implemented at the root);
+  - an API 404 inside a page shows the not-found state of 7.13.
+- **Chunk load failures.** A lazy import that fails after a deployment, because the old chunk no longer exists, is caught by the error element. It offers a reload and does not show a generic error (7.16.4).
+- **Loaders and queries.** Loaders are used only to gate a route (session present, 7.8) and to start prefetching with `queryClient.ensureQueryData`. Components read data with TanStack Query. Loaders never hold data outside the query cache (FE7).
+
+### 7.4.2 Shells
+
+| Shell | Paths | Contents | Status |
+|---|---|---|---|
+| Public layout | Account flows (7.4.3) | Centred card, brand, no navigation | Proposed; blocked by Section 4 |
+| Organization workspace (`AppShell`) | `/dashboard`, `/leads`, … (`SCREENS`) | Navy sidebar from `lg`; menu sheet below `lg`; top bar with search (UI-04), notifications (NOTIF-01), assistant (AI-30) and user menu | Implemented as foundation, without the top-bar items, which need a session |
+| Platform console | `/platform/...` | Separate layout and navigation; never renders CRM routes | Proposed; blocked by Section 4 (Super Admin MFA) |
+
+**Shell selection** follows the principal kind of the session (7.8.5):
+
+- An organization user who opens `/platform/...` sees the not-found page, and a Super Admin who opens a CRM path sees the same. The API refuses both anyway (PLAT-06, 3.4).
+- The organization status shown in the shell comes from `OrganizationSummary.status`. While the organization is `closing`, only Org Admins can sign in (ORG-20). The shell then shows a closure banner and links to the closure export.
+
+### 7.4.3 Frontend routes
+
+Frontend routes are SPA paths, not API paths. The account-flow paths are proposed here because the emails of Sections 4 and 5 must link to them (G7-2).
+
+| Path | Screen | Notes |
+|---|---|---|
+| `/` | Redirect to `/dashboard` | Implemented |
+| `/dashboard`, `/leads`, `/customers`, `/contacts`, `/opportunities`, `/tasks`, `/reports`, `/imports`, `/settings`, `/profile` | Workspace screens | Implemented as status pages (UI Step 1) |
+| `/leads/:id`, `/customers/:id`, `/contacts/:id`, `/opportunities/:id` | Record detail | A path ID that is not a UUID shows the not-found state without calling the API. The API answers 404 for the same input (3.2, D3-5). |
+| `/opportunities/pipeline` | Kanban | OQ7-2 |
+| `/settings/{organization,users,teams,stages,ai,ai-usage,ai-log,audit,closure}` | Settings pages | Org Admin |
+| `/signup`, `/login`, `/forgot-password` | Account flows | Public |
+| `/verify-email`, `/reset-password`, `/accept-invitation`, `/confirm-email-change` | Email link targets | The token is in the fragment `#token=…` (3.8.1) |
+| `/platform`, `/platform/organizations`, `/platform/organizations/:id`, `/platform/health`, `/platform/audit`, `/platform/settings` | Platform console | Super Admin |
+| `*` | Not found | Implemented |
+
+**Reserved paths.** The SPA defines no route under `/api`, `/assets`, `/healthz` or `/readyz`. Nginx routes those (7.16.3).
+
+### 7.4.4 URL state
+
+- List state is kept in search parameters, so the back button and shared links work:
+  - page, page size and sort;
+  - enumeration filters, ID filters and date ranges.
+- Multi-value filters repeat the parameter, as in the API (3.6).
+- **`q` is never written to the SPA URL** (D7-12). It may hold an email address or phone number (3.10.4), and the address bar ends up in browser history and synchronised profiles. `q` lives in component state, and leaving the list clears it.
+- Record IDs (UUIDs) may appear in SPA paths. No other personal data does (3.1 A9).
+
+### 7.4.5 Navigation behaviour
+
+- Each page renders one `h1`, and its document title is set with the React 19 `<title>` element (implemented in `PageHeader`).
+- After a client-side navigation, focus moves to the main content region. Focus is not moved on the first load. A polite live region announces the new page title (7.11).
+- Scroll restoration uses the router's `ScrollRestoration`.
+- Forms with unsaved changes block navigation with a confirmation (`useBlocker`, D7-24).
+- Navigation entries are filtered by permission and by the AI switch (7.9). In UI Step 1 every entry is shown, because no session exists.
+
+## 7.5 Component Hierarchy and Design System
+
+### 7.5.1 Layers
+
+```mermaid
+flowchart TB
+    T[Design tokens: index.css] --> P[Primitives: components/ui]
+    P --> C[Composites: layout, feedback, data, forms, ai]
+    C --> F[Feature components: features/*/components]
+    F --> R[Route pages]
+```
+
+| Layer | May | May not |
+|---|---|---|
+| Tokens | Define colour, radius, elevation and font | Contain component styles |
+| Primitives (`components/ui`) | Wrap Radix with styling and variants | Fetch data; know CRM concepts |
+| Composites | Combine primitives; take data as props | Call the API or TanStack Query |
+| Feature components | Call queries and mutations; map API data to composites | Import another feature's internals |
+| Pages | Compose feature components for a route | Contain business logic |
+
+### 7.5.2 Tokens and visual rules
+
+- **Tokens.** Tokens are CSS variables in `:root`, mapped to Tailwind utilities with `@theme inline` (implemented):
+  - surfaces: background `#f5f7fb`, card `#ffffff`;
+  - sidebar: navy `#0b1630`;
+  - primary `#1d4ed8`;
+  - muted text `#556070`;
+  - destructive `#b91c1c`;
+  - ring `#3b82f6`;
+  - two elevation levels and a 0.625 rem base radius.
+- **Contrast.** Every text pair meets WCAG AA. The computed ratios are recorded in `index.css`, for example 6.38:1 for muted text on white and 6.20:1 for muted sidebar text. The focus ring is drawn at full opacity because 3.43:1 is the minimum non-text contrast available.
+- **Recomputation.** Any token change recomputes the ratios. Proposed: a unit test computes them from the token values (T-UI-25).
+- **Theme.** Light theme only, as approved. There is no dark theme in v1.
+- **Spacing and type.** Spacing uses Tailwind's 4 px scale. Page padding is 16, 24 or 40 px by breakpoint. The type scale is `text-xs` to `text-2xl`, and there is one `h1` per page.
+- **Icons.** Icons come from `lucide-react`. They are decorative (`aria-hidden`) next to a visible text label. An icon-only button has an `aria-label`.
+- **Motion.** Motion is limited to opacity and position transitions under 300 ms. Under `prefers-reduced-motion`, animations and transitions are effectively removed (implemented).
+
+### 7.5.3 Primitives (shadcn/ui)
+
+- Primitives are added with the shadcn CLI and committed as source. Each addition is reviewed for three things:
+  - the `cn` import is `@/lib/utils`, because the CLI once rewrote it to an unrelated npm package `cn`, which was removed in UI Step 1;
+  - focus rings are opaque;
+  - no new runtime dependency has been added without review.
+- The `react-refresh/only-export-components` rule is relaxed for `components/ui` only.
+
+### 7.5.4 Required composites
+
+These implement requirements, so every feature must use them instead of local variants.
+
+| Composite | Behaviour | Requirement |
+|---|---|---|
+| `RecordLink` | Shows `label`. It is a link only when `visible` is true. When `visible` is false it is plain text, and when `label` is null as well it reads "Record not available". It marks archived records. | VIS-09, NOTIF-03, D3-26 |
+| `UserName` | Renders `UserRef.full_name`, or "Unassigned" for a null owner | LEAD-04 |
+| `Money` | Formats the decimal string with the organization currency; never converts to a number (7.6.5) | 3.3.3, FRD §3.1 |
+| `DateTime`, `DateOnly` | Formats in `MeView.timezone`. Dates (`YYYY-MM-DD`) are shown without time-zone shifting. | FRD 1.4, D1 |
+| `AiGenerated` | The "AI-generated" label on every AI output | AI-C7 |
+| `AiText` | The restricted renderer of 7.12.5 | AI-C10 |
+| `ErrorState`, `ReferenceId` | Plain message and the reference ID, which can be copied | UI-03, ERR-01 |
+| `StaleRecordDialog` | Shows the FRD text "This record was updated by someone else – reload to see the changes", with a Reload action | UI-06 |
+| `DuplicateWarning` | Lists `visible_matches` as `RecordLink`s and shows only the count for `hidden_match_count`; the user may continue | LEAD-07, CUST-04, D9 |
+| `ConfirmDialog` | Destructive actions. Erasure requires a second confirmation, and the request repeats the record ID (`confirm_record_id`). | AUD-20, D3-23 |
+| `DataTable`, `Pagination`, `FilterBar` | Server-driven tables (7.10.3) | LEAD-05 |
+| `FormField`, `FormErrorSummary` | Label, hint and field error with ARIA wiring; a summary that takes focus on submit | UI-02, UI-07 |
+| `StatusPanel` | Centred state message (implemented) | – |
+
+## 7.6 API Client Architecture and Error Handling
+
+### 7.6.1 Layers
+
+| Layer | Location | Responsibility | Status |
+|---|---|---|---|
+| Transport | `lib/api/client.ts` | Behaviour: <br>• base path `/api/v1` and same-origin `fetch`; <br>• `Accept: application/json`; a JSON body with its content type; <br>• `credentials: 'same-origin'`, `cache: 'no-store'`, `redirect: 'error'`. <br>Path checks: a path must start with `/`, must not repeat `/api/`, and must not contain `..`. <br>Query values: arrays repeat the parameter. <br>Validation: the success envelope, then `data` against the endpoint schema. <br>Errors: ERR-01 parsing into `ApiError`, with a fallback that keeps `X-Request-ID`. <br>Aborts are passed through. | Implemented |
+| Auth hook | `lib/auth` plugged into the transport | Attach the bearer token from memory; handle 401 by refreshing (7.8) | Interface proposed; **not implemented until Section 4 is approved** |
+| Endpoint functions | `features/<module>/api.ts` | One function per catalogue row, named and commented with its ID (for example `LEAD-API-01`). Each has typed parameters, the request body type and the response schema copied from 3.8. | Proposed |
+| Query hooks | `features/<module>/` | Query keys, `useQuery` and `useMutation` wrappers, invalidation | Proposed |
+
+The transport is created with an injectable `fetch` (`createApiClient(fetchFn)`), which is how tests run without a network or a mock library (7.14.3).
+
+### 7.6.2 Response parsing rules
+
+- **Envelope.** `data` is required, `warnings` is an array, and `meta` is present only on paged lists (3.3.2). Implemented.
+- **Unknown fields.** Unknown response fields are ignored: the schemas are not strict (3.2).
+- **Enumerations in responses** are parsed leniently (D7-4):
+  - a value outside the known set is kept as its raw string and shown with an "Unknown value" label;
+  - the response is not rejected.
+  - Reason: 3.2 allows the API to add enumeration values after announcing them, and a whole screen must not fail on an additive change.
+  - Enumerations in **requests** are strict.
+- **Non-JSON or invalid bodies** become `client_unexpected_response`, with the `X-Request-ID` header as the reference ID. Implemented.
+- **Status codes.** A 204 is accepted only where the catalogue says 204, through `requestNoContent`. Implemented.
+
+### 7.6.3 Error mapping
+
+`ApiError` carries `status`, `code`, `details[]` and `referenceId`. Codes produced by the client (`client_network_error`, `client_unexpected_response`) are never confused with API codes. Implemented.
+
+| API outcome (3.4) | SPA behaviour |
+|---|---|
+| 401 `authentication_required` | Session flow (7.8.4). Pending Section 4. |
+| 401 `invalid_credentials`, `invalid_mfa` | One neutral form-level message. The field values are kept, except the password and the code. |
+| 403 `permission_denied` | "You do not have permission to do this." The SPA refetches `MeView` and the record, because the role may have changed (VIS-11). The hidden actions then update. |
+| 403 `ai_disabled` | Refetch the organization summary; AI controls disappear (ORG-09). |
+| 403 `email_not_verified`, `account_inactive` | Specific sign-in messages, with a link to resend the verification where relevant (AUTH-02) |
+| 403 `csrf_failed`, 401 `invalid_refresh` | Sign in again (Section 4 draft 4.12) |
+| 404 `not_found` | The not-found state. Its text is the same whether the record does not exist or is not visible (VIS-08). |
+| 409 `stale_record` | `StaleRecordDialog` (UI-06) |
+| 409 `context_changed` | "Your access changed while this was being prepared. Try again." (D3-43) |
+| 409 other `conflict` codes | A message per code, for example `record_read_only` or `last_org_admin` |
+| 413, 415 | File messages in the import wizard (IMP-01) |
+| 422 `validation_failed` | Field errors from `details[]` (7.10.2). Details that match no field go into the form summary. |
+| 422 `invalid_token` | The link is invalid or expired; offer to request a new one |
+| 422 `captcha_failed` | Ask the user to complete the check again |
+| 429 `rate_limited` | Show the wait from `Retry-After`. Never retried automatically. |
+| 429 `ai_limit_reached` | "Limit reached" (AI-51) |
+| 502 `ai_invalid_response`, `ai_refused`; 503 `ai_unavailable` | AI error message with a Retry button where the FRD allows it (AI-07); the rest of the screen keeps working (AI-C5) |
+| 503 `external_service`, 500 `internal_error` | Generic message with the reference ID |
+| `client_network_error` | Offline or unreachable state (7.13.4) |
+| `client_unexpected_response` | Generic message with the `X-Request-ID` value |
+
+**Messages.**
+
+- The UI owns its texts for the codes above.
+- For any other code it shows the API's `message`. That is a fixed text per code that never echoes input (3.4), so it is safe to display.
+- Stack traces and raw error objects are never shown (ERR-02). `RouteErrorPage` shows neither, which is tested.
+
+### 7.6.4 Special transports
+
+| Case | Design | Source |
+|---|---|---|
+| Assistant stream (AIAS-API-01) | Read with `fetch` and the response body's `ReadableStream`, through a small `text/event-stream` parser. Each `data:` line is validated against the event schema. The parser stops at `done` or `error`. Leaving the panel or cancelling aborts the request, and the server settles usage (3.8.19). Before the stream opens, errors use the normal mapping. | 3.8.19, D3-32, HLD 4.5 |
+| CSV upload (IMP-API-01) | `FormData` with `file` and `record_type`. The client sets no `Content-Type` header, so the browser sets the multipart boundary. Size and extension are checked before upload for feedback only; the API still decides. | 3.3.1, IMP-01 |
+| Report CSV (DASH-API-03) | `fetch` with the bearer header. The response becomes a `Blob`, which is saved through a temporary object URL that is revoked straight away. It cannot be a plain link, because the bearer header is required. | 3.8.13 |
+| Signed links (IMP-API-04, EXP-API-03) | The SPA navigates to `url` only when `new URL(url, location.origin).origin === location.origin`. Otherwise it shows an error. The URL format is not specified yet (G7-3). | HLD 6.6 |
+| Long operations | Polling with TanStack Query `refetchInterval`: every 2 seconds for 2 minutes, then every 10 seconds. Polling stops at a terminal status and pauses while the tab is hidden. | 3.9.3 |
+
+### 7.6.5 Data types
+
+- **Timestamps** are kept exactly as received, as strings. `expected_updated_at` is sent back unchanged (D7-5).
+  - Converting it to a JavaScript `Date` would truncate microseconds to milliseconds.
+  - The exact comparison of 3.9.1 would then fail with `stale_record` on every save.
+  - `Date` is used only for display.
+- **Money** stays a decimal string that matches `^\d{1,12}(\.\d{1,2})?$` (D7-6).
+  - Display: `Intl.NumberFormat` formats the string directly, without converting it to `Number`.
+  - Input: the input is validated as text.
+  - The SPA does no arithmetic on money. Totals come from the API (DASH-API-01).
+- **Dates** (`YYYY-MM-DD`) are calendar dates in the user's time zone (D1). They are never built from `new Date()` in the browser's time zone; the SPA uses `MeView.timezone`.
+- **IDs** are opaque strings. The SPA checks the UUID form only to skip a request that would return 404.
+
+## 7.7 Server State and Client State
+
+### 7.7.1 TanStack Query (server state)
+
+**Defaults.** These are implemented:
+
+- No retry for a 4xx `ApiError`. Other failures are retried at most twice.
+- `staleTime` 30 seconds.
+- Mutations are never retried (FE11).
+
+These are proposed:
+
+- refetch on window focus;
+- `gcTime` 5 minutes;
+- no persistence plugin, ever (FE4).
+
+**Query keys** follow the pattern `[module, entity, kind, params]`, for example:
+
+- `['leads', 'lead', 'list', {status, page, sort}]`;
+- `['leads', 'lead', 'detail', id]`;
+- `['session', 'me']`.
+
+Each module's `api.ts` exports a key factory, so invalidation is precise.
+
+**After a write:**
+
+- The response (a `…View` with the new `updated_at`) replaces the detail entry with `setQueryData`.
+- Affected lists are invalidated.
+- Writes that change other modules' data invalidate those modules' keys through their public `index.ts`. For example, a conversion touches leads, customers, contacts and opportunities.
+
+**Optimistic updates** are allowed only where a refusal is easy to undo and clearly shown:
+
+- marking notifications as read;
+- a Kanban card move, which is rolled back on 409 or 422 and shows the UI-06 dialog for `stale_record`.
+
+No other write is optimistic.
+
+**Cancellation.** Superseded requests are aborted through the `signal` TanStack Query passes, for example when search input changes or the user leaves a page.
+
+### 7.7.2 Session-derived state
+
+- `MeView` (ME-API-01) and the organization summary (ORG-API-01) are queries under `['session', …]`. They hold:
+  - the user;
+  - the time zone;
+  - `permissions` (UI-01);
+  - the currency;
+  - `ai_enabled` (ORG-09);
+  - the organization status.
+- They are refetched:
+  - on window focus;
+  - after a 403;
+  - after any write to the user's own profile.
+- **The access token is not React or Query state.** It is held by the session holder in `lib/auth`, a small module-level store read through `useSyncExternalStore` (7.8). Pending Section 4.
+
+### 7.7.3 Client state
+
+| State | Where |
+|---|---|
+| Open dialogs, menus, sheet (implemented), form inputs | Component state |
+| List page, size, sort and filters | URL search parameters (7.4.4) |
+| Search text `q` | Component state |
+| Assistant panel open, current conversation ID | React context in `AppShell` |
+| Unsaved form data | React Hook Form state; never persisted |
+
+**Zustand** is added only when state must be shared by components with no common parent below `AppShell`, updated frequently, and kept outside the URL, and a context would cause measurable re-render cost (D7-8). No such state is known for v1.
+
+### 7.7.4 Cache isolation
+
+- The query cache is cleared (`queryClient.clear()`) on sign-in, sign-out, a session ending (401 after refresh) and any change of principal. One tab therefore never shows a previous user's data.
+- Nothing is persisted, so closing the tab leaves no CRM data in the browser. API responses carry `Cache-Control: no-store` (3.7 item 8).
+
+## 7.8 Authentication Integration Boundary (pending Section 4)
+
+**Nothing in this subsection is implemented.** The current client sends no `Authorization` header. Every CRM screen stays a status page until the Project Owner approves Section 4.
+
+### 7.8.1 What is approved and what is not
+
+| Item | Source | Status |
+|---|---|---|
+| Access token in memory only; refresh token in an `HttpOnly` cookie | HLD 10.1, ADR-08, 3.5.1 | Approved |
+| Bearer header on API calls | 3.5.1 | Approved |
+| CSRF: readable cookie `__Host-g1_csrf`, sent as `X-CSRF-Token` on refresh and logout | 3.5.1, D3-11 | Approved |
+| Page reload calls `POST /auth/refresh` | 3.5.1 | Approved |
+| Refresh calls serialized within one tab | 3.9.2 | Approved |
+| Tabs coordinate refresh in the SPA: one tab refreshes and shares the token, for example with `BroadcastChannel` and a Web Lock; no server grace period | OQ3-11 | Approved answer |
+| One-time tokens arrive in the URL fragment `#token=…` and are posted in the body | 3.8.1 | Approved |
+| A wrong current password is 422 `current_password_incorrect`, not 401 | D3-37 | Approved |
+| "401 `authentication_required`: refresh once, retry once; `invalid_refresh` or a second 401: sign in again" | Section 4 draft 4.12 | **Proposed (not approved)** |
+| Login, MFA, cookie behaviour, session lifetimes, Super Admin flows | Section 4 draft | **Proposed (not approved)** |
+| How the SPA implements all of the above | This section, 7.8.2 to 7.8.6 | **Proposed** |
+
+### 7.8.2 Session holder (interface only)
+
+```ts
+// lib/auth/session.ts: proposed interface; not implemented until Section 4 is approved.
+export interface SessionHolder {
+  /** Current access token, from memory only. */
+  getAccessToken(): string | null
+  /** Single-flight refresh within the tab, serialized across tabs (7.8.3). */
+  refresh(): Promise<'refreshed' | 'signed_out'>
+  /** POST /auth/logout with X-CSRF-Token, then clear memory, cache and other tabs. */
+  signOut(): Promise<void>
+  /** Called when the session ends for any reason. */
+  subscribe(listener: (state: SessionState) => void): () => void
+}
+```
+
+The transport's auth hook asks the holder for the token before each request. It hands 401 responses to the holder. Nothing else in the SPA touches tokens or cookies.
+
+### 7.8.3 Refresh coordination (implements OQ3-11)
+
+1. **Within a tab:** one refresh promise is shared by every request that needs it (single flight).
+2. **Across tabs:** each refresh runs inside an exclusive Web Lock (`navigator.locks.request('g1crm-refresh', …)`).
+   - The refresh cookie is shared, and each rotation replaces it before the response resolves. Refreshes that run one after another therefore never present a spent token.
+   - Serializing them is enough to avoid the AUTH-06 reuse revocation (Section 4 draft C-4, T-AUTH-33).
+3. **Sharing:** after a refresh, the tab posts the new access token and its expiry on a `BroadcastChannel`.
+   - A tab waiting for the lock uses that token if it arrived after the waiting tab's own request started, and skips its own refresh.
+   - The channel is same-origin and in memory, so the token still never reaches storage.
+4. **Sign-out** is also broadcast. Every tab clears its token and query cache and shows the sign-in screen.
+5. **Browser support.** Web Locks and `BroadcastChannel` are available in the current two versions of Chrome, Edge, Firefox and Safari (BRD §7 Usability).
+6. **Proactive refresh** before expiry (for example at 80 % of `expires_in`, only while the tab is visible) is OQ7-5. The reactive path above is always present.
+
+### 7.8.4 Request and 401 handling
+
+```mermaid
+sequenceDiagram
+    participant C as Component
+    participant T as Transport
+    participant H as Session holder
+    participant API as API
+    C->>T: request
+    T->>H: getAccessToken()
+    T->>API: call with Bearer
+    API-->>T: 401 authentication_required
+    T->>H: refresh() (single flight, Web Lock)
+    H->>API: POST /auth/refresh + X-CSRF-Token
+    alt refreshed
+        API-->>H: 200 access_token
+        T->>API: retry once
+        API-->>T: response
+        T-->>C: result or error
+    else invalid_refresh, csrf_failed or second 401
+        H-->>T: signed_out
+        T-->>C: session ended (cache cleared, sign-in screen)
+    end
+```
+
+- Writes are retried after a refresh only when the first attempt was refused at authentication (401). The API refuses authentication before doing any work (3.4 order of checks), so the retry cannot apply a write twice.
+- After a session ends, the sign-in screen keeps the current path as a return path. The path is validated as a same-app relative path: it starts with `/` and not with `//`.
+
+### 7.8.5 Account flows (screens blocked by Section 4)
+
+- **Fragment tokens.** On `/verify-email`, `/reset-password`, `/accept-invitation` and `/confirm-email-change`, the SPA reads `#token=` once. It removes the fragment from the address bar with `history.replaceState` before rendering the page (D7-11), and keeps the token in memory until it is posted.
+- **Passwords.** Password fields use the `autocomplete` values `current-password` and `new-password`, so password managers work. Passwords are never kept after submit.
+- **Password policy hint.** The hint shows the approved rule only: at least 10 characters, a letter and a number (AUTH-03). Section 4's normalization proposal (D4-4) is not assumed.
+- **Super Admin MFA.** The MFA token (Section 4 draft) is kept in memory between the password and code steps. A reload discards it, so the user starts again.
+- **Principal kind.** The login response says whether the principal is an organization user or a Super Admin (AUTH-API-04). The SPA opens the matching shell (7.4.2). Section 4's draft says one browser holds one session of either kind (4.8). If another tab signs in as the other kind, this tab's next refresh fails and it signs out cleanly.
+- **CAPTCHA.** Signup, resend verification and forgot password need a CAPTCHA (AUTH-01b). The provider is not chosen. Its effect on the CSP is gap G7-1.
+
+### 7.8.6 What the SPA never does
+
+- It never stores a token, the CSRF value or a password anywhere but memory.
+- It never reads the refresh cookie, which is `HttpOnly`.
+- It never decodes the access token to make decisions. The token holds no role or organization (3.5.1).
+- It never sends an organization or user ID to identify itself (3.1 A1).
+
+## 7.9 Organization Isolation and Permission-Aware Rendering
+
+### 7.9.1 Isolation
+
+- The organization is the session's organization. The SPA has no organization selector, because one user belongs to one organization (FRD open question 5).
+- The SPA never includes `organization_id` or other server-controlled fields in a request, because the API rejects them (3.1 A2). Form schemas omit them, and request types do not contain them.
+- All visibility is the API's: lists, search, dashboards, notifications and assistant links contain only what the API returned.
+- The SPA does not filter results itself and never infers that hidden records exist. The one exception is duplicate warnings, which show a count only (D9).
+- Cache isolation follows 7.7.4.
+
+### 7.9.2 Rendering rules (UI-01: hidden, not disabled)
+
+| Control | Shown when | Source |
+|---|---|---|
+| Navigation entry: Reports | `permissions` includes `report.performance` | 3.5.4 |
+| Navigation entry: Import; export buttons | `data.import`; `data.export` | 3.5.4 |
+| Navigation entry: Settings; audit trail; AI log | `org.administer`; `audit.view` | 3.5.4 |
+| "New" buttons on lists | `record.create` | 3.5.4 |
+| Record actions (edit, assign, convert, archive, restore, erase, rescore, follow-up) | The action is in the record's `allowed_actions` | 3.8.7 and the other `…View` schemas |
+| Bulk lead actions | Org Admin or Sales Manager role (LEAD-API-09) | 3.8.7 |
+| Any AI control (score panel actions, follow-up, assistant) | `ai_enabled` is true and the AI permission or allowed action is present | ORG-09, 3.5.4 |
+| Viewer | No write control is rendered; the exceptions of 3.5.4 (own profile, notifications, assistant and feedback) remain | BR-007, D3-12 |
+
+- **Permission names** are used exactly as in 3.5.4. The SPA keeps one typed list of them. An unknown permission in `MeView` is ignored, and a missing one hides the control.
+- **No permission data:** while `MeView` is loading or failed, permission-gated controls are not rendered.
+- **Changes take effect quickly.** Permissions change on the API's next request (VIS-11). The SPA refetches `MeView` on focus and after any 403, so hidden actions follow within one interaction. A stale UI can at most show a control that the API then refuses.
+
+### 7.9.3 Global search (UI-04, D3-6)
+
+- The search runs only from 2 characters and accepts up to 100 (3.6). It runs 300 ms after typing stops.
+- It calls the four list endpoints (leads, customers, contacts, opportunities) in parallel with `q` and `page_size=5`. Each response is shown in its own group, and nothing is merged across groups or re-ranked.
+- A new keystroke aborts the previous calls.
+- One failed group shows an error in that group only.
+- `q` is never put in the SPA URL (7.4.4).
+
+## 7.10 Forms, Validation and Data Tables
+
+### 7.10.1 Forms
+
+- **Library.** React Hook Form with a Zod resolver (proposed). One schema per form is built from the endpoint's request schema in 3.8 and the field rules of FRD §3 and Section 2.3.
+- **Client checks are for feedback only.** The API validates everything again (FE1).
+- **Field rules.** The rules reproduced in the browser are required fields, lengths, formats (email, IANA time zone, money pattern, UUIDs) and cross-field rules (for example "email or phone").
+  - Rules that need stored data are left to the API: duplicates, visibility and transitions.
+- **Lengths.**
+  - Text is trimmed before length checks, because the API trims (3.3.3).
+  - Lengths are counted in Unicode code points (`[...value].length`), which is how the API counts characters (D7-25). JavaScript's `length` counts UTF-16 units and would wrongly reject text with emoji or other non-BMP characters.
+- **PATCH.** Only fields the user changed are sent (`PATCH` semantics, 3.3.3). Clearing a nullable field sends `null`. `expected_updated_at` is echoed exactly (7.6.5).
+- **Submission.** While a mutation is pending, the submit button is disabled and shows progress (D7-26). There are no idempotency keys (D3-34), so a double click must not create two records.
+- **Duplicates.** Lead, contact and customer forms call the duplicate-check endpoint (LEAD-API-02, CUST-API-02) before saving. The result is shown with `DuplicateWarning`, and the user may continue (LEAD-07). Warnings returned on save are shown the same way.
+- **Unsaved changes.** A dirty form blocks navigation with a confirmation (`useBlocker`), and the `beforeunload` prompt is used for tab close.
+- **Follow-up editor.** The editor records an outcome only when the user explicitly chooses Save, Copy or Discard, never on close or unload (3.8.18). This depends on the open FC-3 decision (G7-7).
+- **Money inputs** are text inputs with `inputmode="decimal"` (7.6.5).
+- **Phone numbers** are free text. The API normalizes them with the organization's country (D6).
+
+### 7.10.2 Validation errors (UI-02)
+
+- **Mapping.** `details[].field` paths map to form fields:
+  - `body.contact.email` becomes `contact.email`;
+  - `query.*` maps to filter controls.
+  - A detail that matches no field goes into the form summary.
+- **Display.** Each error shows next to its field. The input gets `aria-invalid` and `aria-describedby`. On submit, focus moves to the error summary, which links to each field.
+- **Detail codes** have UI texts, for example `email_or_phone_required` and `current_password_incorrect`. When a detail code has no text, the detail's `message` is shown (3.4).
+
+### 7.10.3 Data tables
+
+- **Server-driven.** Lists are paged by the API, with `page`, `page_size` (25, 50 or 100) and one `sort` field (3.6). The SPA never sorts or filters a page locally.
+- **Build.** The table is a semantic `<table>`:
+  - sortable headers are buttons with `aria-sort`;
+  - a caption names the list;
+  - the row count comes from `meta.total_items`.
+- No table library is needed (D7-23). With at most 100 rows, no virtualization is needed either.
+- **Empty pages.** A page past the end returns empty `data` with correct `meta` (3.6). The table shows "No results on this page" and a link to the last page.
+- **Filters** use the endpoint's filter names. The values shown come from labels (LLD 3.1 A10), and the values sent are the database values.
+- **Bulk selection** (LEAD-15, at most 100 leads) selects from the current page only (OQ7-8).
+  - The result lists each lead's outcome from `BulkResult`.
+  - Whether partial success is acceptable is the open D3-38 decision. The UI shows per-lead outcomes in either case.
+- **Small screens.** Below the `md` breakpoint, rows are shown as stacked cards with the same actions. The table semantics remain for wider screens.
+- **Kanban** (OPP pipeline, OQ7-2):
+  - each card move sends `expected_updated_at`;
+  - every drag must have a keyboard and screen-reader alternative, a "Move to stage" menu (WCAG 2.1.1);
+  - a refused move rolls back with the UI-06 dialog or the error message.
+
+## 7.11 Accessibility and Responsive Design
+
+### 7.11.1 Standard
+
+The standard is WCAG 2.1 level AA (BRD §7 Usability, FRD UI-07). The measures below are mandatory for every screen.
+
+| Area | Measure | WCAG |
+|---|---|---|
+| Structure | Landmarks (`nav` "Main", `main`, `header`); one `h1`; headings in order; lists and tables with semantic elements | 1.3.1, 2.4.6 |
+| Bypass | Skip link to `#main-content` (implemented) | 2.4.1 |
+| Keyboard | Everything operable by keyboard; Radix primitives for dialogs, menus and sheets (focus trap, Escape, focus return); a Kanban keyboard alternative | 2.1.1, 2.1.2 |
+| Focus | Visible, opaque focus ring (3.43:1 minimum); focus moved to `main` after navigation; focus moved to the first error on submit | 2.4.3, 2.4.7, 1.4.11 |
+| Contrast | Ratios computed and recorded (7.5.2) | 1.4.3, 1.4.11 |
+| Names | Every control has an accessible name; icon-only buttons use `aria-label`; the current page link has `aria-current="page"` (implemented) | 4.1.2, 2.4.4 |
+| Forms | Labels, hints, errors tied with `aria-describedby`; an error summary | 3.3.1, 3.3.2, 3.3.3 |
+| Status messages | Polite live regions for save results, scoring status, assistant progress, search result counts and polling outcomes. The assistant announces "answering" and then the validated answer as one block (D3-32), never fragments. | 4.1.3 |
+| Reflow and zoom | No horizontal scrolling at 320 CSS px except data tables; usable at 200 % zoom; text spacing overrides do not clip content | 1.4.10, 1.4.4, 1.4.12 |
+| Motion | `prefers-reduced-motion` honoured (implemented) | 2.3.3 (AAA, adopted) |
+| Timing | Session refresh is silent. A forced sign-in keeps the return path. A warning before the 8-hour Super Admin session end is OQ7-10. | 2.2.1 |
+| Language | `lang="en"` (implemented) | 3.1.1 |
+
+### 7.11.2 Responsive design
+
+- **Requirement.** FRD UI-05 and the BRD require desktop and tablet. The approved UI direction adds mobile, which this design supports as well (D7-21). No FRD change is needed, because mobile support adds to the requirement.
+- **Breakpoints** (Tailwind defaults):
+
+  | Range | Layout |
+  |---|---|
+  | Below 640 px (mobile) | Single column; menu sheet; tables as cards |
+  | 640 to 1023 px (tablet) | Wider content; menu sheet |
+  | 1024 px and above (desktop) | Fixed navy sidebar of 256 px (implemented) |
+  | 1280 px | Maximum content width 1280 px (`max-w-7xl`, implemented) |
+
+- The minimum supported width is 320 CSS px (WCAG 1.4.10).
+- Touch targets are at least 40 by 40 CSS px.
+- **Browsers:** the latest two versions of Chrome, Edge, Firefox and Safari (BRD §7). The `es2023` build target and the Web APIs used (Web Locks, `BroadcastChannel`, `Intl.NumberFormat` string formatting, `ReadableStream`) are within that range. The E2E browser matrix verifies them (7.14.4).
+
+### 7.11.3 Testing accessibility
+
+- **Component tests** query by role and accessible name, so a missing name fails the test. This is implemented for the shell: skip link, `aria-current`, and the named dialog.
+- **E2E tests** run axe-core on every route in every shell, and a violation fails the build (proposed, T-UI-24).
+- **Manual checks** are run before each release that changes a screen:
+  - keyboard only;
+  - NVDA with Firefox and Chrome;
+  - VoiceOver with Safari, desktop and iPad;
+  - 200 % zoom;
+  - 320 px width.
+
+### 7.11.4 Interim controls for the missing lint plugin
+
+`eslint-plugin-jsx-a11y` does not support ESLint 10. Until it does:
+
+- role-based queries in component tests;
+- axe-core in E2E tests;
+- a `no-restricted-syntax` rule against positive `tabIndex` and `autoFocus` (proposed);
+- the manual checks above.
+
+The plugin is added when it supports ESLint 10, or ESLint is held at 9 if the Project Owner prefers (OQ7-11 covers the related tooling).
+
+## 7.12 Security, CSP, Browser Storage and Sensitive Data
+
+### 7.12.1 Content-Security-Policy
+
+LLD 3.10.2 assigns the CSP to this section, and HLD 10.2 sets its minimum: scripts and images from the application's own origin only, and no inline scripts. Nginx sends it as a response header on the SPA document (Section 8 configures it).
+
+The proposed policy (D7-14):
+
+```
+default-src 'none';
+script-src 'self';
+style-src 'self' 'nonce-{per-response}';
+img-src 'self';
+font-src 'self';
+connect-src 'self';
+manifest-src 'self';
+frame-src 'none';
+frame-ancestors 'none';
+form-action 'self';
+base-uri 'none';
+object-src 'none';
+upgrade-insecure-requests
+```
+
+- **Scripts.** `script-src 'self'` with no `'unsafe-inline'` or `'unsafe-eval'`. The built `index.html` has one same-origin module script and no inline script (verified in UI Step 1).
+- **Styles.** The built CSS is a same-origin file. Radix dialogs (the mobile menu sheet) lock scrolling through `react-remove-scroll`, which inserts a `<style>` element at run time. A policy without a nonce blocks it, and scroll locking then silently fails. The proposal:
+  - Vite's `html.cspNonce` option writes a placeholder nonce into the built HTML and a `csp-nonce` meta tag.
+  - Nginx replaces the placeholder per response (for example with `$request_id`, through `sub_filter`) and sends the same value in the header.
+  - At start-up the SPA passes the nonce to `get-nonce` (`setNonce`), which `react-style-singleton` reads for the inserted element.
+  - Style attributes set through the DOM style API, as React does, are not affected by `style-src`.
+  - **To be verified in E2E with the policy enforced (T-UI-20).** If the nonce route is rejected, the alternative is `style-src 'self' 'unsafe-inline'`. It is weaker, but within HLD 10.2, which constrains only scripts and images. That choice needs Project Owner approval.
+- **Images and fonts.** Self only. AI and CRM text never produces `<img>` (7.12.5). Icons are inline SVG elements created by React, which `img-src` does not govern.
+- **Connections.** `connect-src 'self'` covers the API, the assistant stream and polling. No other origin is contacted.
+- **Frames.** No frames, and the SPA cannot be framed (`frame-ancestors 'none'`).
+- **Gap: CAPTCHA.** Most CAPTCHA widgets load the provider's script and frame, which `script-src 'self'` forbids. The provider choice must be reconciled with HLD 10.2 (G7-1, OQ7-1). The CSP is not weakened in advance.
+- **Reporting.** No report endpoint exists in Section 3, so none is configured (G7-5, OQ7-6).
+- **Trusted Types.** `require-trusted-types-for 'script'` is a candidate defence where browsers support it (OQ7-7). It is not part of the proposed policy until it is tested.
+
+**Other headers on the SPA document** (Section 8 configures them):
+
+- HSTS;
+- `X-Content-Type-Options: nosniff`;
+- `Referrer-Policy: no-referrer`, as on the API (3.10.2);
+- `Permissions-Policy` denying camera, microphone, geolocation, payment and USB;
+- `Cache-Control: no-cache` for `index.html` (7.16.3).
+
+### 7.12.2 Browser storage
+
+| Data | Where it lives | Never in |
+|---|---|---|
+| Access token, MFA token, one-time token from an email link | JavaScript memory (session holder, page state) | Web storage, IndexedDB, URL after load, logs |
+| Refresh token | `HttpOnly` cookie set by the API | Readable by the SPA |
+| CSRF token | Readable `__Host-` cookie set by the API (D3-11); read only to copy into `X-CSRF-Token` | Any other storage |
+| API data | TanStack Query memory cache, cleared on sign-out (7.7.4) | Persistent storage; service worker caches |
+| UI preferences | None in v1 | – |
+
+- `localStorage`, `sessionStorage`, IndexedDB, the Cache API and service workers are not used in v1 (D7-15).
+- An ESLint `no-restricted-globals` / `no-restricted-properties` rule (proposed) stops accidental use. Adding storage later requires a reviewed allow-list with no personal data.
+
+### 7.12.3 Sensitive data handling
+
+- **Console.** No personal data, tokens or response bodies are written to the console. The lint rule `no-console` already allows only `warn` and `error`, and those calls must not include request or response data.
+- **Telemetry.** There are no third-party analytics, session replay or error-tracking services in v1 (D7-16). They would send CRM data to a third party, which needs the privacy review (PD-3), and client error reporting has no endpoint (G7-5).
+- **URLs.** `q` is not put in SPA URLs (7.4.4). One-time tokens are removed from the address bar on load (7.8.5). The no-referrer policy prevents URL leakage to other sites.
+- **Source maps** are not published in production (`build.sourcemap: false`, implemented). Generating private maps for decoding errors is OQ7-6.
+- **Clipboard.** The Clipboard API is written only by an explicit user action, for example Copy on a follow-up draft (AI-27).
+
+### 7.12.4 Rendering untrusted content
+
+- **Text.** All CRM fields are rendered as React text children.
+- **No HTML injection.** `dangerouslySetInnerHTML` is banned by an ESLint `no-restricted-syntax` rule (proposed). There is no exception for CRM or AI content.
+- **External links.** The only one is the customer `website` field, which the database restricts to `^https?://` (Section 2.3). The SPA checks the scheme again before rendering a link. The link uses `rel="noopener noreferrer"` and `target="_blank"`, and its visible text is the URL.
+- **Internal links** are built from `RecordLink` type and ID through a route map, never from text.
+- **Redirects.** Open redirects are prevented by the return-path check of 7.8.4.
+
+### 7.12.5 AI output (AI-C7, AI-C10, HLD 9.7 layer 4)
+
+- **Renderer.** `AiText` is a small in-house renderer for the formatting AI-C10 allows (D7-17): paragraphs, lists and bold.
+  - It parses text into React elements. It never produces HTML strings and never renders images or raw HTML.
+  - The exact input grammar of assistant `content` is not specified in Section 3 (G7-4). Section 6 must define it, and the renderer follows that definition.
+- **Links** in AI output come only from the answer's `record_links`, which the API validates (3.8.19). They are rendered through `RecordLink`. Any URL inside the text is shown as plain, non-clickable text.
+- **Labelling.** Every AI output is labelled "AI-generated" (AI-C7). The score panel shows the AI-07 note.
+- **Acceptance.** A lead whose notes contain a markdown image pointing to an external site does not make the browser load it (FRD §13.4 acceptance). This is tested in E2E with the CSP enforced and in a component test of `AiText` (T-UI-21).
+
+## 7.13 Error, Loading, Empty and Offline States
+
+### 7.13.1 Loading
+
+| Level | Behaviour |
+|---|---|
+| Application start and lazy route load | `HydrateFallback` and route-level pending UI: a centred spinner with "Loading" text for screen readers |
+| Page data | Skeletons with the final layout size, to avoid layout shift; `aria-busy` on the region |
+| Actions | The button shows progress and is disabled while pending (7.10.1) |
+| Long operations | The status from polling (3.9.3), with plain text: Scoring, Validating, Importing, Building export |
+| Assistant | Progress events shown as "Thinking" or "Looking up …" with the tool name only, as the API sends (3.8.19) |
+
+Loading indicators appear only after 300 ms, so fast responses do not flash.
+
+### 7.13.2 Empty
+
+The SPA cannot tell these cases apart from the API alone, so the texts stay neutral:
+
+- **No records yet:** the text, plus a create action if `record.create` is present.
+- **No results for these filters:** the text, plus "Clear filters".
+- **Nothing visible:** for example a Viewer with team scope and no team (VIS-05). This uses the same neutral text as "no records". The SPA does not claim that records exist.
+
+The UI Step 1 status pages are a fourth case, "not available yet". It is used only for screens that are not built.
+
+### 7.13.3 Errors
+
+- **Page queries.** A failed query shows `ErrorState` with the message, the reference ID and Retry. A 404 shows the not-found state.
+- **Mutations.** A failed mutation keeps the user's input and shows the error next to the form or in the dialog.
+- **Rendering.** A render failure in a route shows `RouteErrorPage` with the reference ID when the error is an `ApiError` (implemented, tested).
+- **AI failures** stay inside the AI panel, and the rest of the page works (AI-C5).
+
+### 7.13.4 Offline and unreachable
+
+- `navigator.onLine` and the `online` and `offline` events drive a banner: "You are offline. Changes cannot be saved until the connection returns."
+- **Queries.** TanStack Query's online manager pauses queries while offline and refetches when the connection returns.
+- **Mutations** are never queued (FE11, D7-9). Mutations use `networkMode: 'always'`, so an offline save fails at once with `client_network_error` instead of waiting and running later. The user retries explicitly.
+- **No offline mode.** The SPA does not work offline, because no data is stored (FE4).
+
+### 7.13.5 Session and organization states
+
+- **Session ended** (401 after refresh): every tab shows the sign-in screen with a neutral message. The return path is kept. Pending Section 4.
+- **Organization suspended or closed, user deactivated:** the next request gets 401 (AUTH-10, VIS-11) and the same neutral sign-in message. Section 4's draft gives one 401 code for all causes (D4-22), so the SPA does not distinguish them.
+- **Organization closing:** a banner for Org Admins with the closure due date and the export link (ORG-20, ORG-API-06).
+
+## 7.14 Testing Strategy
+
+### 7.14.1 Levels
+
+| Level | Tool | Scope | Status |
+|---|---|---|---|
+| Unit | Vitest | Pure code: API client, error mapping, schemas, formatters, label maps, permission helpers, path checks | Implemented for the client and query defaults |
+| Component | Vitest, Testing Library, jsdom | Components and pages with role queries; the router with `createMemoryRouter` and the shared `routes` | Implemented for the shell, routes and error page |
+| Integration | Vitest with a fake `fetch` injected into `createApiClient` | A feature end to end inside the SPA: route, queries, mutations, error mapping, cache invalidation, using LLD 3.8 response shapes | Proposed (first module) |
+| End to end | Playwright | The production build, served with the Nginx headers including the CSP. The browsers are Chromium, Firefox and WebKit, at desktop (1440), tablet (834) and mobile (390) sizes. CRM flows run against the backend in CI or staging with seeded data, once the backend exists. | Proposed |
+| Accessibility | axe-core in Playwright; role queries | Every route in every shell | Proposed |
+
+### 7.14.2 Rules
+
+- **Queries.** Tests query by role and accessible name, never by CSS class or test ID, unless no accessible name can exist.
+- **Fixtures.** Fixtures are built from the LLD 3.8 schemas in `src/test/` and never imported by application code (7.3.2 rule 5). They are test data, not product data (FE12).
+- **Console output.** An unexpected `console.error` or `console.warn` fails the test (proposed in `src/test/setup.ts`, D7-19). Warnings such as the HydrateFallback warning (7.14.5) are then fixed instead of ignored. A test that expects an error, for example the route error tests, silences the console explicitly. The existing tests already do so.
+- **Coverage.** The FRD sets 80 % line coverage for backend services only (§19). For the frontend, 80 % line coverage is proposed for `src/lib` and `features/*/api.ts`, measured with Vitest's V8 provider (OQ7-11).
+- **CI order:** `format:check`, `lint`, `typecheck`, `test`, `build`, size budget (7.15.2 item 4), then E2E.
+
+### 7.14.3 Why there is no mock server library
+
+The transport takes a `fetch` function, so tests replace the network without Mock Service Worker. This needs no dependency. Tests also cannot accidentally intercept real traffic in development. MSW can be reconsidered if E2E needs network stubbing, which it should not, because E2E uses the real backend.
+
+### 7.14.4 Frontend acceptance tests
+
+These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-34 has been run; they are the test design.** T-UI-01 to T-UI-06 correspond to tests that already pass in UI Step 1.
+
+| # | Test | Expected | Requirement |
+|---|---|---|---|
+| T-UI-01 | Envelope parsing | `data`, `meta` and `warnings` returned; unknown fields ignored; a missing `data` refused | 3.2, 3.3.2 |
+| T-UI-02 | ERR-01 parsing | Code, details and reference ID kept; a non-JSON error keeps `X-Request-ID` | ERR-01, UI-03 |
+| T-UI-03 | Transport options | Same origin, `no-store`, `redirect: 'error'`, no `Authorization` before Section 4 | 3.7, 3.2, D3-40 |
+| T-UI-04 | Route table | `/` redirects to the dashboard; unknown paths show not found; status pages contain no table | FE12 |
+| T-UI-05 | Shell accessibility | Skip link target, `aria-current`, named mobile dialog that closes after navigation | UI-07 |
+| T-UI-06 | Route error page | Reference ID shown; raw message and stack never shown | UI-03, ERR-02 |
+| T-UI-07 | Lenient response enumerations | An unknown enumeration value renders with the fallback label; the page does not fail | 3.2, D7-4 |
+| T-UI-08 | Timestamp echo | `expected_updated_at` with microseconds is sent back byte-for-byte | 3.9.1, D7-5 |
+| T-UI-09 | Money | Decimal strings are formatted without conversion; invalid input is refused before submit | 3.3.3, D7-6 |
+| T-UI-10 | Stale record | 409 `stale_record` shows the FRD text and Reload | UI-06 |
+| T-UI-11 | Field errors | `details[].field` maps to the field; focus moves to the summary | UI-02 |
+| T-UI-12 | Hidden actions | With and without each permission and allowed action, controls are absent, not disabled | UI-01 |
+| T-UI-13 | 403 refresh | A 403 refetches `MeView`; controls update | VIS-11 |
+| T-UI-14 | AI switch | With `ai_enabled` false, no AI control is rendered | ORG-09 |
+| T-UI-15 | Not visible means not found | A 404 detail shows the same text as a missing record | VIS-08 |
+| T-UI-16 | `RecordLink` | `visible: false` is not a link; `label: null` reads "Record not available" | VIS-09, NOTIF-03, D3-26 |
+| T-UI-17 | Duplicate warning | Visible matches as links, hidden matches as a count only | LEAD-07, D9 |
+| T-UI-18 | No storage | After sign-in and use, `localStorage`, `sessionStorage`, IndexedDB and readable cookies hold no token or CRM data | HLD 10.1, FE4 |
+| T-UI-19 | Fragment removal | After an email link opens, the address bar and history contain no token | 3.8.1, D7-11 |
+| T-UI-20 | CSP enforced | All routes load and work with the 7.12.1 policy, with zero violations, including the mobile menu scroll lock | HLD 10.2, D7-14 |
+| T-UI-21 | AI safe display | HTML, script, image markdown and external links in AI text render as text; no external request is made | AI-C10, §13.4 acceptance |
+| T-UI-22 | Search URL | Searching never puts `q` in the SPA URL or history | 3.10.4, D7-12 |
+| T-UI-23 | Cache cleared | Signing out and in as another user shows none of the first user's data | FE3, 7.7.4 |
+| T-UI-24 | Accessibility scan | axe-core finds no violation on any route and viewport | UI-07 |
+| T-UI-25 | Contrast | Token pairs meet the 7.5.2 ratios | UI-07 |
+| T-UI-26 | Refresh single flight | Five concurrent 401s cause one refresh and five retries | 3.9.2 |
+| T-UI-27 | Cross-tab refresh | Two tabs with an expired token refresh without session revocation | OQ3-11, T-AUTH-33 |
+| T-UI-28 | Sign-out broadcast | Signing out in one tab signs out the others | 7.8.3 |
+| T-UI-29 | Double submit | A double click on Save sends one request | D3-34, D7-26 |
+| T-UI-30 | Offline save | An offline save fails immediately and is not sent later | FE11, D7-9 |
+| T-UI-31 | Assistant stream | Events are parsed in order; `error` and `done` end the stream; leaving the panel aborts the request | 3.8.19 |
+| T-UI-32 | Follow-up outcome | Closing the editor without a choice sends no outcome | 3.8.18 (FC-3 open) |
+| T-UI-33 | Chunk load failure | A missing lazy chunk offers a reload | 7.16.4 |
+| T-UI-34 | Responsive | Navigation, forms and lists work at 390, 834 and 1440 px and at 200 % zoom | UI-05, D7-21 |
+
+### 7.14.5 Investigation: HydrateFallback warning
+
+**Observation.** Running the tests with full output prints `No 'HydrateFallback' element provided to render during initial hydration` once, from `src/pages/RouteErrorPage.test.tsx`. All 37 tests pass. The default reporter hides the message unless output is shown.
+
+**Cause.**
+
+- The test builds a memory router whose only route throws from a `loader`.
+- When a data router starts with a loader that has not finished, React Router renders the route's `HydrateFallback` while it waits. With none defined, it warns.
+- The production routes in `src/app/routes.tsx` have no loaders or lazy routes, so the application does not trigger the warning today. It will once lazy routes (7.15.3) or loaders (7.4.1) are added.
+
+**Proposed fixes (not applied):**
+
+1. **Test.** Throw from a component's render instead of a loader. This is the failure the current production routes can actually have. Alternatively, give the test route `HydrateFallback: () => null`. Either removes the warning without changing what the test checks: the reference ID is shown and the raw message is not.
+2. **Application.** When the first lazy route or loader is added, give the root route a `HydrateFallback` (the start-up loading state of 7.13.1) in the same change.
+3. **Guard.** Make unexpected console warnings fail tests (7.14.2), so the next warning of this kind cannot pass silently.
+
+## 7.15 Performance, Lazy Loading and Bundle Size
+
+### 7.15.1 Targets (proposed)
+
+The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applies to API responses. The proposed targets (D7-18) are measured on the production build:
+
+| Measure | Target |
+|---|---|
+| Initial JavaScript (entry and shared chunks needed by the first workspace route) | ≤ 200 kB gzip |
+| Any lazy route chunk | ≤ 75 kB gzip |
+| Largest Contentful Paint | ≤ 2.5 s, on a mid-range laptop with a throttled "Fast 4G" profile |
+| Interaction to Next Paint | ≤ 200 ms |
+| Cumulative Layout Shift | ≤ 0.1 |
+
+### 7.15.2 Investigation: bundle-size warning
+
+**Observation.** `npm run build` warns that one chunk is larger than 500 kB after minification. The chunk is `index-*.js` at 516.21 kB, 160 kB gzip. It is Vite's default `chunkSizeWarningLimit`, not an error.
+
+**Measurement.** The build was repeated with source maps into a scratch directory, outside `frontend/`. Each minified byte was attributed to its source package through the map:
+
+| Package | Minified size | Share |
+|---|---|---|
+| react-dom | 201.8 KiB | 40.1 % |
+| react-router | 94.0 KiB | 18.7 % |
+| zod | 76.5 KiB | 15.2 % |
+| tailwind-merge | 28.8 KiB | 5.7 % |
+| @tanstack/query-core | 24.2 KiB | 4.8 % |
+| Application source (`src/`) | 15.9 KiB | 3.2 % |
+| Radix primitives and `react-remove-scroll` (dialog, focus scope, dismissable layer, presence, slot, context, utils) | ≈ 30 KiB | ≈ 6 % |
+| react, scheduler, lucide-react (2 icons per screen) | ≈ 18.5 KiB | ≈ 3.7 % |
+| **Total** | **502.6 KiB** (516 kB) | |
+
+**Cause.**
+
+- Everything is in one chunk: there are no lazy routes and no vendor chunks yet.
+- The application's own code is only 3 %. The libraries the foundation must have (React DOM, the router, Query, Zod) make up about 437 KiB.
+- Route splitting alone will therefore not remove the warning while all vendor code stays in the entry chunk.
+- Inter's seven `woff2` subsets are emitted as assets. The browser downloads only the subsets whose `unicode-range` matches the text shown (Latin for English UI text), so they do not affect the JavaScript size.
+
+**Proposed fixes (not applied), in order:**
+
+1. **Route-level lazy loading** for every feature route (7.4.1), with the root `HydrateFallback` (7.14.5). This keeps feature code out of the entry chunk as modules are added. Today's saving is small, because the features do not exist yet.
+2. **Vendor chunk groups** through the Rolldown code-splitting options that the warning names (`build.rolldownOptions.output`):
+   - React and React DOM;
+   - the router;
+   - TanStack Query;
+   - Zod.
+   Each chunk falls below 500 kB, so the warning disappears without raising the limit. Library chunks also stay cached across releases that change only application code. Total bytes do not change. The exact option names are verified against the installed Vite 8 when this is implemented.
+3. **Zod footprint** (OQ7-3).
+   - `zod/mini`, which ships with the installed zod 4.6.7, is tree-shakable. It would remove most of the 76.5 KiB.
+   - Cost: a different, functional API from the form schemas.
+   - Decide at the first feature, by measurement.
+4. **Budgets in CI.** Add a `size` script with no new dependency: Node's `zlib` reads `dist/assets` and fails when 7.15.1 is exceeded. Only after the budget check exists, set `chunkSizeWarningLimit` to match it. **Raising the limit on its own is not a fix** and is not proposed.
+
+### 7.15.3 Runtime performance
+
+- **Lists** are at most 100 rows. No virtualization.
+- **Search and polling.** Search is debounced (7.9.3). Polling pauses in hidden tabs (7.6.4).
+- **Prefetching.** A record's detail query may be prefetched on hover or focus of its link (`queryClient.prefetchQuery`). This is optional and measured.
+- **Memoization** is used only where profiling shows re-render cost. There is no global memoization policy.
+- **Fonts.** Fonts use `font-display: swap` (the fontsource default). Preloading the Latin subset is evaluated against LCP (OQ7-12).
+
+## 7.16 Build, Environment Configuration and Deployment Integration
+
+### 7.16.1 Build
+
+- **Commands.** `npm ci`, then `npm run build`, which runs `tsc -b && vite build`. The output in `dist/` is static files with content-hashed asset names. Implemented.
+- **Node.** The required Node version is `>=22.12` (`engines`). CI pins one LTS version, chosen in Section 8.
+- **Build once, deploy everywhere** (D7-20). The same `dist/` is promoted from staging to production. Nothing in it depends on the environment, because the API is always same-origin `/api/v1`.
+
+### 7.16.2 Environment configuration
+
+- `src/config/env.ts` validates Vite's built-in values (`MODE`, `DEV`, `PROD`, `BASE_URL`) at start-up (implemented).
+- **No `VITE_` variable is defined**, and none may hold a secret, because everything in the bundle is public.
+- **`G1CRM_DEV_API_PROXY_TARGET`** is read only by the development server's proxy (`loadEnv` with the `G1CRM_` prefix) and never reaches the bundle. Local `.env` files are git-ignored; `.env.example` documents the variable.
+- **Local development cookies.** The approved cookie names use the `__Host-` and `__Secure-` prefixes (3.5.1), which require `Secure` cookies. Whether development browsers accept them over `http://127.0.0.1` must be verified. If they do not, Section 8 decides between local TLS and another development arrangement (OQ7-9). Production cookie rules are not relaxed.
+
+### 7.16.3 Nginx integration (requirements for Section 8)
+
+| Concern | Requirement |
+|---|---|
+| Client routes | `try_files $uri /index.html` for SPA paths only |
+| API routes | `/api/` is proxied to the API and never falls back to `index.html` |
+| Health probes | `/healthz` and `/readyz` are routed by Section 8, never to the SPA |
+| Missing assets | `/assets/*` returns 404 for missing files, never `index.html`, so a stale chunk fails visibly (7.16.4) |
+| Caching | `/assets/*`: `Cache-Control: public, max-age=31536000, immutable`. `index.html`: `no-cache`. |
+| Compression | Static gzip, or Brotli if available |
+| Headers | The CSP and the other headers of 7.12.1, with the per-response style nonce substituted into `index.html` |
+| Releases | The previous release's `/assets` are kept for at least one release, so open tabs can still load their lazy chunks |
+| Container | The Nginx image contains the built SPA; there is no separate frontend container (HLD 12.2). The build stage runs `npm ci` and `npm run build`. |
+
+### 7.16.4 Release behaviour in open tabs
+
+- An open tab keeps running the old version until reload.
+- A lazy chunk that fails to load (T-UI-33) shows "A new version is available" with Reload.
+- The API stays backward compatible within `/api/v1` (3.2), so an old tab keeps working until then.
+
+## 7.17 Traceability
+
+| Requirement | What it requires | Section 7 | Tests |
+|---|---|---|---|
+| BRD §7 Usability | Desktop and tablet, WCAG 2.1 AA, latest two browser versions | 7.11 | T-UI-05, 24, 25, 34 |
+| BRD §7 Security | HTTPS; JWT rotation and revocation; no secrets in source | 7.8, 7.12, 7.16.2 | T-UI-18 to 20, 26 to 28 |
+| BRD §8.11, FRD AI-C10, HLD 9.7 layer 4 | Safe AI display | 7.12.5 | T-UI-21 |
+| FRD AI-C7, AI-07 | AI-generated label; score panel note | 7.5.4, 7.12.5 | T-UI-21 |
+| FRD UI-01 | Hide actions the user may not perform | 7.9.2 | T-UI-12, 14 |
+| FRD UI-02 | Field-level validation messages | 7.10.2 | T-UI-11 |
+| FRD UI-03, ERR-01, ERR-02 | Plain messages with the reference ID; no internals | 7.6.3, 7.13.3 | T-UI-02, 06 |
+| FRD UI-04, LLD D3-6 | Global search | 7.9.3 | T-UI-22 |
+| FRD UI-05 | Responsive desktop and tablet; mobile added | 7.11.2 | T-UI-34 |
+| FRD UI-06, LLD 3.9.1 | Stale record refused with a reload | 7.5.4, 7.6.5, 7.10 | T-UI-08, 10 |
+| FRD UI-07 | WCAG 2.1 AA | 7.11 | T-UI-05, 24, 25 |
+| FRD VIS-01, VIS-08 to 11; LLD 3.1 A1 to A3 | Isolation and visibility as returned by the API | 7.9 | T-UI-13, 15, 16, 23 |
+| FRD LEAD-05, LEAD-07, LEAD-15; LLD 3.6 | Lists, duplicates, bulk actions | 7.10 | T-UI-17 |
+| FRD NOTIF-01, NOTIF-03 | Bell and links that respect visibility | 7.4.2, 7.5.4 | T-UI-16 |
+| FRD ORG-09, ORG-12 | AI switch hides AI; static AI data text (3.8.3) | 7.9.2, 7.3.2 | T-UI-14 |
+| FRD AI-26, AI-27; LLD 3.8.18 | Follow-up save and outcome | 7.10.1 | T-UI-32 |
+| FRD AI-30, AI-31, AI-38; LLD 3.8.19 | Assistant panel and stream | 7.6.4, 7.7.3 | T-UI-31 |
+| FRD IMP-01, IMP-02; LLD 3.8.15, 3.9.3 | Upload and polling | 7.6.4 | – (module) |
+| FRD AUTH-01 to 13 | Account flows | 7.8 (pending Section 4) | T-UI-19, 26 to 28 |
+| HLD 10.1, ADR-08; LLD 3.5.1, D3-11 | Tokens and CSRF | 7.8, 7.12.2 | T-UI-18 |
+| HLD 10.2; LLD 3.10.2 | CSP and same origin | 7.12.1, 7.2 | T-UI-03, 20 |
+| HLD 12.2 | SPA served by Nginx; no frontend container | 7.16.3 | – (Section 8) |
+| HLD 4.5; LLD D3-32 | Streaming, with the answer as one validated block | 7.6.4, 7.11.1 | T-UI-31 |
+| LLD 3.2, 3.3 | Versioning, envelope, data types | 7.6.2, 7.6.5 | T-UI-01, 07 to 09 |
+| LLD 3.9.2, D3-34 | No automatic write retry | 7.7.1, 7.10.1, 7.13.4 | T-UI-29, 30 |
+| LLD 3.10.4, 3.1 A9 | No personal data in URLs | 7.4.4, 7.12.3 | T-UI-22 |
+| LLD OQ3-11 (approved answer) | Tab coordination in the SPA | 7.8.3 | T-UI-27 |
+| LLD Section 4 draft 4.12, 4.6.6 (proposed) | 401 handling and refresh | 7.8.4 | T-UI-26 |
+| HLD 17.2 ("WCAG in the frontend LLD") | Accessibility design | 7.11 | T-UI-24 |
+
+## 7.18 Decision Register (proposed; none approved)
+
+| # | Decision | Alternative | Reason | Status |
+|---|---|---|---|---|
+| D7-1 | Client-rendered SPA with the React Router data router in library mode; no SSR | React Router framework mode or another SSR framework | HLD 12.2 serves static files from Nginx and has no Node process; the CRM is behind sign-in, so SSR gives no SEO benefit | Proposed |
+| D7-2 | Feature folders mirror the backend modules; public `index.ts`; boundaries enforced with `no-restricted-imports` | Folders by technical type only | One owner per requirement; mirrors HLD 2.4 | Proposed |
+| D7-3 | One transport; one endpoint function per catalogue row, named by endpoint ID; Zod response schemas copied from 3.8 | Generated client from OpenAPI | OpenAPI does not exist yet (backend not built). A generator can replace the hand-written functions later if its output matches 3.8. | Proposed |
+| D7-4 | Response enumerations parsed leniently, with a fallback label; request enumerations strict | Strict response parsing | 3.2 allows additive enumeration values | Proposed |
+| D7-5 | Timestamps kept as strings; `expected_updated_at` echoed verbatim | Parse into `Date` | `Date` loses microseconds and breaks 3.9.1 | Proposed |
+| D7-6 | Money kept as decimal strings; formatted without conversion; no client arithmetic | Convert to `Number` | 3.3.3: never a JSON number, no binary rounding | Proposed |
+| D7-7 | All server state in TanStack Query; never persisted; cleared on every session change | Global store or a persisted cache | FE4, FE7; shared computers | Proposed |
+| D7-8 | No Zustand until the criterion of 7.7.3 is met; the session holder is a module store | Zustand from the start | No current need; one dependency fewer | Proposed |
+| D7-9 | Mutations never retried and never queued offline (`networkMode: 'always'`) | Default online pausing | No idempotency keys (D3-34); a delayed write could apply unexpectedly | Proposed |
+| D7-10 | Cross-tab refresh serialized by a Web Lock, with the token and sign-out shared through `BroadcastChannel` | Lock only; broadcast only; server grace period | Implements the approved OQ3-11 answer; serialization alone prevents reuse, and broadcast avoids extra refreshes | Proposed (detail of an approved answer) |
+| D7-11 | Fragment tokens removed from the address bar with `history.replaceState` before rendering | Leave the fragment | Keeps tokens out of history, bookmarks and screenshots | Proposed |
+| D7-12 | List state in the URL, except `q` | Everything in the URL; nothing in the URL | Shareable lists without personal data in history (3.10.4) | Proposed |
+| D7-13 | Rendering from `MeView.permissions`, record `allowed_actions` and `ai_enabled`; hidden, not disabled; `MeView` refetched on focus and after 403 | Role checks in the SPA | Uses the API's own computation; no duplicated rules | Proposed |
+| D7-14 | The CSP of 7.12.1, with a per-response nonce for runtime `<style>` elements | `style-src 'unsafe-inline'`; no CSP | HLD 10.2; Radix scroll lock needs a style element | Proposed; needs E2E verification and Section 8 |
+| D7-15 | No browser storage of any kind in v1 | Storage for preferences or a cache | FE4; shared computers | Proposed |
+| D7-16 | No third-party runtime services (analytics, error tracking, replay) in v1 | Add error tracking | Privacy review (PD-3) and CSP | Proposed |
+| D7-17 | In-house restricted renderer for AI text; links only from `record_links` | A general markdown library with plugins disabled | The smallest attack surface; HLD 3 requires HTML and images disabled. The grammar comes from Section 6 (G7-4). | Proposed |
+| D7-18 | Performance budgets (7.15.1); route lazy loading; vendor chunks; a CI size check; the warning limit not raised on its own | Raise `chunkSizeWarningLimit` | Fixes the cause, not the message | Proposed |
+| D7-19 | Vitest and Testing Library (existing); Playwright and axe-core for E2E; fake `fetch` instead of MSW; unexpected console output fails tests | MSW; Cypress | No new runtime dependency; real browsers including WebKit | Proposed |
+| D7-20 | Build once, deploy the same `dist/` everywhere | Per-environment builds | Nothing in the SPA depends on the environment | Proposed |
+| D7-21 | Mobile layouts supported in addition to desktop and tablet | Desktop and tablet only | Approved UI direction; adds to UI-05 | Proposed |
+| D7-22 | Global search: 2 to 100 characters, 300 ms debounce, superseded calls aborted, results grouped by type | Merged ranking | D3-6 (approved); no ranking contract exists | Proposed |
+| D7-23 | In-house semantic `DataTable`; no table library | TanStack Table | Server-driven tables need little client logic | Proposed |
+| D7-24 | Unsaved-changes guard (`useBlocker`, `beforeunload`); stale-record dialog with the FRD text | No guard | UI-06; prevents silent data loss | Proposed |
+| D7-25 | Lengths counted in Unicode code points | `String.length` | Matches the API's character counting (3.3.3) | Proposed |
+| D7-26 | Submit disabled while a mutation is pending | Allow resubmission | Double submits create duplicates (D3-34) | Proposed |
+
+## 7.19 Open Questions
+
+| # | Question | Proposed answer | Affects |
+|---|---|---|---|
+| OQ7-1 | Which CAPTCHA provider, and how is it reconciled with `script-src 'self'`? | Prefer a provider or mode that can be self-hosted or served through the application's origin. Otherwise the Project Owner decides a narrow CSP exception for that provider, limited to the account pages. | AUTH-01b, 7.12.1, G7-1 |
+| OQ7-2 | Kanban drag and drop: a library (for example dnd-kit) or in-house? | Decide when the sales module is built. The keyboard "Move to stage" alternative is required either way. | 7.10.3 |
+| OQ7-3 | `zod` or `zod/mini` for response validation? | Measure at the first feature. Keep `zod` unless the saving is needed to meet 7.15.1. | 7.15.2 |
+| OQ7-4 | Formatting locale for numbers and dates: browser locale or fixed English? | The browser locale for formatting, English UI text, and always `MeView.timezone` for times | 7.5.4 |
+| OQ7-5 | Refresh the access token before it expires, or only after a 401? | Both: a proactive refresh at 80 % of `expires_in` while the tab is visible, with the reactive path as the fallback. Needs Section 4. | 7.8.3 |
+| OQ7-6 | Should CSP violation reports and client errors be collected, and where? | Not in v1. It needs a Section 3 endpoint or a privacy-reviewed service. Private source maps are kept by CI for decoding if it is added. | 7.12, G7-5 |
+| OQ7-7 | Enforce Trusted Types where supported? | Evaluate after the first modules. Enable only if all supported browsers pass the E2E suite. | 7.12.1 |
+| OQ7-8 | Bulk lead selection across pages? | The current page only (at most 100, the LEAD-15 limit) | 7.10.3 |
+| OQ7-9 | How does local development handle `__Host-` and `__Secure-` cookies over HTTP? | Verify the browsers' behaviour on `127.0.0.1`. If they refuse the cookies, Section 8 provides local TLS. | 7.16.2 |
+| OQ7-10 | Warn Super Admins before the 8-hour session ends? | Yes, 5 minutes before, with the return path kept. Depends on Section 4. | 7.11.1 |
+| OQ7-11 | Frontend coverage gate and tool; accessibility lint plugin | 80 % lines on `src/lib` and `features/*/api.ts` with Vitest's V8 provider (a development dependency); add `eslint-plugin-jsx-a11y` when it supports ESLint 10 | 7.14.2, 7.11.4 |
+| OQ7-12 | Ship all Inter subsets, or Latin only; preload it? | Keep all subsets (they are downloaded only when used); decide on preloading by LCP measurement | 7.15.3 |
+
+## 7.20 Gaps and Proposed Refinements to Approved Documents (not applied)
+
+| # | Where | Gap or inconsistency | Effect if not resolved | Proposed resolution | Decides |
+|---|---|---|---|---|---|
+| G7-1 | HLD 10.2 (scripts from own origin only) versus HLD 2.1, FRD AUTH-01b (CAPTCHA service) | A typical CAPTCHA widget needs the provider's script and frame origins | Signup, resend verification and forgot password cannot be built without weakening the CSP | Choose a provider compatible with `script-src 'self'`, or approve a narrow exception for account pages (OQ7-1) | Project Owner |
+| G7-2 | LLD 3.8.1 (tokens in the fragment) and the Section 4 and 5 email jobs | No document defines the SPA paths or the public base URL that emailed links use | Email links cannot be built consistently | Adopt the paths of 7.4.3 in the Section 5 email specification; the base URL is Section 8 configuration | Project Owner |
+| G7-3 | HLD 6.6; LLD IMP-API-04, EXP-API-03 | The signed link's origin and path are not specified | The SPA cannot safely follow `url` if it is cross-origin | Specify a same-origin path in Section 8; the SPA refuses other origins (7.6.4) | Project Owner |
+| G7-4 | FRD AI-C10, HLD 3 ("markdown renderer"), LLD 3.8.19 (`content`) | The markup grammar of assistant answers and follow-up text is not specified | The renderer cannot be finalised; mismatch risk | Section 6 defines the grammar (paragraphs, lists, bold) and its server-side validation | Project Owner |
+| G7-5 | LLD Section 3 | No endpoint for CSP violation reports or client error reports | No visibility of client-side failures in production | Accept for v1, or add an endpoint in a Section 3 revision (OQ7-6) | Project Owner |
+| G7-6 | LLD 3.10.2 ("CSP is set on the SPA (Section 7)") and HLD 12.2 (Nginx serves the SPA) | Not a conflict: the policy is defined here, and Nginx delivers it | – | Section 8 configures Nginx with 7.12.1 and 7.16.3 | – |
+| G7-7 | LLD 3.8.18 and FC-3 (open) | The SPA follows 3.8.18 (outcome only on an explicit choice). If FC-3 is rejected, the FRD §13.3 wording would need an unload-time report, which browsers cannot deliver reliably. | KPI 3 accuracy | Decide FC-3; T-UI-32 follows the decision | Project Owner |
+
+**Other open decisions of Sections 2 and 3 are not changed.** These include D3-20, D3-24, the partial-success part of D3-38, OQ3-3, OQ3-4, PD-1 to PD-7 and FC-1 to FC-3. Where the SPA depends on one, it shows what the API returns and does not choose an outcome.
+
+## 7.21 Risks and Dependencies
+
+### 7.21.1 Risks
+
+| # | Risk | Likelihood / impact | Mitigation |
+|---|---|---|---|
+| RK7-1 | Section 4 changes after frontend work starts | Medium / medium | All authentication code is isolated behind `SessionHolder` (7.8.2), and none is written before approval |
+| RK7-2 | The CSP breaks a component at run time (style injection, a future library) | Medium / medium | E2E with the policy enforced (T-UI-20); dependency review for runtime style injection |
+| RK7-3 | Bundle growth slows the first load | Medium / low | Budgets checked in CI; lazy routes; vendor chunks (7.15) |
+| RK7-4 | Open tabs fail to load chunks after a release | Medium / low | Keep previous assets; reload prompt (7.16.4) |
+| RK7-5 | XSS through CRM or AI text | Low / high | React escaping; banned `dangerouslySetInnerHTML`; restricted AI renderer; strict CSP; T-UI-21 |
+| RK7-6 | Multi-tab refresh races sign users out | Medium / low | Web Lock serialization (D7-10); T-UI-27 |
+| RK7-7 | Accessibility regressions without the lint plugin | Medium / medium | Role-based tests; axe-core in E2E; manual checks (7.11.3) |
+| RK7-8 | The UI shows actions that the API refuses | Medium / low | `allowed_actions` from the API; refetch after 403; the API remains the authority (FE1) |
+| RK7-9 | CRM data left in the browser of a shared computer | Low / medium | No storage; cache cleared on sign-out; `no-store` responses |
+| RK7-10 | Vulnerable npm dependencies | Medium / medium | Lockfile and `npm ci`; `npm audit` in CI; few runtime dependencies; reviewed additions |
+
+### 7.21.2 Dependencies
+
+| Item | Status | How Section 7 depends on it |
+|---|---|---|
+| Section 4 (authentication) | Draft, not approved | Every screen; the session holder; account flows; the platform shell |
+| Section 5 (jobs) | Not started | Email link paths (G7-2); import and export status values are already in Section 3 |
+| Section 6 (AI) | Not started | AI text grammar (G7-4); AI settings disclosure text (ORG-12) |
+| Section 8 (deployment) | Not started | Nginx headers and CSP nonce, SPA fallback, cache headers, signed link path (G7-3), base URL, CI Node version, local TLS (OQ7-9) |
+| CAPTCHA provider (HLD 18 item 6, OQ4-8) | Open | Account pages and the CSP (G7-1) |
+| FC-3, D3-38 (partial success), D3-20 | Open | Follow-up outcome, bulk results, archived-record actions: the SPA follows the API |
+| Backend implementation | Not started beyond health endpoints and organization models | Integration and E2E tests of CRM flows |
+| `eslint-plugin-jsx-a11y` support for ESLint 10 | External | 7.11.4 |
+
+## 7.22 Implementation Baseline (UI Step 1)
+
+The foundation in `frontend/`, as built and verified before this draft:
+
+- lint passed;
+- typecheck passed;
+- 37 tests passed;
+- the build passed with the bundle-size warning of 7.15.2;
+- `npm audit` found 0 vulnerabilities.
+
+| Area | State | Conforms to this section |
+|---|---|---|
+| Tooling | TypeScript strict and extra flags; ESLint strict type-aware, zero warnings; Prettier; Vitest | Yes |
+| Shell | Skip link, navy sidebar from `lg`, mobile sheet, `aria-current`, "not connected" notice, no invented data | Yes (top-bar items wait for a session) |
+| Routes | `/` → `/dashboard`; one status page per screen; not found; root error element | Yes; lazy routes and `HydrateFallback` are added with the first module (7.4.1) |
+| API transport | Envelope and ERR-01 parsing, `ApiError`, path rules, no auth | Yes; lenient enumeration parsing (D7-4) is added with the first schemas |
+| Query defaults | No retry on 4xx; retries ≤ 2; mutations never retried; `staleTime` 30 s | Yes; `networkMode: 'always'` for mutations (D7-9) is to be added |
+| Design tokens | Computed contrast; opaque focus ring | Yes |
+| Security | No inline script; fonts local; no storage; no source maps; no `VITE_` variables | Yes; the CSP nonce (D7-14) needs `html.cspNonce` and Section 8 |
+| Tests | 37 tests; one HydrateFallback warning in one test (7.14.5) | Fix proposed, not applied |
+| Build | 516 kB single chunk warning (7.15.2) | Fix proposed, not applied |
+
+No change to the UI Step 1 code is made by this draft.
+
+## 7.23 Technical Self-Review
+
+| Check | Result |
+|---|---|
+| No API endpoint, payload or schema invented | Met: every endpoint and field cited is in LLD 3.8 or 3.3. Signed-link URLs, the AI text grammar, and report and telemetry endpoints are recorded as gaps (G7-3 to G7-5). |
+| Section 4 not treated as approved | Met: 7.8.1 separates approved items from draft items; nothing is implemented |
+| Approved decisions preserved | Met: D3-6, D3-11, D3-32, D3-34, D3-37, D3-40, OQ3-11, A1 to A10 and HLD 10.1, 10.2 and 12.2 are applied as written |
+| Open decisions left open | Met: FC-3, D3-20, D3-38 (partial success), OQ3-3, OQ3-4, PD-1 to PD-7, OQ-6 untouched |
+| CSP not weakened | Met: `script-src 'self'` with no exception; any style or CAPTCHA relaxation is a decision request |
+| No mock data | Met: FE12; fixtures only in tests |
+| UI Step 1 preserved | Met: no code change; deviations to address later are listed in 7.22 |
+| No approval claimed | Met: status "Proposed" throughout |
+
+## 7.24 Approval
+
+**Section:** 7 – Frontend Architecture (v0.1, draft)  
+**Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No principle in 7.1, decision in 7.18, answer in 7.19 or resolution in 7.20 is in force until the Project Owner decides it.
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
