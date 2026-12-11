@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "g1crm"
+version = "0.1.0"
+description = "G1 Smart CRM backend"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # Depends(scope="function") is used so a transaction commits before the response.
+    "fastapi>=0.160,<1.0",
+    "pydantic>=2.8,<3.0",
+    "pydantic-settings>=2.4,<3.0",
+    "uvicorn[standard]>=0.30,<1.0",
+    # Declared now, not used until the database design is approved (LLD Section 2).
+    "sqlalchemy[asyncio]>=2.0.30,<2.1",
+    "asyncpg>=0.29,<1.0",
+    "alembic>=1.13,<2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "import-linter>=2.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/g1crm"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: needs a real PostgreSQL server; runs only with G1CRM_RUN_DB_TESTS=1",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "S", "ASYNC", "RUF"]
+# N818: exception names are fixed by LLD Section 1.12.1 (NotFound, Conflict, ...).
+ignore = ["N818"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["g1crm"]
+plugins = ["pydantic.mypy"]
+
+# ---------------------------------------------------------------- import-linter
+# Only the contracts that apply to the packages that exist so far.
+# The full set (LLD Section 1.14, C1-C10) is added as modules are created.
+[tool.importlinter]
+root_package = "g1crm"
+
+[[tool.importlinter.contracts]]
+name = "C4 (partial): shared is the kernel and imports no composition root"
+type = "forbidden"
+source_modules = ["g1crm.shared"]
+forbidden_modules = ["g1crm.api"]
