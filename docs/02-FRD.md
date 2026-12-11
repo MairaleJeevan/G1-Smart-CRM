@@ -923,8 +923,11 @@ A functional module is complete when:
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
-| Product Owner / Sponsor | | | |
-| Technical Lead | | | |
-| QA Lead | | | |
+| Project Owner (sole approving authority) | – | Approved (v1.2) | 2026-12-11 |
+| Product Owner / Sponsor | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+| Technical Lead | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+| QA Lead | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+
+**Approval authority (2026-12-11):** the Project Owner is the sole approving authority for this project; there are no separate mandatory approvers or reviewers. The other roles below are therefore not applicable. This records the approval authority only; the content of this document is unchanged.
 
 Approval of this document authorizes progression to High-Level Design (HLD), subject to architecture review and requirement traceability.

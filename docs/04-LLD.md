@@ -1,10 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 0.9  
+**Document Version:** 1.0  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
-**Status:** Draft – Section 2 (v0.6) and Section 3 (v0.8): technical recommendations Project Owner Accepted; external sign-offs pending (Sections 2.16 and 3.16)
+**Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Sections 4–8: not started.
 
 ### Document History
 
@@ -19,14 +20,27 @@
 | 0.7 | 2026-12-11 | Section 3 focused correction pass (Section 3 only; see Section 3.0.2). Gap G3-9 withdrawn: the existing function `sec.platform_org_overview()` (Section 2.5.6) supplies the PLAT-02 user count and monthly AI usage, so PLAT-API-01 no longer returns `null`; `ai_monthly_token_limit` comes from the `crm_platform` column grant (Section 2.5.5). Bulk lead actions (LEAD-API-09) now lock the caller's and target user rows and the visible lead rows in a fixed order and validate under those locks (D3-38 revised; new pending D3-43; lock-order rule in 3.9.1; tests T-API-64 and T-API-65). Gaps G3-1, G3-6, G3-7 and G3-8 reviewed: exact limitation, affected API and service, minimum proposed Section 2 change and approver; G3-7 widened to email verification. New Section 1 and 2 observations X-5 and X-6; OQ3-12. All decisions remain pending. Sections 1 and 2 unchanged. |
 | 0.8 | 2026-12-11 | Section 2 v0.5: Alembic version table (proposed decision D2-27). `public.alembic_version` is migration metadata, not tenant data: RLS enabled and forced, one `crm_owner` maintenance policy, no privilege for any other role. Migrations reach it only as `crm_owner`; `SET ROLE crm_owner` moves from the start of each revision to `migrations/env.py`, before Alembic reads or creates the table. New Sections 2.3.12 and 2.8.4; T-DB-01, T-DB-11, T-DB-20, T-DB-27 and T-DB-32 updated; T-DB-33 added; checklist item 1c; traceability. Naming inconsistencies N-1 to N-3 recorded with proposed decisions, not resolved (Section 2.11.5). See Section 2.0.2. Sections 1 and 3 unchanged. |
 | 0.9 | 2026-12-11 | Finalization review of Sections 2 and 3 on the project owner's instruction. Technical recommendations are recorded as **Project Owner Accepted**; no sign-off by the Principal Architect, Principal Database Architect (Database Owner), Technical Lead, Security Reviewer, Product Owner or Privacy / Legal is assumed. Section 2 v0.6: decision status register (2.14.1); D2-27, AD-1, AD-2, R-1 to R-10 accepted; naming items N-1 to N-3 resolved with explicit names for composite foreign keys, unique constraints and indexes (2.1.2 rule and examples, 2.3, 2.6.2 and T-DB-11 reconciled); Section 3 gaps G3-1, G3-3, G3-6, G3-7 and G3-8 and observation X-5 applied to the schema and functions; `ix_organizations__status_due` added to the index allow-list; `imports` column grant completed; T-DB-34 added. Section 3 v0.8: decision status register (3.13.1); D3-27 changed to the HLD 10.2 option (the worker reads the CSV header); EXP-API-01, IMP-API-01/02 and the AUTH flows updated for the resolved gaps; T-API-66 to T-API-68 added. Product decisions (PD-1 to PD-7, FC-1 to FC-3, D3-20, D3-24, the partial-success part of D3-38, OQ-4, OQ3-3, OQ3-4) remain decision requests with interim defaults. See Sections 2.0.1 and 3.0.1. Section 1 unchanged. |
+| 1.0 | 2026-12-11 | **Governance and approval.** Project governance decision: the Project Owner is the sole approving authority; there are no separate mandatory external approvers or reviewers. Section 2 (v0.6) and Section 3 (v0.8) are approved by the Project Owner on 2026-12-11, subject to the open decision requests in Sections 2.14.1 and 3.13.1. The external reviewer sign-offs in Sections 1.19, 2.16 and 3.16 are marked **Not applicable**. Status and approval tables (2.14.1, 2.16, 3.13.1, 3.16) and the current-status statements are updated to match. No reviewer names or signatures are recorded. **No technical content changed:** architecture, database design, RLS, roles, grants, functions, API contracts, security requirements, tests and open decision requests are unchanged; every open decision request stays open, now decided by the Project Owner. Section 1 is also approved by the Project Owner on 2026-12-11; its content is unchanged and the approved refinements R-1 to R-15 and X-1 to X-6 (Sections 2.15 and 3.15) take precedence over it until they are folded in. Section version numbers (Section 2 v0.6, Section 3 v0.8) are unchanged. |
+
+### Approval Authority (v1.0)
+
+| Item | Record |
+|---|---|
+| Approving authority | **The Project Owner**, sole approving authority for this project. |
+| Basis | Project governance decision confirmed by the Project Owner on 2026-12-11. |
+| External reviewers | None mandatory. The roles named in earlier versions as approvers (Principal Architect, Principal Database Architect / Database Owner, Technical Lead, Security Reviewer, Product Owner, Privacy / Legal) are **not approval authorities**; their sign-off rows are marked Not applicable. |
+| Reading earlier text | Where text written before v1.0 names one of those roles as an approver, or describes a decision as pending with one of them, the decision belongs to the Project Owner. Change-log entries before v1.0 (Document History rows 0.1–0.9, Sections 2.0 and 3.0) are kept unchanged as history. |
+| What did not change | The technical and security concerns those roles were meant to review remain requirements of this design: RLS, database roles and grants, security functions, tests (T-DB, T-API, T-ARCH, T-ISO) and the security checklist (Section 2.13). An approval does not waive a test; each test must still pass before the feature it covers is accepted. |
+| Open decision requests | Stay open until the Project Owner decides each one explicitly. They are listed in Sections 2.14.1 and 3.13.1. |
+| Approval history | 2026-12-11: Project Owner approves Section 2 (v0.6) and Section 3 (v0.8), subject to the open decision requests. 2026-12-11: Project Owner approves Section 1, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. |
 
 ### Planned Sections
 
 | # | Section | Status |
 |---|---|---|
-| 1 | Backend package architecture | Completed (accepted for continuation) |
-| 2 | Database schema, row-level security, roles and functions | Draft (v0.6): Project Owner Accepted; external sign-off pending |
-| 3 | API contracts | Draft (v0.8): Project Owner Accepted; external sign-off pending |
+| 1 | Backend package architecture | **Approved** by the Project Owner, 2026-12-11; refinements R-1 to R-15 and X-1 to X-6 take precedence until folded in |
+| 2 | Database schema, row-level security, roles and functions | **Approved (v0.6)** by the Project Owner, 2026-12-11; open decision requests in 2.14.1 |
+| 3 | API contracts | **Approved (v0.8)** by the Project Owner, 2026-12-11; open decision requests in 3.13.1 |
 | 4 | Authentication and session design | Not started |
 | 5 | Background jobs | Not started |
 | 6 | AI: prompts, schemas, tools, client policy, evaluation | Not started |
@@ -1191,12 +1205,13 @@ backend/tests/
 ## 1.19 Approval
 
 **Section:** 1 – Backend Package Architecture  
-**Status:** Accepted for continuation (Section 2 started 2026-12-11); formal sign-off pending
+**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-11. The approved refinements R-1 to R-10 (Section 2.15), R-11, R-12, R-15 and X-1 to X-4, X-6 (Section 3.15) take precedence over this section where they differ. Folding them into this section is an outstanding document update, not a further approval.
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
-| Principal Architect | | | |
-| Technical Lead | | | |
+| Project Owner (sole approving authority) | – | **Approved**, with the refinements above taking precedence | 2026-12-11 |
+| Principal Architect | – | Not applicable: no separate approver (v1.0) | – |
+| Technical Lead | – | Not applicable: no separate approver (v1.0) | – |
 
 ---
 
@@ -1207,6 +1222,10 @@ backend/tests/
 **Not in scope:** SQL in this section is illustrative design, not a migration to run. No migration is executed in this phase.
 
 ## 2.0 Change Log
+
+### 2.0.0 LLD v1.0: approval (no technical change)
+
+Section 2 (v0.6) is **approved by the Project Owner**, the sole approving authority, on 2026-12-11, subject to the open decision requests in Section 2.14.1. External sign-offs in Section 2.16 are Not applicable. Only status and approval text changed (2.8.4, 2.11.1 to 2.11.5, 2.14.1, 2.15, 2.16). No table, column, constraint, policy, grant, function, index, lifecycle rule, test or checklist item changed. Sections 2.0.1 to 2.0.4 below are history and are kept as written.
 
 ### 2.0.1 v0.6: finalization review (Project Owner acceptance)
 
@@ -3100,7 +3119,7 @@ Alembic records the applied revision in `public.alembic_version` (Section 2.3.12
 
 - Runtime logins never use the migration path and have no privilege on the table (T-DB-20, T-DB-33).
 - **Local development is outside this design.** A local development account that owns its own database (backend README) has no `crm_owner` role. There, `env.py` skips step 2, and the table is owned by that account. Step 2 runs only when the migration role is configured; the setting is defined in Section 8. Local development databases are never used for the T-DB tests, which run against a database created by the bootstrap script (Section 2.9).
-- **Implementation status:** step 3 is implemented in `env.py` (backend Step 3A). Steps 2 and 4 follow D2-27, which is Project Owner Accepted (v0.6); they are implemented in a later backend step. The Principal Database Architect's sign-off of D2-27 is still pending (Section 2.16) and could change them.
+- **Implementation status:** step 3 is implemented in `env.py` (backend Step 3A). Steps 2 and 4 follow D2-27, which is Project Owner Accepted (v0.6); they are implemented in a later backend step. D2-27 is approved with Section 2 (v1.0, Section 2.16).
 
 ## 2.9 Database Verification Tests
 
@@ -3190,15 +3209,15 @@ Section 1 isolation tests are extended by the visibility rules in R-3 (Section 2
 
 FRD open question 4 (the trial and default AI limits) remains open; `platform_settings` is seeded with placeholders until it is answered.
 
-**Status (v0.6):**
+**Status (v0.6; approval authority updated in LLD v1.0):**
 
-- **Project Owner Accepted with the proposed answer:** OQ-1, OQ-3, OQ-7, OQ-8, OQ-9 (measured in the performance test) and OQ-10. Each follows from an existing requirement or adds no feature.
-- **OQ-5: Project Owner Accepted with the safer default**, not the proposed answer. No IP address is stored in `security_events` in v1, so the column stays empty. `login_attempts` keeps only the keyed hash AUTH-05 needs. Storing IP addresses needs the privacy review (PD-3).
-- **OQ-4: decision request open** (Product Owner, with the PD-3 privacy review). Interim: import and export metadata is kept; no job deletes it.
-- **OQ-6: open.** An operations decision for Section 8. It blocks running the bootstrap script outside local development, not the design.
-- **FRD open question 4: open** (Product Owner). Placeholder limits are seeded.
+- **Approved with the proposed answer:** OQ-1, OQ-3, OQ-7, OQ-8, OQ-9 (measured in the performance test) and OQ-10. Each follows from an existing requirement or adds no feature.
+- **OQ-5: approved with the safer default**, not the proposed answer. No IP address is stored in `security_events` in v1, so the column stays empty. `login_attempts` keeps only the keyed hash AUTH-05 needs. Storing IP addresses would need a new Project Owner decision, taken with PD-3.
+- **OQ-4: decision request open** (Project Owner, together with PD-3). Interim: import and export metadata is kept; no job deletes it.
+- **OQ-6: open.** An operations decision for Section 8 (Project Owner). It blocks running the bootstrap script outside local development, not the design.
+- **FRD open question 4: open** (Project Owner). Placeholder limits are seeded.
 
-### 2.11.2 Architecture decisions (need the Principal Architect; the HLD is not edited here)
+### 2.11.2 Architecture decisions (decided by the Project Owner; the HLD is not edited here)
 
 | # | Decision | Options | Recommendation | Effect on this section |
 |---|---|---|---|---|
@@ -3207,34 +3226,34 @@ FRD open question 4 (the trial and default AI limits) remains open; `platform_se
 
 **Risk R-DB-1** (only if AD-1 option b): a compromise of the API process could call `sec.purge_organization` for any due organization, or delete expired data early. The job binding (T-DB-23) still requires a matching running job created by the scheduler. Likelihood low, impact high.
 
-**Status (v0.6).** AD-1: option (a) Project Owner Accepted. The HLD 6.2 amendment and the Principal Architect's approval are pending; until the HLD is amended, HLD 6.2 and this section differ. AD-2: option (a) Project Owner Accepted; Principal Architect approval pending.
+**Status (LLD v1.0).** AD-1: option (a) approved by the Project Owner. The HLD 6.2 text has **not yet been amended**; until it is, HLD 6.2 and this section differ, and this section applies. The amendment is a document update, not a further approval. AD-2: option (a) approved by the Project Owner.
 
-### 2.11.3 Product and privacy decisions (need the Product Owner; PD-3 also needs privacy and legal review)
+### 2.11.3 Product and privacy decisions (open; decided by the Project Owner)
 
 | # | Question | Current design (FRD-literal) | Options |
 |---|---|---|---|
 | PD-1 | After erasure, should the lead's own score fields (`ai_score`, category, status) be reset? AUD-20 deletes only the score records. | Kept. The lead may show a score whose explanation is gone (AI-07). | Keep; or reset to Not scored (needs an FRD AUD-20 amendment). |
 | PD-2 | AUD-20 says the fields are "replaced" with "Erased". Should a field that was empty also become "Erased"? | Empty fields stay empty. | Keep; or fill every listed field. |
-| PD-3 | **Erasure scope beyond AUD-20 (blocker before go-live).** Not erased today: <br>• activity subjects; <br>• audit entries of the record's activities and tasks; <br>• tasks' titles and descriptions; <br>• opportunity and customer names that name the person; <br>• AI assistant messages (deleted after 12 months); <br>• AI tool-call parameters (12 months); <br>• import and export metadata (OQ-4). <br>Full list in Section 2.7.2. | FRD-literal: only the AUD-20 list. | Privacy and legal review (BRD §15: applicable laws still open) → if extended, an FRD revision (FC-2), then a new `sec.erase_personal_data` version. |
+| PD-3 | **Erasure scope beyond AUD-20 (blocker before go-live).** Not erased today: <br>• activity subjects; <br>• audit entries of the record's activities and tasks; <br>• tasks' titles and descriptions; <br>• opportunity and customer names that name the person; <br>• AI assistant messages (deleted after 12 months); <br>• AI tool-call parameters (12 months); <br>• import and export metadata (OQ-4). <br>Full list in Section 2.7.2. | FRD-literal: only the AUD-20 list. | Project Owner decision, after the applicable data protection laws are identified (BRD §15: still open; the Project Owner may take legal advice) → if extended, an FRD revision (FC-2), then a new `sec.erase_personal_data` version. |
 | PD-4 | When a lead was converted, should erasing the lead (or the contact) also erase its counterpart? | No; each needs its own erasure. | Keep; or erase both together (FRD change). |
 | PD-5 | TASK-07 lets a task's creator update it, but VIS-06 makes a task visible only through its related record or its assignee. Can a creator who is neither see the task? | VIS-06 applies: no. | Keep; or add "creator" to VIS-06 (FRD change). |
 | PD-6 | May an erased lead or contact be edited afterwards, which could re-add personal data? | Not prevented by the database; the service allows the normal edit rules. | Make erased records read-only (service rule; database check possible). |
 | PD-7 | A Viewer with team scope but no team "sees nothing" (VIS-05). Does that include a task assigned to them (VIS-06)? | VIS-06 assignment path applies: they see tasks assigned to them. | Keep; or VIS-05 overrides (FRD clarification). |
 
-**Status (v0.6).** PD-1 to PD-7 remain **decision requests** for the Product Owner, and PD-3 also for privacy and legal review. The "Current design" column is the interim default that implementation follows; it applies the FRD literally and adds no behaviour. PD-3 is a go-live blocker.
+**Status (LLD v1.0).** PD-1 to PD-7 remain **open decision requests**, decided by the Project Owner. The "Current design" column is the interim default that implementation follows; it applies the FRD literally and adds no behaviour. PD-3 is still a go-live blocker: approving Section 2 does not decide it.
 
-### 2.11.4 Proposed FRD changes (not applied; need Product Owner approval)
+### 2.11.4 Proposed FRD changes (not applied; open, decided by the Project Owner)
 
 | # | Change | Reason | If approved |
 |---|---|---|---|
 | FC-1 | **Team-wide task-assignee visibility.** Add to VIS-03 (and VIS-05 for team-scope Viewers): "…and tasks assigned to members of their team, even when the task has no related record or its related record is not visible." | VIS-02 defines "own" for tasks to include tasks assigned to the user. Read together with VIS-03, a Manager might be expected to see tasks assigned to team members. VIS-06 does not say so. The v0.2 refinement R-3 assumed it; it is withdrawn, and this design implements the narrower VIS-06 reading. | Add `OR task.assignee_id IN scope.owner_ids` to the task rule (R-3); no schema change (index exists). |
 | FC-2 | Erasure scope extension | PD-3 | New erasure function version, tests, data inventory update |
 
-**Status (v0.6).** FC-1 and FC-2 remain pending with the Product Owner. Until FC-1 is approved, the narrower VIS-06 reading (R-3) applies.
+**Status (LLD v1.0).** FC-1 and FC-2 remain open decision requests for the Project Owner. Until FC-1 is decided, the narrower VIS-06 reading (R-3) applies.
 
 ### 2.11.5 Naming inconsistencies (v0.5; resolved in v0.6)
 
-Found while implementing the Section 2.1.2 naming convention in code (backend Step 3A). The code convention follows the 2.1.2 rules literally: `fk_%(table_name)s__%(column_0_N_name)s`, `uq_…` and `ix_…` likewise. Each name listed in Sections 2.3 and 2.6 will be given explicitly in the models, so the open items do not block model code, but each needs a decision before revision `0002`. **Approver:** Principal Database Architect, with the Technical Lead for N-1 and N-3, which change model-code conventions.
+Found while implementing the Section 2.1.2 naming convention in code (backend Step 3A). The code convention follows the 2.1.2 rules literally: `fk_%(table_name)s__%(column_0_N_name)s`, `uq_…` and `ix_…` likewise. Each name listed in Sections 2.3 and 2.6 will be given explicitly in the models, so the open items do not block model code, but each needs a decision before revision `0002`. **Approver:** the Project Owner (LLD v1.0; originally addressed to the Principal Database Architect and the Technical Lead).
 
 | # | Inconsistency (exact) | Proposed decision (recommended) | Alternative | Effect |
 |---|---|---|---|---|
@@ -3248,7 +3267,7 @@ Found while implementing the Section 2.1.2 naming convention in code (backend St
 - **N-2.** Section 2.3 is authoritative (`uq_teams__org_name`), and the 2.1.2 example is changed to it. Unique constraints and unique indexes are always named explicitly. The two unnamed unique constraints of `auth.credentials` are named in 2.3.2.
 - **N-3.** Every index is named explicitly with its Section 2.6.2 name. 2.6.2 now also lists the indexes defined with their table in Section 2.3.
 - **Checks.** A backend unit test fails if any composite foreign key, unique constraint or index in the model metadata has a generated name; it is added with the first models (backend Step 3B). T-DB-11 compares the database with Sections 2.3 and 2.6.2. The naming convention in `g1crm.shared.db.base` stays as the fallback and needs no change.
-- **Approval.** Principal Database Architect; Technical Lead for N-1 and N-3. Both pending.
+- **Approval.** Approved by the Project Owner with Section 2 (LLD v1.0, 2026-12-11).
 
 ## 2.12 Traceability
 
@@ -3367,33 +3386,33 @@ Each item is a single checkable statement, with the test that checks it. "Organi
 | D2-26 | `jobs` checks: platform type ⇔ empty organization; tenant dedupe keys prefixed with the organization. | Convention only | Platform jobs cannot be created by tenant code; dedupe keys cannot collide across organizations. |
 | D2-27 | **(v0.5)** Alembic's version table stays in `public` as `public.alembic_version`, treated as migration metadata: RLS enabled and forced, one `crm_owner` maintenance policy, no grants to any other role, `version_table_schema = "public"` set explicitly. `migrations/env.py` runs `SET ROLE crm_owner` before Alembic reads or creates the table, and stops on an empty read (2.3.12, 2.8.4). | (a) A dedicated schema for migration metadata (a sixth schema). (b) Exempting the table from forced RLS. | No new schema. The table follows the rule that applies to every other table (forced RLS, explicit owner policy), and runtime roles can neither read nor change the schema version. |
 
-### 2.14.1 Decision status (v0.6)
+### 2.14.1 Decision status (LLD v1.0)
 
-"Project Owner Accepted" means the project owner accepted the recommendation on 2026-12-11. It is not a sign-off by any role in Section 2.16.
+The Project Owner is the sole approving authority (LLD v1.0). "Approved" means approved by the Project Owner on 2026-12-11 with Section 2. Items marked **Open** are not decided by that approval; each needs an explicit Project Owner decision. No external approval is required for any item.
 
-| Item | Status | Interim behaviour or note | External approval still required |
+| Item | Status | Interim behaviour or note | Outstanding action |
 |---|---|---|---|
-| D2-1 to D2-7, D2-9 to D2-20, D2-22 to D2-26 | Project Owner Accepted | – | Section 2 sign-off (2.16) |
+| D2-1 to D2-7, D2-9 to D2-20, D2-22 to D2-26 | Approved | – | – |
 | D2-8 | Withdrawn (v0.3); now PD-1 | – | – |
-| D2-21 | Project Owner Accepted | Depends on AD-1 | Principal Architect (AD-1) |
-| D2-27 | Project Owner Accepted | `env.py` steps 2 and 4 are implemented in a later backend step (2.8.4) | Principal Database Architect |
-| AD-1 | Option (a) Project Owner Accepted | HLD 6.2 still names one `crm_app` identity until amended | Principal Architect (HLD 6.2 amendment) |
-| AD-2 | Option (a) Project Owner Accepted | – | Principal Architect |
-| N-1 to N-3 | Project Owner Accepted (2.11.5) | – | Principal Database Architect; Technical Lead (N-1, N-3) |
-| G3-1, G3-3, G3-6 (Section 3 gaps) | Project Owner Accepted; applied in 2.3.7 and 2.5.5 | Task and activity exports only while closing | Principal Database Architect; Principal Architect (G3-1, G3-6); Product Owner confirmation of the G3-1 scope |
-| G3-7, G3-8 (Section 3 gaps) | Project Owner Accepted; applied in 2.3.2, 2.5.4 and 2.7.5 | – | Principal Database Architect; Security Reviewer |
-| X-5 (Section 3 observation) | Project Owner Accepted; applied in 2.5.6, 2.13 and T-DB-21 | – | Principal Database Architect |
-| OQ-1, OQ-3, OQ-5, OQ-7 to OQ-10 | Project Owner Accepted (2.11.1); OQ-5 with the safer default | No IP address stored | Section 2 sign-off; Privacy / Legal may revisit OQ-5 with PD-3 |
-| OQ-4 | Decision request open | Metadata kept | Product Owner; Privacy / Legal |
-| OQ-6 | Open | Blocks bootstrap outside local development | Operations decision (Section 8) |
-| PD-1 to PD-7 | Decision requests open | Current design (FRD-literal) | Product Owner; Privacy / Legal (PD-3, go-live blocker) |
-| FC-1, FC-2 | Pending | FRD-literal reading | Product Owner |
-| R-1 to R-10 | Project Owner Accepted; take precedence over Section 1 where they differ | Section 1 text not yet consolidated | Principal Architect (Section 1) |
-| FRD open question 4 | Open | Placeholder AI limits | Product Owner |
+| D2-21 | Approved | Depends on AD-1 (approved) | – |
+| D2-27 | Approved | `env.py` steps 2 and 4 are implemented in a later backend step (2.8.4) | Implementation |
+| AD-1 | Option (a) approved | HLD 6.2 still names one `crm_app` identity until amended | Amend the HLD 6.2 text (document update) |
+| AD-2 | Option (a) approved | – | – |
+| N-1 to N-3 | Approved (2.11.5) | – | – |
+| G3-1, G3-3, G3-6 (Section 3 gaps) | Approved; applied in 2.3.7 and 2.5.5 | Task and activity exports only while closing (G3-1 scope as designed) | – |
+| G3-7, G3-8 (Section 3 gaps) | Approved; applied in 2.3.2, 2.5.4 and 2.7.5 | – | – |
+| X-5 (Section 3 observation) | Approved; applied in 2.5.6, 2.13 and T-DB-21 | – | – |
+| OQ-1, OQ-3, OQ-5, OQ-7 to OQ-10 | Approved (2.11.1); OQ-5 with the safer default | No IP address stored | OQ-5 may be revisited by the Project Owner with PD-3 |
+| OQ-4 | **Open** decision request | Metadata kept | Project Owner decision (with PD-3) |
+| OQ-6 | **Open** | Blocks bootstrap outside local development | Project Owner operations decision (Section 8) |
+| PD-1 to PD-7 | **Open** decision requests | Current design (FRD-literal) | Project Owner decision; PD-3 is a go-live blocker and depends on the applicable data protection laws (BRD §15) |
+| FC-1, FC-2 | **Open** (proposed FRD changes) | FRD-literal reading | Project Owner decision |
+| R-1 to R-10 | Approved; take precedence over Section 1 where they differ | Section 1 text not yet consolidated | Fold into Section 1 (document update) |
+| FRD open question 4 | **Open** | Placeholder AI limits | Project Owner decision |
 
 ## 2.15 Proposed Refinements to Section 1 (consolidated)
 
-Section 1 is **not edited**. These refinements are Project Owner Accepted (v0.6) and take precedence over Section 1 where the two differ. They will be folded into Section 1 in its next consolidated version, which needs the Principal Architect (Section 1.19). They replace the v0.2 list. R-3 is rewritten (C5), and R-5 to R-10 are new (C9).
+Section 1 is **not edited**. These refinements are approved by the Project Owner with Section 2 (LLD v1.0) and take precedence over Section 1 where the two differ. They will be folded into Section 1 in its next consolidated version (Section 1.19). They replace the v0.2 list. R-3 is rewritten (C5), and R-5 to R-10 are new (C9).
 
 | # | Section 1 item | Refinement |
 |---|---|---|
@@ -3486,28 +3505,39 @@ The ai module never updates `leads`, and the leads module never imports the ai r
 ## 2.16 Approval
 
 **Section:** 2 – Detailed Database Design (v0.6)  
-**Status:** Technical recommendations Project Owner Accepted (v0.6; Section 2.14.1). Formal sign-off by every role below is pending, and no approval by any of them is assumed. Open decision requests: PD-1 to PD-7, FC-1, FC-2, OQ-4, OQ-6 and FRD open question 4. "Database Owner" in Section 3 means the Principal Database Architect.
+**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-11, subject to the open decision requests: PD-1 to PD-7, FC-1, FC-2, OQ-4, OQ-6 and FRD open question 4 (Section 2.14.1). These stay open until the Project Owner decides each one. External reviewer sign-offs are not applicable (LLD v1.0, "Approval Authority").
+
+**Approval history**
+
+| Date | Version | Authority | Decision |
+|---|---|---|---|
+| 2026-12-11 | Section 2 v0.6 (LLD v0.9) | Project Owner | Technical recommendations accepted (recorded then as "Project Owner Accepted") |
+| 2026-12-11 | Section 2 v0.6 (LLD v1.0) | Project Owner, sole approving authority | **Approved**, subject to the open decision requests above |
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
-| Project Owner (technical recommendations, Section 2.14.1) | – | Accepted (v0.6) | 2026-12-11 |
-| Principal Architect (including AD-1 with the HLD 6.2 amendment, AD-2, D2-21, R-1 to R-10, G3-1, G3-6) | | | |
-| Principal Database Architect / Database Owner (including D2-27, N-1 to N-3, G3-1, G3-3, G3-6 to G3-8, X-5) | | | |
-| Technical Lead (including N-1, N-3) | | | |
-| Security Reviewer (G3-7, G3-8) | | | |
-| Product Owner (PD-1 to PD-7, FC-1, FC-2, OQ-4, G3-1 scope, FRD open question 4) | | | |
-| Privacy / Legal (PD-3, OQ-4, OQ-5) | | | |
+| Project Owner (sole approving authority) | – | **Approved (v0.6)**, subject to the open decision requests | 2026-12-11 |
+| Principal Architect | – | Not applicable: no separate approver (v1.0) | – |
+| Principal Database Architect / Database Owner | – | Not applicable: no separate approver (v1.0) | – |
+| Technical Lead | – | Not applicable: no separate approver (v1.0) | – |
+| Security Reviewer | – | Not applicable: no separate approver (v1.0) | – |
+| Product Owner | – | Not applicable: no separate approver (v1.0); product decisions are taken by the Project Owner | – |
+| Privacy / Legal | – | Not applicable: no separate approver (v1.0); PD-3 remains open | – |
 
 ---
 
 # 3. API Contracts
 
 **Scope:** The HTTP API of the `api` container. It covers conventions, formats, errors, authentication, tenant context, the endpoint catalogue, concurrency, rate limiting, acceptance tests and traceability.  
-**Authority:** BRD v1.2, FRD v1.2 and HLD v1.1 are authoritative. This section uses the module boundaries and service interfaces of Section 1 and the database design of Section 2. Section 2 (v0.6) is Project Owner Accepted, and its external sign-off is still pending; if it changes, this section must be checked again. Where this section had to choose something the source documents leave open, the choice is listed in Section 3.13 (decisions requiring approval) or Section 3.14 (open questions and gaps). Nothing here changes a requirement.  
+**Authority:** BRD v1.2, FRD v1.2 and HLD v1.1 are authoritative. This section uses the module boundaries and service interfaces of Section 1 and the database design of Section 2. Section 2 (v0.6) is approved by the Project Owner (LLD v1.0); if it changes, this section must be checked again. Where this section had to choose something the source documents leave open, the choice is listed in Section 3.13 (decisions requiring approval) or Section 3.14 (open questions and gaps). Nothing here changes a requirement.  
 **Not in scope:** Python code, OpenAPI files and migrations. The OpenAPI document is generated from the routers (HLD 4.4). A CI contract test compares it with this section (T-API-50).  
 **Sections 1 and 2 are not modified.** Changes this section needs in them are listed as proposals in Section 3.15.
 
 ## 3.0 Change Log
+
+### 3.0.0 LLD v1.0: approval (no technical change)
+
+Section 3 (v0.8) is **approved by the Project Owner**, the sole approving authority, on 2026-12-11, subject to the open decision requests in Section 3.13.1. External sign-offs in Section 3.16 are Not applicable. Only status and approval text changed (Authority line, 3.13 introduction and D3-20, D3-24, D3-36, D3-38 and D3-43 approval notes, 3.13.1, 3.14.1 "Still open", 3.14.3, 3.15 introduction, 3.15.2 heading, 3.15.3 status, 3.16). No endpoint, schema, error code, rate limit, security rule or test changed. Sections 3.0.1 to 3.0.3 below are history and are kept as written.
 
 ### 3.0.1 v0.8: finalization review (Project Owner acceptance)
 
@@ -4567,7 +4597,7 @@ These tests extend LLD §1.16–1.17 (`tests/api/`, `tests/isolation/`). They ru
 
 ## 3.13 Decisions Requiring Approval
 
-No role named in Section 3.16 has approved any of these. Their status as of v0.8 (Project Owner Accepted, or still a decision request) is in Section 3.13.1. D3-1 to D3-35 come from v0.5; D3-17 and D3-29 were clarified in v0.6 without changing their status. D3-36 to D3-42 are new in v0.6. D3-38 was revised in v0.7 and D3-43 is new in v0.7; both are pending.
+The Project Owner, the sole approving authority, approved these with Section 3 on 2026-12-11 (LLD v1.0), except the open decision requests listed in Section 3.13.1, which stay open. D3-1 to D3-35 come from v0.5; D3-17 and D3-29 were clarified in v0.6 without changing their status. D3-36 to D3-42 are new in v0.6. D3-38 was revised in v0.7 and D3-43 is new in v0.7.
 
 | # | Decision | Alternative | Reason |
 |---|---|---|---|
@@ -4590,11 +4620,11 @@ No role named in Section 3.16 has approved any of these. Their status as of v0.8
 | D3-17 | Bulk reassignment of a deactivated user's records (ORG-04) is synchronous, in the one request transaction: the `UserRecordsReassignmentRequested` event is handled by each CRM module (v0.6 clarification, K4). | A background job | No new job type or status endpoint; confirm the duration at NFR scale in the performance test (OQ3-7). |
 | D3-18 | Teams and stages are returned unpaged. | Paged | Small, bounded sets used to fill drop-downs. |
 | D3-19 | When removing a stage, its opportunities can move only to another **Open** stage. | Allow Won or Lost | Moving to Won or Lost would close deals in bulk and require lost reasons. |
-| D3-20 | Archived records are returned (detail and `archived=only`) only to users with `record.archive`. Edits to archived records are refused (409 `record_archived`) until they are restored. | Anyone who could see the record before archiving | AUD-12 shows archived records to "users who can restore them". Refusing edits keeps archived data stable. **Refusing edits is a rule the FRD does not state; Product Owner approval needed.** |
+| D3-20 | Archived records are returned (detail and `archived=only`) only to users with `record.archive`. Edits to archived records are refused (409 `record_archived`) until they are restored. | Anyone who could see the record before archiving | AUD-12 shows archived records to "users who can restore them". Refusing edits keeps archived data stable. **Refusing edits is a rule the FRD does not state; open decision request for the Project Owner.** |
 | D3-21 | Only Org Admins can unassign a lead (set the owner to empty). | Managers too | LEAD-01 lets only Org Admins leave a lead unassigned; LEAD-04 is silent on unassigning. |
 | D3-22 | No `expected_updated_at` on archive, restore, erase and bulk lead actions. | Required everywhere | These do not depend on displayed field values; bulk forms have no per-record version. |
 | D3-23 | Erasure's second confirmation is the request body repeating the record ID. | A free-text phrase | The double confirmation itself is in the UI (AUD-20); this stops accidental API calls. |
-| D3-24 | The owner rule of LEAD-01 is applied to customers, contacts and opportunities: the creator by default, and only Org Admins may choose another active user. | Any assigner may choose an owner at creation | The FRD states the rule for leads only; applied by analogy. **Product Owner confirmation needed.** |
+| D3-24 | The owner rule of LEAD-01 is applied to customers, contacts and opportunities: the creator by default, and only Org Admins may choose another active user. | Any assigner may choose an owner at creation | The FRD states the rule for leads only; applied by analogy. **Open decision request for the Project Owner.** |
 | D3-25 | Dashboard custom range up to 366 days. `upcoming_closes` returns a count, a value and the next 10 opportunities. | Unlimited range; a full list | Bounded query cost; §9.1 does not say how many to show. |
 | D3-26 | Notification targets the user can no longer see get no label. | Show the label as in VIS-09 | NOTIF-03: the link respects visibility when opened. |
 | D3-27 | **(revised v0.8)** The API does not parse uploaded CSV files, not even the header row. The worker reads the header, stores the suggested mapping, and the client polls the import (IMP-API-01, IMP-API-03). | v0.5 recommendation: read the header row in the API | Follows HLD 4.1 and 10.2 strictly, so the earlier deviation and its Principal Architect approval are no longer needed. It costs a short wait at IMP-02 step 2 and changes no product behaviour. |
@@ -4606,47 +4636,47 @@ No role named in Section 3.16 has approved any of these. Their status as of v0.8
 | D3-33 | `first-admin-invitation` works only while the organization has no active Org Admin. | Any time | Super Admins must not manage organization users (PLAT-06); PLAT-03 covers only the first admin. |
 | D3-34 | No generic `Idempotency-Key` in v1. | Idempotency keys on every `POST` | Needs a new table (Section 2 change). Natural idempotency covers state transitions (3.9.2). |
 | D3-35 | The per-IP and per-user rate-limit numbers in 3.10.1. | Other values | Not stated in FRD or HLD; to be tuned in the load test. |
-| D3-36 | **(v0.6)** Where an endpoint needs a check in a module above the calling module, the lower module declares a read-only **port** and the higher module implements it (dependency inversion). The ports are `CurrencyUsagePort`, `LeadReferencePort`, `LeadDuplicatePort` and `OpenOpportunityPort` (3.15.2, R-15). | Move the checks into higher modules; or relax the §1.13 layer rule | Keeps the §1.13 import rule without moving business rules out of their owning modules. It changes Section 1 (new interfaces and wiring). **Principal Architect approval needed.** |
+| D3-36 | **(v0.6)** Where an endpoint needs a check in a module above the calling module, the lower module declares a read-only **port** and the higher module implements it (dependency inversion). The ports are `CurrencyUsagePort`, `LeadReferencePort`, `LeadDuplicatePort` and `OpenOpportunityPort` (3.15.2, R-15). | Move the checks into higher modules; or relax the §1.13 layer rule | Keeps the §1.13 import rule without moving business rules out of their owning modules. It changes Section 1 (new interfaces and wiring). **Approved by the Project Owner (LLD v1.0).** |
 | D3-37 | **(v0.6)** A wrong *current* password on an authenticated request (change password, change email, closure request) returns 422 `validation_failed` with detail `current_password_incorrect`, not 401. | 401 `invalid_credentials` | A 401 tells the SPA the session is lost and starts a refresh or logout. The FRD sets no status code for this case. |
-| D3-38 | **(v0.6, revised v0.7)** Bulk lead actions run in one request transaction: <br>1. They lock the caller's and target user rows `FOR SHARE`. <br>2. They lock the visible requested leads `FOR UPDATE`, in ascending `id`, with the visibility scope in the locking query. <br>3. They validate every locked lead while the locks are held, skip failures and report them. <br>4. They update and audit the rest. <br>An unexpected error, including a deadlock, rolls back the whole batch. | A savepoint per lead; all-or-nothing; validating without locks | The Unit of Work has no savepoints and cannot discard the events of a rolled-back lead (LLD §1.9, R-5). Locking from validation to commit means no lead is changed on the strength of a value another transaction changed in between (T-API-64). LEAD-15 does not say whether a batch may partly succeed. **Product Owner confirmation is still needed** that partial success with a per-lead report is acceptable; the locking itself is a technical choice for the Principal Architect. |
+| D3-38 | **(v0.6, revised v0.7)** Bulk lead actions run in one request transaction: <br>1. They lock the caller's and target user rows `FOR SHARE`. <br>2. They lock the visible requested leads `FOR UPDATE`, in ascending `id`, with the visibility scope in the locking query. <br>3. They validate every locked lead while the locks are held, skip failures and report them. <br>4. They update and audit the rest. <br>An unexpected error, including a deadlock, rolls back the whole batch. | A savepoint per lead; all-or-nothing; validating without locks | The Unit of Work has no savepoints and cannot discard the events of a rolled-back lead (LLD §1.9, R-5). Locking from validation to commit means no lead is changed on the strength of a value another transaction changed in between (T-API-64). LEAD-15 does not say whether a batch may partly succeed. The locking design is approved by the Project Owner (LLD v1.0). **Whether partial success with a per-lead report is acceptable remains an open decision request for the Project Owner.** |
 | D3-39 | **(v0.6)** A new rating of an assistant answer replaces the earlier one. | A rating cannot be changed | AI-38 does not say; Section 2 keeps one rating per message (`ai_messages.feedback`). |
 | D3-40 | **(v0.6)** The SPA and API are served from one origin, and no CORS headers are sent. | A CORS allow-list with credentials | HLD 12.2 serves the SPA from the Nginx container that proxies the API; HLD 10.2 allows only the application's own origin. |
 | D3-41 | **(v0.6)** Public token flows that need both an `auth` function and an organization-scoped change (accepting an invitation, confirming an email change) use two transactions, as stated in 3.7. If the second transaction fails, the token is already spent and the user requests a new link (G3-7, G3-8). | One transaction across `crm_auth` and `crm_app` | Section 2 gives these steps to different database roles; one connection cannot hold both. G3-7 and G3-8 are resolved in Section 2 v0.6 without changing this. |
 | D3-42 | **(v0.6)** The lead a contact was converted from is found with the lead filter `converted_contact_id`, not a field of `ContactView`. | A `converted_from_lead` field filled through a port | Customers sit below leads (§1.13), and the filter applies lead visibility. |
-| D3-43 | **(v0.7)** Before a bulk lead action, the caller's own `users` row, and the rows of a Manager's team members, are locked `FOR SHARE` and re-read. If role, status or team membership differ from the request context, the whole request is refused with 409 `context_changed`, and the client may retry. | Evaluate the bulk action against the re-read values; or trust the context loaded at the start of the request | The context is loaded before any lock (§1.5). Without the re-check, a role change or team move committed between context load and the bulk write could let up to 100 changes run on rights the caller no longer has (VIS-11). Refusing the request is simpler and safer than re-deriving permissions halfway through it. A new error code (R-12). **Principal Architect and Security Reviewer approval needed.** |
+| D3-43 | **(v0.7)** Before a bulk lead action, the caller's own `users` row, and the rows of a Manager's team members, are locked `FOR SHARE` and re-read. If role, status or team membership differ from the request context, the whole request is refused with 409 `context_changed`, and the client may retry. | Evaluate the bulk action against the re-read values; or trust the context loaded at the start of the request | The context is loaded before any lock (§1.5). Without the re-check, a role change or team move committed between context load and the bulk write could let up to 100 changes run on rights the caller no longer has (VIS-11). Refusing the request is simpler and safer than re-deriving permissions halfway through it. A new error code (R-12). **Approved by the Project Owner (LLD v1.0).** |
 
-### 3.13.1 Decision status (v0.8)
+### 3.13.1 Decision status (LLD v1.0)
 
-"Project Owner Accepted" means the project owner accepted the recommendation on 2026-12-11. It is not a sign-off by any role in Section 3.16.
+The Project Owner is the sole approving authority (LLD v1.0). "Approved" means approved by the Project Owner on 2026-12-11 with Section 3. Items marked **Open** are not decided by that approval; each needs an explicit Project Owner decision. No external approval is required for any item.
 
-| Item | Status | Interim behaviour or note | External approval still required |
+| Item | Status | Interim behaviour or note | Outstanding action |
 |---|---|---|---|
-| D3-1 to D3-19, D3-21 to D3-23, D3-25, D3-26, D3-28 to D3-34, D3-39, D3-42 | Project Owner Accepted | – | Section 3 sign-off (Principal Architect, Technical Lead) |
-| D3-27 | Project Owner Accepted; revised to the HLD-compliant option (v0.8) | – | Section 3 sign-off only |
-| D3-35, D3-37, D3-40, D3-41 | Project Owner Accepted | – | Security Reviewer |
-| D3-36 | Project Owner Accepted | Ports R-15 change Section 1 | Principal Architect |
-| D3-38 | Locking: Project Owner Accepted. Partial success: decision request open. | Per-lead results, as specified | Principal Architect (locking); Product Owner (partial success) |
-| D3-43 | Project Owner Accepted | – | Principal Architect; Security Reviewer |
-| D3-20, D3-24 | Decision requests open | Rules as written in 3.8 | Product Owner |
-| FC-3 | Pending | 3.8.18: outcome only on an explicit choice. Differs from the FRD §13.3 acceptance wording. | Product Owner |
-| OQ3-1, OQ3-2, OQ3-5, OQ3-6, OQ3-8, OQ3-9, OQ3-10 | Project Owner Accepted with the proposed answers; none adds a feature. OQ3-1 is implemented through G3-3. | – | Product Owner confirmation (functional answers, 3.16) |
-| OQ3-3 | Decision request open | FRD CUST-01 lists filters that contacts lack; no such filter is offered | Product Owner |
-| OQ3-4 | Follows FC-3 | As FC-3 | Product Owner |
-| OQ3-7, OQ3-11, OQ3-12 | Project Owner Accepted with the proposed answers | Measured in the performance test (OQ3-7, OQ3-12); tabs coordinate in the SPA (OQ3-11) | Principal Architect |
-| G3-1 | Resolved in Section 2 v0.6 | Task and activity exports only while closing | Database Owner; Principal Architect; Product Owner confirmation of the scope |
+| D3-1 to D3-19, D3-21 to D3-23, D3-25, D3-26, D3-28 to D3-34, D3-39, D3-42 | Approved | – | – |
+| D3-27 | Approved; revised to the HLD-compliant option (v0.8) | – | – |
+| D3-35, D3-37, D3-40, D3-41 | Approved | D3-35 rate-limit numbers are to be tuned in the load test | Load test (D3-35) |
+| D3-36 | Approved | Ports R-15 change Section 1 | Fold into Section 1 (document update) |
+| D3-38 | Locking: approved. Partial success: **Open** decision request. | Per-lead results, as specified | Project Owner decision on partial success |
+| D3-43 | Approved | – | – |
+| D3-20, D3-24 | **Open** decision requests | Rules as written in 3.8 | Project Owner decision |
+| FC-3 | **Open** (proposed FRD change) | 3.8.18: outcome only on an explicit choice. Differs from the FRD §13.3 acceptance wording. | Project Owner decision |
+| OQ3-1, OQ3-2, OQ3-5, OQ3-6, OQ3-8, OQ3-9, OQ3-10 | Approved with the proposed answers; none adds a feature. OQ3-1 is implemented through G3-3. | – | – |
+| OQ3-3 | **Open** decision request | FRD CUST-01 lists filters that contacts lack; no such filter is offered | Project Owner decision |
+| OQ3-4 | **Open**; follows FC-3 | As FC-3 | Project Owner decision (with FC-3) |
+| OQ3-7, OQ3-11, OQ3-12 | Approved with the proposed answers | Measured in the performance test (OQ3-7, OQ3-12); tabs coordinate in the SPA (OQ3-11) | Performance test (OQ3-7, OQ3-12) |
+| G3-1 | Resolved in Section 2 v0.6; approved | Task and activity exports only while closing (closure-only scope as designed) | – |
 | G3-2 | Closed: `full_name` stays `NOT NULL` with the provisional name | – | – |
-| G3-3, G3-6 | Resolved in Section 2 v0.6 | – | Database Owner; Principal Architect (G3-6) |
+| G3-3, G3-6 | Resolved in Section 2 v0.6; approved | – | – |
 | G3-4, G3-5 | Closed while D3-17 and D3-34 hold | – | – |
-| G3-7, G3-8 | Resolved in Section 2 v0.6 | – | Database Owner; Security Reviewer |
+| G3-7, G3-8 | Resolved in Section 2 v0.6; approved | – | – |
 | G3-9 | Withdrawn (v0.7) | – | – |
-| R-11, R-12, R-15 | Project Owner Accepted | Section 1 not yet consolidated | Principal Architect |
-| R-13, R-14 | Applied in Section 2 v0.6 | – | Database Owner |
-| X-1 to X-3 | Project Owner Accepted: resolved by the R-15 ports | – | Principal Architect |
-| X-4 | Project Owner Accepted: `locale` is removed from `RequestContext` when Section 1 is consolidated | – | Principal Architect |
-| X-5 | Resolved in Section 2 v0.6 | – | Database Owner |
-| X-6 | Project Owner Accepted: the composition root builds the port with a `crm_platform` unit of work | – | Principal Architect |
+| R-11, R-12, R-15 | Approved | Section 1 not yet consolidated | Fold into Section 1 (document update) |
+| R-13, R-14 | Applied in Section 2 v0.6; approved | – | – |
+| X-1 to X-3 | Approved: resolved by the R-15 ports | – | Fold into Section 1 |
+| X-4 | Approved: `locale` is removed from `RequestContext` when Section 1 is consolidated | – | Fold into Section 1 |
+| X-5 | Resolved in Section 2 v0.6; approved | – | – |
+| X-6 | Approved: the composition root builds the port with a `crm_platform` unit of work | – | Fold into Section 1 |
 
-"Database Owner" is the Principal Database Architect, who signs Section 2 (Section 2.16).
+Earlier references in this section to the "Database Owner" or "database owner" mean the role that was named as the Section 2 approver before LLD v1.0. Under v1.0, those decisions belong to the Project Owner.
 
 ## 3.14 Open Questions and Gaps
 
@@ -4670,7 +4700,7 @@ No role named in Section 3.16 has approved any of these. Their status as of v0.8
 **Still open from earlier documents:**
 
 - **FRD open question 4** (trial and default AI limits): PLAT-API-08/09 manage the values, and the database seeds placeholders.
-- **Section 2 decisions (status in Section 2.14.1).** AD-1 and AD-2 are Project Owner Accepted, with Principal Architect approval pending; PD-1 to PD-7 and FC-1 remain Product Owner decision requests. They affect this section as follows:
+- **Section 2 decisions (status in Section 2.14.1).** AD-1 and AD-2 are approved by the Project Owner (the HLD 6.2 text is not yet amended); PD-1 to PD-7 and FC-1 remain open decision requests for the Project Owner. They affect this section as follows:
   - AD-1: which identity runs worker-only functions;
   - PD-6: editing erased records;
   - PD-5 and PD-7: task visibility in TASK-API-01/04;
@@ -4690,7 +4720,7 @@ No role named in Section 3.16 has approved any of these. Their status as of v0.8
 | G3-8 | **(v0.6)** The email job has no permitted source for the new address in an email change. **Reviewed in v0.7:** see below. | Resolved in Section 2 v0.6. Before: the email-change confirmation could not be sent as designed. | See below |
 | G3-9 | **Withdrawn in v0.7 (L1).** v0.6 said `crm_platform` had no function returning the PLAT-02 counts. `sec.platform_org_overview()` (Section 2.5.6; owner `crm_fn_platform`, `EXECUTE` to `crm_platform`) returns them. | None. PLAT-API-01 returns the counts. | None |
 
-**Review of the remaining Section 2 gaps (v0.7; status updated in v0.8).** The minimum changes below were made in Section 2 v0.6 (Project Owner Accepted), with these refinements: G3-1 allows the two types for closing organizations only; G3-8 also adds `pending_email_requested_at` for expiry and `auth.get_pending_email` for the email job, and the request decides between the confirmation link and the D3-14 notice (the payload-rule alternative is not used). The named approvers' sign-off is still pending (3.16).
+**Review of the remaining Section 2 gaps (v0.7; status updated in v0.8).** The minimum changes below were made in Section 2 v0.6 (Project Owner Accepted), with these refinements: G3-1 allows the two types for closing organizations only; G3-8 also adds `pending_email_requested_at` for expiry and `auth.get_pending_email` for the email job, and the request decides between the confirmation link and the D3-14 notice (the payload-rule alternative is not used). They are approved by the Project Owner with Sections 2 and 3 (LLD v1.0, 3.16).
 
 | # | Exact database limitation (Section 2 v0.4) | Affected API and service | Minimum proposed Section 2 change | Approver | Status |
 |---|---|---|---|---|---|
@@ -4703,13 +4733,13 @@ No role named in Section 3.16 has approved any of these. Their status as of v0.8
 
 | # | FRD text | Proposed change | Reason | Decision owner | Status |
 |---|---|---|---|---|---|
-| FC-3 | §13.3 acceptance criterion for AI-26/AI-27: "Closing the editor without saving or copying logs the outcome as Discarded." | "Closing the editor or the browser without choosing Save, Copy or Discard records no outcome and creates no activity. An explicit Discard is logged as Discarded." | A browser cannot reliably report that it was closed, so an automatic Discarded would be recorded only sometimes, and KPI 3 would mix real and assumed discards. Recording only explicit choices keeps the KPI accurate (OQ3-4). AI-27 itself (Saved, Copied or Discarded, with the edit percentage) is unchanged. | Product Owner | **Pending.** Until it is approved, 3.8.18, T-API-41 and OQ3-4 are a proposal that differs from the FRD acceptance wording. |
+| FC-3 | §13.3 acceptance criterion for AI-26/AI-27: "Closing the editor without saving or copying logs the outcome as Discarded." | "Closing the editor or the browser without choosing Save, Copy or Discard records no outcome and creates no activity. An explicit Discard is logged as Discarded." | A browser cannot reliably report that it was closed, so an automatic Discarded would be recorded only sometimes, and KPI 3 would mix real and assumed discards. Recording only explicit choices keeps the KPI accurate (OQ3-4). AI-27 itself (Saved, Copied or Discarded, with the edit percentage) is unchanged. | Project Owner | **Open decision request.** Until the Project Owner decides it, 3.8.18, T-API-41 and OQ3-4 are a proposal that differs from the FRD acceptance wording. |
 
-FC-1 (Section 2, Manager task visibility) and FC-2 (proposed earlier) remain pending as before.
+FC-1 (Section 2, Manager task visibility) and FC-2 (proposed earlier) remain open decision requests for the Project Owner.
 
 ## 3.15 Proposed Refinements to Sections 1 and 2 (not applied)
 
-Section 1 is **not changed** by this document version. R-13, R-14 and X-5 were applied in Section 2 v0.6. The other items are Project Owner Accepted and take effect when Section 1 is next consolidated (Principal Architect). Everything Section 3 needs is listed here so that each change can be traced to the endpoints that need it.
+Section 1 is **not changed** by this document version. R-13, R-14 and X-5 were applied in Section 2 v0.6. The other items are approved by the Project Owner with Section 3 (LLD v1.0) and take effect when Section 1 is next consolidated. Everything Section 3 needs is listed here so that each change can be traced to the endpoints that need it.
 
 | # | Section | Refinement | Detail |
 |---|---|---|---|
@@ -4769,7 +4799,7 @@ Conventions for all entries: first parameter `ctx` (or `pctx` for platform), DTO
 
 **DTO changes made in Section 3 v0.6 (no Section 1 change needed, listed for traceability):** `LeadView.ai` without `latest` (K2); `ContactView` without `converted_from_lead` (K3); `CustomerView` without `open_opportunity_count` and CUST-API-06 without counts (K5); `StageView` without `opportunity_count` (K18); `MeView` without `locale` (K14); PLAT-API-02 without `closure_due_at` (K8). v0.7: `PlatformOrgSummary.user_count` and `ai_tokens_this_month` are always filled, no longer `null` (L1). `LeadService.bulk_update` keeps its Section 1 signature; the locking of D3-38 and D3-43 is inside its implementation. v0.8: `ImportView.failure_code`; `ExportService.create` accepts `task` and `activity` while closing, with no signature change.
 
-### 3.15.2 R-15: dependency-inversion ports (D3-36: Project Owner Accepted; Principal Architect approval pending)
+### 3.15.2 R-15: dependency-inversion ports (D3-36: approved by the Project Owner, LLD v1.0)
 
 Each port is declared, read-only, in the lower module and implemented in the higher module. The composition root wires them (§1.8.2). No module imports a higher module.
 
@@ -4793,42 +4823,36 @@ These are not caused by Section 3. They are recorded so that the owners of Secti
 | X-3 | §1.3 responsibility matrix and §1.13; stage removal and the currency lock | Organization owns stages and settings, but removing a stage moves opportunities (sales) and the currency lock reads leads and sales. | Stage removal starts in sales (STG-API-05); currency lock through `CurrencyUsagePort`. |
 | X-4 | §1.4 `RequestContext.locale`; Section 2.3.1 `users` | The context has a locale, but `users` has no locale column and the FRD defines no language setting. | Remove `locale` from `RequestContext`, or add a column if a language setting is later required. Section 3 exposes no locale (K14). |
 | X-5 | **(v0.7)** §2.5.6 `platform_org_overview()`; checklist item 17 and T-DB-21; T-DB-09 | The function is cross-organization and returns name, created date and status as well as counts. Checklist item 17 says cross-organization functions return "only IDs or counts", with `claim_jobs` as the only exception, and T-DB-21 checks signatures against that allow-list. Section 2.5.6 lists T-DB-09 as the function's test, but T-DB-09 checks table privileges, not the function's output. "AI tokens this month" is not defined: it could be `tokens_used` alone or include `tokens_reserved`, and the month is presumably the UTC month (AI-50). | Name the function as a second exception in checklist item 17 and the T-DB-21 allow-list. Its non-count columns are all columns `crm_platform` may already read (2.5.5). Define the value as `tokens_used` of the current UTC month. Add an output test for the function to T-DB-21 or T-DB-28. Until then, T-API-65 checks it through the API. |
-| X-6 | **(v0.7)** §1.8.3 `OrganizationPlatformPort` (organization module); §1.14 contract C8; Section 2.15 R-10 | The port takes a `PlatformContext` and must run as `crm_platform`. C8 lets only `g1crm.modules.platform.repository` import the platform engine, and R-10 gives `crm_platform` to the platform module. Section 1 does not say how the organization module's implementation of the port obtains a `crm_platform` session. | The composition root, which may import `g1crm.shared.db.*` under C8, builds the port with a `crm_platform` unit of work. The port's repository uses only that session and never a tenant scope. Or move the implementation into the platform module. This is a Section 1 decision for the Principal Architect. |
+| X-6 | **(v0.7)** §1.8.3 `OrganizationPlatformPort` (organization module); §1.14 contract C8; Section 2.15 R-10 | The port takes a `PlatformContext` and must run as `crm_platform`. C8 lets only `g1crm.modules.platform.repository` import the platform engine, and R-10 gives `crm_platform` to the platform module. Section 1 does not say how the organization module's implementation of the port obtains a `crm_platform` session. | The composition root, which may import `g1crm.shared.db.*` under C8, builds the port with a `crm_platform` unit of work. The port's repository uses only that session and never a tenant scope. Or move the implementation into the platform module. This is a Section 1 decision (decided by the Project Owner, LLD v1.0: see Status below). |
 
-**Status (v0.8).** X-5 is resolved in Section 2 v0.6 (2.5.6, checklist item 17, T-DB-21). X-1 to X-4 and X-6 are Project Owner Accepted with the resolutions above (X-6: the composition root option); they change Section 1 and need the Principal Architect.
+**Status (LLD v1.0).** X-5 is resolved in Section 2 v0.6 (2.5.6, checklist item 17, T-DB-21). X-1 to X-4 and X-6 are approved by the Project Owner with the resolutions above (X-6: the composition root option); they still have to be folded into Section 1 (document update).
 
 ## 3.16 Approval
 
 **Section:** 3 – API Contracts (v0.8)  
-**Status:** Technical recommendations Project Owner Accepted (v0.8; Section 3.13.1). It depends on Section 2 (v0.6), whose external sign-off is also pending. **No approval by any role named below is assumed.**
+**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-11, subject to the open decision requests: D3-20, D3-24, the partial-success part of D3-38, FC-3, OQ3-3 and OQ3-4 (Section 3.13.1), together with the Section 2 open items in Section 2.14.1. These stay open until the Project Owner decides each one. Section 2 (v0.6), on which this section depends, is approved on the same date. External reviewer sign-offs are not applicable (LLD v1.0, "Approval Authority").
 
-**Approval dependencies:**
+**Approval history**
 
-| Item | Needs | Approver |
-|---|---|---|
-| D3-1 to D3-43 | Sign-off of the Project Owner Accepted recommendations (3.13.1) | Principal Architect and Technical Lead, unless named below |
-| D3-27 (revised v0.8: header row read in the worker) | No deviation remains; normal section sign-off | Principal Architect and Technical Lead |
-| D3-36 (ports, R-15) | Approval of the Section 1 change | **Principal Architect** |
-| D3-38 (bulk lead actions; locking revised in v0.7) | The locking design: Principal Architect. Partial success with a per-lead report: Product Owner, because LEAD-15 does not state it. | **Principal Architect**; **Product Owner** |
-| D3-43 (v0.7: re-check of the caller's context before a bulk action, 409 `context_changed`) | A new concurrency and authorization rule, and a new error code (R-12) | **Principal Architect**; **Security Reviewer** |
-| D3-20, D3-24 | Rules the FRD does not state | **Product Owner** |
-| FC-3 (follow-up outcome on close) | Change to the FRD §13.3 acceptance wording; until approved, 3.8.18, T-API-41 and OQ3-4 remain a proposal | **Product Owner** |
-| OQ3-1 to OQ3-12 | Confirmation of the Project Owner Accepted answers; decisions on OQ3-3 and OQ3-4, which stay open | Product Owner (functional); Principal Architect (OQ3-7, OQ3-11, OQ3-12) |
-| G3-1 (closure export of tasks and activities) | Applied in Section 2 v0.6 for closing organizations only; sign-off, and confirmation of the closure-only scope | Database owner; **Product Owner**; Principal Architect |
-| G3-6 (`validating` import status) | Applied in Section 2 v0.6; sign-off | Database owner; Principal Architect |
-| G3-7 (`email_verified_at` never set) | Applied in Section 2 v0.6 (no longer blocks login in the design); sign-off | Database owner; **Security Reviewer** |
-| G3-8 (pending new email address) | Applied in Section 2 v0.6 (two columns, two `auth` functions; the payload-rule alternative is not used); sign-off | Database owner; **Security Reviewer** |
-| G3-3 | Applied in Section 2 v0.6; sign-off. (G3-2 is closed with no change.) | Database owner |
-| G3-9 | **Withdrawn in v0.7.** No approval needed. | – |
-| R-11 to R-15; X-1 to X-6 | Section 1 changes (R-11, R-12, R-15, X-1 to X-4, X-6): Project Owner Accepted, fold-in pending. Section 2 changes (R-13, R-14, X-5): applied in v0.6, sign-off pending. | Principal Architect; Database owner for Section 2 |
-| D3-37, D3-40, D3-41, D3-35 | Security-relevant choices | Security Reviewer |
-| From earlier: AD-1, AD-2, PD-1 to PD-7, FC-1, FC-2, Section 2 open questions, D2-1 to D2-27, R-1 to R-10, FRD open question 4 | Status in Section 2.14.1 | As recorded in Section 2.16 |
+| Date | Version | Authority | Decision |
+|---|---|---|---|
+| 2026-12-11 | Section 3 v0.8 (LLD v0.9) | Project Owner | Technical recommendations accepted (recorded then as "Project Owner Accepted") |
+| 2026-12-11 | Section 3 v0.8 (LLD v1.0) | Project Owner, sole approving authority | **Approved**, subject to the open decision requests above |
+
+**Outstanding actions after approval** (none is an approval):
+
+| Item | Action |
+|---|---|
+| D3-20, D3-24, D3-38 (partial success), FC-3, OQ3-3, OQ3-4 | Project Owner decision |
+| R-11, R-12, R-15; X-1 to X-4, X-6 | Fold into Section 1 when it is next consolidated |
+| D3-35; OQ3-7, OQ3-12 | Confirm in the load and performance tests |
+| Every T-API test (3.11) | Must pass before the endpoints it covers are accepted; approval of this section does not waive any test |
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
-| Project Owner (technical recommendations, Section 3.13.1) | – | Accepted (v0.8) | 2026-12-11 |
-| Principal Architect (including D3-36, D3-38 locking, D3-43, X-1 to X-4, X-6, OQ3-7, OQ3-11, OQ3-12) | | | |
-| Technical Lead | | | |
-| Security Reviewer (including D3-43, G3-7, G3-8) | | | |
-| Database owner, i.e. the Principal Database Architect of Section 2 (G3-1, G3-3, G3-6 to G3-8, X-5) | | | |
-| Product Owner (D3-20, D3-24, D3-38 partial success, FC-3, G3-1 scope, OQ3-1 to OQ3-12 functional) | | | |
+| Project Owner (sole approving authority) | – | **Approved (v0.8)**, subject to the open decision requests | 2026-12-11 |
+| Principal Architect | – | Not applicable: no separate approver (v1.0) | – |
+| Technical Lead | – | Not applicable: no separate approver (v1.0) | – |
+| Security Reviewer | – | Not applicable: no separate approver (v1.0) | – |
+| Database owner (Principal Database Architect) | – | Not applicable: no separate approver (v1.0) | – |
+| Product Owner | – | Not applicable: no separate approver (v1.0); product decisions are taken by the Project Owner | – |

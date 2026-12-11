@@ -816,9 +816,12 @@ More api and worker instances → a second host behind a load balancer → datab
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
-| Principal Architect | | | |
-| Technical Lead | | | |
-| Security Reviewer | | | |
-| Product Owner / Sponsor | | | |
+| Project Owner (sole approving authority) | – | Approved (v1.1) | 2026-12-11 |
+| Principal Architect | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+| Technical Lead | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+| Security Reviewer | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+| Product Owner / Sponsor | – | Not applicable: no separate approver (sole approving authority: Project Owner) | – |
+
+**Approval authority (2026-12-11):** the Project Owner is the sole approving authority for this project; there are no separate mandatory approvers or reviewers. The other roles below are therefore not applicable. This records the approval authority only; the content of this document is unchanged. LLD AD-1 (separate API, worker and scheduler database identities), approved with LLD Section 2, still needs the HLD 6.2 text amended; until then LLD Section 2.5.1 applies.
 
 Approval requires BRD v1.2 and FRD v1.2 to be approved first. Approval of this document authorizes the Low-Level Design and database design.

@@ -167,7 +167,7 @@ How `migrations/env.py` behaves:
 - **Metadata.** `target_metadata` is `Base.metadata` from `g1crm/shared/db/base.py`.
 - **Schemas.** Autogenerate compares `public` and every schema that a registered model names (`__table_args__ = {"schema": "auth"}`). Other schemas are ignored.
 - **Empty autogenerate.** If `--autogenerate` finds no change, no revision file is written.
-- **Version table.** Alembic's own table is `public.alembic_version`; the schema is set explicitly. Autogenerate never compares it. Its RLS, owner policy and the `SET ROLE crm_owner` step for deployed environments are designed in LLD Sections 2.3.12 and 2.8.4 (D2-27: Project Owner Accepted; Principal Database Architect sign-off pending).
+- **Version table.** Alembic's own table is `public.alembic_version`; the schema is set explicitly. Autogenerate never compares it. Its RLS, owner policy and the `SET ROLE crm_owner` step for deployed environments are designed in LLD Sections 2.3.12 and 2.8.4 (D2-27: approved by the Project Owner, the sole approving authority, with LLD Section 2 on 2026-12-11; steps 2 and 4 of LLD 2.8.4 are not implemented yet).
 
 ### Registering models (from LLD Section 2 approval on)
 
