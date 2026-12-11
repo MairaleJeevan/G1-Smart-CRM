@@ -1,11 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.5  
+**Document Version:** 1.6  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
-**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1) and Section 7 (v0.4): **drafts, proposed for Project Owner review, not approved**. Sections 5, 6 and 8: not started.
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1), Section 5 (v0.1) and Section 7 (v0.4): **drafts, proposed for Project Owner review, not approved**. Sections 6 and 8: not started.
 
 ### Document History
 
@@ -26,6 +26,7 @@
 | 1.3 | 2026-12-12 | **Section 7 draft (v0.2): review corrections**, proposed for Project Owner review; **not approved**. Three corrections from the Project Owner's review of v0.1: organization membership is recorded as provisional, because FRD open question 5 has no recorded decision (7.9.1, D7-27, G7-8); the CSRF wording distinguishes the browser-managed cookie from JavaScript storage (FE4, 7.8.6, 7.12.2, D7-15); cross-tab principal and session changes are specified (7.7.4, 7.8.3, 7.8.5, new 7.8.7, D7-28, RK7-11, T-UI-35, T-UI-36). Sections 1 to 4 unchanged. |
 | 1.4 | 2026-12-12 | **Section 7 draft (v0.3): same-principal session changes**, proposed for Project Owner review; **not approved**. The approved contracts cannot distinguish two sessions of the same principal, so 7.8.7 no longer claims to detect every session change. It lists the cases that are detected and those that are not, and sets an interim behaviour (D7-29). The gap and the decision needed are G7-9 and OQ7-13, with new risk RK7-12 and test T-UI-37. Sections 1 to 4 unchanged. |
 | 1.5 | 2026-12-12 | **Section 7 draft (v0.4): detection timing**, proposed for Project Owner review; **not approved**. 7.8.7 now says when a change of principal is detected: at the tab's next relevant message or at its next refresh, which is not immediate if messages are missed. It states the maximum delay for an active tab that misses messages, based on the 15-minute access-token lifetime. The detection table, residual case, RK7-11 and T-UI-35 are aligned. Sections 1 to 4 unchanged. |
+| 1.6 | 2026-12-12 | **Section 5 draft (v0.1): background jobs**, proposed for Project Owner review; **not approved**. Covers the queue, worker and scheduler; job types, payload contracts and versioning; enqueueing, claiming, lifecycle, retries, idempotency, leases and dead jobs; periodic jobs; tenant and acting-user context; transactions and roles; AI, email, notification, import and export jobs; operator controls, observability, security, tests and traceability. Records decisions D5-1 to D5-24, open questions OQ5-1 to OQ5-9, gaps G5-1 to G5-16, proposed Section 1 refinements R-20 to R-23 (not applied), risks RK5-1 to RK5-14 and tests T-JOB-01 to T-JOB-40. Sections 1 to 4 and Section 7 unchanged. |
 
 ### Approval Authority (v1.0)
 
@@ -47,12 +48,12 @@
 | 2 | Database schema, row-level security, roles and functions | **Approved (v0.6)** by the Project Owner, 2026-12-11; open decision requests in 2.14.1 |
 | 3 | API contracts | **Approved (v0.8)** by the Project Owner, 2026-12-11; open decision requests in 3.13.1 |
 | 4 | Authentication and session design | **Draft (v0.1)**, proposed; pending Project Owner review |
-| 5 | Background jobs | Not started |
+| 5 | Background jobs | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 6 | AI: prompts, schemas, tools, client policy, evaluation | Not started |
 | 7 | Frontend architecture | **Draft (v0.4)**, proposed; pending Project Owner review |
 | 8 | Deployment, configuration and operations | Not started |
 
-Sections appear in numerical order of those written: Section 7 follows Section 4 until Sections 5 and 6 are added.
+Sections appear in numerical order of those written: Section 7 follows Section 5 until Section 6 is added.
 
 The code in this document defines **interfaces and data shapes only**. Method bodies are `...`; no application code is written in this phase.
 
@@ -5922,6 +5923,1613 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 
 **Section:** 4 – Authentication and Session Design (v0.1, draft)  
 **Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No decision in Section 4.17, gap in 4.19.1, refinement in 4.19.2 or resolution in 4.21.2 is in force until the Project Owner decides it.
+
+| Role | Name | Decision | Date |
+|---|---|---|---|
+| Project Owner (sole approving authority) | – | Pending | – |
+
+---
+
+# 5. Background Jobs
+
+**Section version:** 0.1 (draft)  
+**Status:** **Proposed. Not approved.** Awaiting review by the Project Owner, the sole approving authority. Nothing in this section is in force until the Project Owner approves it. Every decision in it is a proposal (Section 5.22).  
+**Scope:** the durable background-job system of G1 Smart CRM. This covers:
+
+- the queue, the worker and the scheduler, and what each is responsible for;
+- every job type, its payload contract and its versioning;
+- how jobs are enqueued, claimed, run, retried, recovered and retired;
+- tenant context, acting-user context and permission revalidation inside jobs;
+- the database transactions, row-level security and database identities that jobs use;
+- AI jobs, email, notifications, imports, exports and maintenance;
+- cancellation, operator controls, observability, security and retention;
+- tests, traceability, decisions, open questions, gaps, risks and implementation readiness.
+
+**Out of scope:** prompt, rubric and schema texts for AI (Section 6); container, secret, pool-size and alerting infrastructure (Section 8); the email and CAPTCHA provider choice (HLD 18 item 6).
+
+**How to read this section.**
+
+- **Approved** means stated in an approved document: BRD v1.2, FRD v1.2, HLD v1.1, or LLD Sections 1 to 3, including the refinements R-1 to R-15 approved with them. The source is cited each time.
+- **Proposed** means new in this section. Every proposal is listed in the decision register (5.22), and nothing proposed is in force until the Project Owner approves it.
+- **Section 4 and Section 7 are drafts.** This section names them only as dependencies. Where a job depends on a Section 4 proposal (the `email.send` purposes, for example), the dependency is stated, and nothing here treats the proposal as approved.
+- Where an approved document is contradicted, or is silent on something a job needs, this section records a gap (5.24). It does not change the approved text.
+
+## 5.0 Change Log
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1 | 2026-12-12 | First draft for Project Owner review. Background-job design built on the approved PostgreSQL queue of HLD 8 and LLD Sections 1.10, 2.3.11 and 2.5.6. Contents: principles JP1 to JP12; components and identities; job-type catalogue and payload contracts; enqueueing, claiming, lifecycle, retries, idempotency, leases and dead jobs; scheduler; tenant and acting-user context; transactions and RLS; AI, email, notification, import, export and maintenance workflows; operator controls; observability; security; tests T-JOB-01 to T-JOB-40; decisions D5-1 to D5-24; open questions OQ5-1 to OQ5-9; gaps G5-1 to G5-16; proposed Section 1 refinements R-20 to R-23; risks RK5-1 to RK5-14. No approved section is changed. |
+
+## 5.1 Scope, Sources and Principles
+
+### 5.1.1 What is already approved
+
+The background-job design is not new. The approved documents already fix its main shape:
+
+| Item | Approved design | Source |
+|---|---|---|
+| Queue | Rows in `public.jobs`, claimed with `SELECT … FOR UPDATE SKIP LOCKED`. No Redis, Celery or other broker. | HLD 8.1, ADR-05 |
+| Processes | The API, the worker and the scheduler run the same image with different entry points. The scheduler is a single instance and only inserts periodic jobs. | HLD 2.2, 8.1, 12.2; LLD 1.10 |
+| Interfaces | `JobQueue.enqueue`, `JobRunner.run_forever` and `run_one`, `JobHandler`; handlers in `<module>/jobs.py`, mapped in `g1crm/worker/registry.py` | LLD 1.10 |
+| Table | `public.jobs`: status `queued`, `running`, `succeeded`, `dead`, `cancelled`; `attempts`, `max_attempts` (default 5), `run_after`, `locked_by`, `lease_expires_at`, `last_error`, `dedupe_key`, `is_ai`, `payload` (IDs and options only, ≤ 8 KB) | LLD 2.3.11 |
+| Queue functions | `sec.claim_jobs`, `complete_job`, `fail_job`, `extend_lease` (`crm_worker`); `sec.orgs_needing`, `enqueue_maintenance_job`, `enqueue_platform_job` (`crm_scheduler`); `sec.assert_running_job` (job binding) | LLD 2.5.6, R-2 |
+| Identities | `crm_app` (API), `crm_worker` (worker), `crm_scheduler` (scheduler, no table rights) | LLD 2.5.1, AD-1 (option a approved), D2-21 |
+| Tenant context | The job row holds the organization and an optional acting user. The runner loads the principal fresh, and runs the work in a separate transaction with `app.org_id` and `app.user_id` set. | FRD VIS-12; HLD 6.6; LLD 1.5, 1.10, 2.5.6, R-4 |
+| System job scopes | Least-privilege permission sets per job type | LLD R-7 |
+| Same-transaction enqueue | A job enqueued by a request or an event handler is committed atomically with the change | LLD 1.9, R-5 |
+| Retries and dead jobs | Exponential backoff; dead after the maximum attempts; dead jobs shown on the health page; 5 attempts and a 5-minute lease by default | HLD 8.1; LLD A-12 |
+| AI fairness | Per-organization AI concurrency limit in `claim_jobs` | HLD 8.1; LLD 2.5.6 |
+| Retention | Finished jobs kept 14 days | LLD A-7, 2.7.4 |
+
+HLD 18 item 1 left "job queue library or in-house implementation" to the LLD. Sections 1 and 2 already define the queue as in-house functions, and this section confirms that choice (D5-1).
+
+### 5.1.2 Sources and their status
+
+| Source | Status | Used for |
+|---|---|---|
+| BRD v1.2 §7 (Reliability, Availability, Security, Data Protection) | Approved | Retries, AI failure isolation, retention, availability |
+| FRD v1.2: VIS-11, VIS-12, AI-01 to AI-12, AI-C4 to AI-C6, AI-40 to AI-52, IMP-01 to IMP-08, NOTIF-01 to NOTIF-03, AUD-05, ORG-09, ORG-20 to ORG-22, PLAT-08, AUTH-01 to AUTH-13 | Approved | Job behaviour |
+| HLD v1.1: 2.2, 4.3, 6.2, 6.6, 7.6, 8, 9.3, 9.4, 9.10, 10.4, 12.2, 13.3, 14, 18 | Approved | Architecture |
+| LLD Section 1 (with R-1 to R-15) | Approved | Interfaces, contexts, events |
+| LLD Section 2 (v0.6) | Approved | Table, functions, roles, retention |
+| LLD Section 3 (v0.8) | Approved | Endpoints that enqueue jobs; polling; rate limits |
+| LLD Section 4 (v0.1) | **Draft** | Only as a dependency: `email.send` purposes, `identity.purge_expired`, the authentication context (R-16) |
+| LLD Section 7 (v0.4) | **Draft** | Only as a dependency: email link paths (7.4.3, G7-2), polling behaviour |
+
+### 5.1.3 Principles
+
+| # | Principle | Source |
+|---|---|---|
+| JP1 | **PostgreSQL is the only queue.** No broker, cache or second datastore is added. | HLD 8.1, ADR-05 |
+| JP2 | **A job is enqueued in the transaction that causes it**, so it exists only if the change commits. | LLD 1.9, R-5 |
+| JP3 | **Delivery is at least once.** Every handler is safe to run more than once, and becomes a no-op when its work is already done or no longer wanted. | HLD 8.1 ("idempotent") |
+| JP4 | **Database work and job completion commit together.** A handler's final database change and `sec.complete_job` are in one transaction, so a job that loses its lease cannot also record its work (5.8.2). | Proposed (D5-7) |
+| JP5 | **No transaction is open during an external call** (Claude, email provider, file storage). | Proposed (D5-6); Section 2.5.1 timeouts |
+| JP6 | **Organization and acting user come from the job row, never from the payload.** | HLD 6.6; LLD 2.5.6 |
+| JP7 | **Permissions are reloaded when the job runs, and again in every later unit of work** of the same job. Nothing granted at enqueue time is trusted at run time. | FRD VIS-11, VIS-12; LLD T-SEC-04 |
+| JP8 | **A System job has only the permissions its type declares.** | LLD R-7 |
+| JP9 | **Payloads carry IDs and options only.** No personal data, CRM text, secrets, tokens or addresses. | LLD 2.3.11, D2-16 |
+| JP10 | **A job that cannot finish leaves its domain record in a terminal, truthful state**, for example a failed import, never one stuck in "running". | Proposed (D5-7) |
+| JP11 | **Claude never touches PostgreSQL**, and jobs add no AI write path beyond the approved score. | HLD AR-1, AR-5 |
+| JP12 | **Everything a job does is observable** without logging personal data. | HLD 10.4, 14 |
+
+## 5.2 Job Architecture and Responsibilities
+
+### 5.2.1 Components
+
+```mermaid
+flowchart LR
+    subgraph API[api container: crm_app]
+      SVC[Module services]
+      JQ[JobQueue.enqueue]
+    end
+    subgraph SCH[scheduler container: crm_scheduler]
+      TICK[Scheduler loop]
+      LOCK[(Advisory lock connection)]
+    end
+    subgraph WK[worker container: crm_worker]
+      RUN[JobRunner]
+      HB[Heartbeat]
+      REG[Job registry: JobSpec per type]
+      H[Module handlers: modules/*/jobs.py]
+      GW[AI Gateway]
+      FS[FileStore]
+      EM[EmailSender]
+    end
+    DB[(PostgreSQL: public.jobs + sec queue functions)]
+    CL[Claude API]
+    MAIL[Email provider]
+    OBJ[(File storage)]
+
+    SVC --> JQ -->|INSERT under RLS, same transaction| DB
+    TICK -->|sec.orgs_needing, sec.enqueue_*| DB
+    LOCK -.->|pg_try_advisory_lock| DB
+    RUN -->|sec.claim_jobs| DB
+    HB -->|sec.extend_lease| DB
+    RUN --> REG --> H
+    H -->|tenant units of work, RLS| DB
+    H --> GW --> CL
+    H --> FS --> OBJ
+    H --> EM --> MAIL
+```
+
+### 5.2.2 Responsibilities
+
+| Component | Responsibility | Identity | Must not |
+|---|---|---|---|
+| `JobQueue` (`g1crm/shared/jobs/api.py`) | Insert a job row in the caller's unit of work; set organization and acting user from the context; set `is_ai`, `max_attempts` and the payload version from the type's `JobSpec` | `crm_app` or `crm_worker` (tenant insert under RLS) | Enqueue `platform.*` or `maintenance.*` types (refused by `ck_jobs__platform_type` and the RLS policy, Section 2.3.11) |
+| `JobRunner` (`g1crm/worker/runner.py`) | Claim jobs; build contexts; run handlers with a heartbeat; record success, retry or dead; run compensation | `crm_worker` | Read tenant data in the claim transaction (Section 2.5.6) |
+| Heartbeat (`g1crm/worker/heartbeat.py`, proposed) | Extend the lease of each running job; abort the handler when the lease is lost | `crm_worker`, separate connection | Change anything but the lease |
+| Job registry (`g1crm/worker/registry.py`) | One `JobSpec` per type: payload model, context mode, System permissions, retry policy, organization-status policy, handler, compensation | – | Be imported by `g1crm.api` (import-linter, R-10) |
+| Handlers (`<module>/jobs.py`) | Do the work through the module's own services | `crm_worker` | Import another module's repository (HLD 2.4) |
+| Scheduler (`g1crm/scheduler/main.py`) | Hold the single-instance lock; enqueue periodic jobs through the `sec` functions only | `crm_scheduler` | Read or write any table (it has no table rights, Section 2.5.1) |
+| AI Gateway | Call Claude with the HLD 9.3 client policy | No database access of its own (HLD 9.2) | Hold a database connection or a transaction (JP5) |
+| `FileStore` (shared, HLD 2.4) | Read and write objects under `orgs/<organization_id>/…`; delete them | Storage credentials (worker and API) | Accept a key from a payload (keys come from the domain row, 5.19.1) |
+| `EmailSender` (shared) | Send one message through the provider | Provider credentials (worker only) | Log addresses or bodies (HLD 10.4) |
+
+### 5.2.3 Queue implementation (HLD 18 item 1)
+
+**Proposed decision D5-1: in-house, on the approved `sec` queue functions.** No queue library is used.
+
+| Option | Assessment |
+|---|---|
+| (a) In-house runner over `sec.claim_jobs`, `complete_job`, `fail_job` and `extend_lease` (recommended) | Already specified by Sections 1.10 and 2.5.6, approved. Keeps the identity split (AD-1): the worker never needs table rights on `jobs`, and the API cannot claim or complete jobs. About 500 lines of code. |
+| (b) A PostgreSQL queue library (for example Procrastinate, PGQueuer) | Each brings its own tables or claim SQL and expects direct table rights. That conflicts with D2-13 (status only through `sec` functions), the column grants of Section 2.5.5 and the job binding of D2-25. Adapting one would mean forking it. |
+| (c) Celery, RQ or Dramatiq with a broker | Adds Redis or RabbitMQ (rejected by ADR-05), and loses same-transaction enqueueing (JP2). |
+
+### 5.2.4 Module ownership of job types
+
+The prefix of a job type is a namespace, not always the owning module. The registry states the owner explicitly.
+
+| Type | Owning module (`jobs.py`) | Calls services of |
+|---|---|---|
+| `leads.score` | ai (`modules/ai/jobs.py`, Section 1.2.1) | leads, work, organization, notifications (events) |
+| `email.send` | identity (Section 4.2.1, draft) | organization (recipient lookup) |
+| `dataio.import` | dataio | leads, customers, organization, audit, notifications (events) |
+| `dataio.export` | dataio | leads, customers, sales, work, audit, notifications (events) |
+| `maintenance.stuck_scoring` | ai | leads |
+| `maintenance.overdue_tasks` | work | notifications (events) |
+| `maintenance.retention` | audit (owner of retention, HLD 2.4) | ai, notifications |
+| `maintenance.expired_files` | dataio | – |
+| `maintenance.abandoned_ai_reservations` | ai | – |
+| `platform.closure_purge` | organization | – (`sec.purge_organization`) |
+| `platform.jobs_purge` | shared (worker) | – (`sec.purge_finished_jobs`) |
+| `platform.audit_purge` | platform | – (`sec.purge_platform_audit`) |
+| `platform.health_rollup` | platform | – (`sec.rollup_health_metrics`) |
+| `identity.purge_expired` | identity | – (`auth.purge_expired`); **cannot be enqueued as specified (G5-1)** |
+
+## 5.3 Job Types, Payload Contracts and Versioning
+
+### 5.3.1 Job-type catalogue
+
+"Context" is the context mode of 5.13.1. "Policy" names a retry policy of 5.7.3. Every type below is in HLD 8.2 or in an approved LLD section; this section adds no job type.
+
+| Type | Trigger | Enqueued by | Context | `is_ai` | Policy | Dedupe key | Source |
+|---|---|---|---|---|---|---|---|
+| `leads.score` | Lead created through the form; Re-analyse | `LeadCreated` handler (LEAD-API-03 transaction); AISC-API-01 | System (`lead_created`) or acting user (`reanalyse`) | Yes | P-AI | none (ticket guard, 5.15.2) | HLD 8.2; AI-01; R-7 |
+| `email.send` | Signup, resend, invitation, reset, email change | Identity flows (Section 4, draft) | System | No | P-EMAIL | none | HLD 8.2; D2-16; R-7 |
+| `dataio.import` | Upload; mapping confirmed; commit | IMP-API-01, IMP-API-02, IMP-API-05 | Acting user (importer) | No | P-DATA | `<org>:import:<import_id>:<phase>` | HLD 8.2; IMP-01 to IMP-05; R-7 |
+| `dataio.export` | Export requested | EXP-API-01 | Acting user (exporter) | No | P-DATA | `<org>:export:<export_id>` | HLD 8.2; IMP-06 to IMP-08; R-7 |
+| `maintenance.stuck_scoring` | Every minute | Scheduler | System | No | P-MAINT | `<org>:stuck_scoring:<minute>` | HLD 8.2; AI-10; R-7 |
+| `maintenance.overdue_tasks` | Every 5 minutes | Scheduler | System | No | P-MAINT | `<org>:overdue_tasks:<5-minute slot>` | HLD 8.2; NOTIF-02; R-7 |
+| `maintenance.retention` | Daily | Scheduler | System | No | P-MAINT | `<org>:retention:<UTC date>` | HLD 7.6, 8.2; AUD-05, AI-43, NOTIF-01; R-7 |
+| `maintenance.expired_files` | Hourly | Scheduler | System | No | P-MAINT | `<org>:expired_files:<UTC hour>` | HLD 6.6, 8.2; Section 2.7.4 |
+| `maintenance.abandoned_ai_reservations` | Every 5 minutes (proposed) | Scheduler | System | No | P-MAINT | `<org>:abandoned_ai:<5-minute slot>` | Section 2.3.10, A-10; R-7 |
+| `platform.closure_purge` | Daily, per due organization | Scheduler | Platform | No | P-PURGE | `closure_purge:<organization_id>` | HLD 8.2; ORG-22; Section 2.7.3 |
+| `platform.jobs_purge` | Daily | Scheduler | Platform | No | P-PLAT | `jobs_purge:<UTC date>` | Section 2.7.4, A-7 |
+| `platform.audit_purge` | Daily | Scheduler | Platform | No | P-PLAT | `audit_purge:<UTC date>` | PLAT-07; Section 2.7.4 |
+| `platform.health_rollup` | Every 5 minutes | Scheduler | Platform | No | P-PLAT | `health_rollup:<bucket_start>` | HLD 8.2; PLAT-08 |
+| `identity.purge_expired` | Daily | – (G5-1) | Platform | No | P-PLAT | `auth_purge:<UTC date>` | Section 2.7.5 |
+
+Dedupe keys of organization jobs start with the organization ID followed by `:`, as `ck_jobs__dedupe_scoped` requires (Section 2.3.11). Platform keys have no organization.
+
+### 5.3.2 Payload contracts
+
+Every payload is a frozen Pydantic model that forbids unknown fields. The fields shown are the complete contract of version 1.
+
+```python
+# g1crm/shared/jobs/payloads.py   (proposed; interfaces only)
+
+class JobPayload(BaseModel):
+    """Base of every job payload. IDs and options only (Section 2.3.11, JP9)."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    v: int = 1                                   # payload schema version (5.3.4)
+    cid: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{8,64}$")
+        # correlation ID of the request that enqueued the job (5.18.1). None for scheduler jobs.
+
+class ScoreLeadPayload(JobPayload):              # leads.score
+    lead_id: UUID
+    trigger: Literal["lead_created", "reanalyse"]
+    ticket: AwareDatetime                        # = leads.ai_scoring_started_at written with the job (5.15.2)
+
+class EmailPurpose(StrEnum):                     # Section 4 draft (4.6); see 5.16.1
+    EMAIL_VERIFICATION = "email_verification"
+    SIGNUP_ACCOUNT_EXISTS = "signup_account_exists"
+    PASSWORD_RESET = "password_reset"
+    INVITATION = "invitation"
+    EMAIL_CHANGE_CONFIRM = "email_change_confirm"
+    EMAIL_CHANGE_ACCOUNT_EXISTS = "email_change_account_exists"
+    EMAIL_CHANGED_NOTICE = "email_changed_notice"
+
+class EmailSendPayload(JobPayload):              # email.send
+    purpose: EmailPurpose
+    user_id: UUID                                # recipient; the address is looked up at send time
+    audit_entry_id: UUID | None = None           # email_changed_notice only (Section 4 draft, D4-9)
+
+class ImportPayload(JobPayload):                 # dataio.import
+    import_id: UUID
+    phase: Literal["read_header", "validate", "commit"]
+
+class ExportPayload(JobPayload):                 # dataio.export
+    export_id: UUID                              # filters live in exports.filters, not in the payload
+
+class MaintenancePayload(JobPayload):            # every maintenance.* type
+    pass                                         # the organization is the job row's; payload is '{}'
+
+class ClosurePurgePayload(JobPayload):           # platform.closure_purge
+    organization_id: UUID                        # read by sec.purge_organization (Section 2.5.6)
+
+class HealthRollupPayload(JobPayload):           # platform.health_rollup
+    bucket_start: AwareDatetime                  # aligned to 5 minutes, in the past
+
+class PlatformPayload(JobPayload):               # platform.jobs_purge, platform.audit_purge
+    pass
+```
+
+### 5.3.3 Payload rules
+
+| Rule | Enforcement |
+|---|---|
+| IDs, enumerated options and timestamps only. No name, email, phone, CRM text, file content, token, secret or URL. | Approved rule (Section 2.3.11). **Service-enforced:** the models above admit nothing else; T-JOB-31 scans every model for free-text `str` fields. |
+| At most 8,192 bytes | **DB-enforced** (`pg_column_size(payload) <= 8192`, Section 2.3.11) |
+| A payload never decides the organization, the acting user or a file key | The runner takes organization and acting user from the job row. Handlers read file keys from the domain row under RLS (5.19.1). |
+| Unknown fields are refused | `extra="forbid"`. An unparseable payload is a permanent error: the job goes dead with `invalid_payload` (5.7.1). |
+| Every ID in a payload is re-resolved under RLS and the job's context before use | A record of another organization is invisible (RLS), so the job ends as obsolete (5.8.3). |
+
+### 5.3.4 Versioning and rolling releases
+
+HLD 12.3 replaces the api and worker instances one at a time, so old and new code run side by side during a release.
+
+**Proposed decision D5-4:**
+
+1. **Payload versions.** Each `JobSpec` lists the versions it accepts. A worker accepts the current version and the one before it. A release that changes a payload shape adds version `n+1` and keeps parsing `n`.
+2. **Two-step introduction.** A new job type, or a new payload version, is first shipped in a release whose workers can handle it but whose API does not enqueue it. A later release starts enqueueing it. This rule removes the need for a type filter in `sec.claim_jobs` (G5-12).
+3. **Removing a type or version.** The API stops enqueueing it in release N. Workers keep the handler until no queued, running or retrying job of that type or version is left. The queue statistics of 5.18.2 show this.
+4. **Unknown type or version.** If a worker claims a job it cannot handle, it does not run it. It calls `fail_job` with `unknown_job_type` or `unsupported_payload_version` and a 5-minute retry delay, and raises an alert (5.18.3). When the attempts run out, the job goes dead and is visible to operators.
+5. **Migrations.** A migration that changes `jobs` follows the safe migration rules of Section 2.8.3 (backward compatible with the previous release).
+
+## 5.4 Enqueueing and Transactional Consistency
+
+### 5.4.1 `JobQueue` interface
+
+The approved signature (Section 1.10) is unchanged. This section specifies its behaviour.
+
+```python
+# g1crm/shared/jobs/api.py   (signature approved in Section 1.10; behaviour proposed here)
+
+class JobQueue(Protocol):
+    async def enqueue(self, ctx: RequestContext, job_type: JobType, payload: JobPayload, *,
+                      run_after: datetime | None = None, dedupe_key: str | None = None) -> UUID | None: ...
+        # 1. spec = registry_view[job_type]; refuse platform.* and maintenance.* types (ProgrammingError).
+        # 2. Validate the payload against spec.payload_model and spec.current_version.
+        # 3. INSERT INTO public.jobs (organization_id, acting_user_id, type, is_ai, payload,
+        #        max_attempts, run_after, dedupe_key)
+        #    VALUES (ctx.organization_id, <acting user>, …)            -- under RLS, in ctx's unit of work
+        #    ON CONFLICT (type, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+        #    RETURNING id;
+        # 4. Return the new ID, or None when an identical dedupe key already exists.
+        # acting_user_id = ctx.user_id for USER actors; NULL for SYSTEM actors. A dedupe key must
+        # start with f"{ctx.organization_id}:" (ck_jobs__dedupe_scoped).
+```
+
+- **Return type.** The approved signature returns `UUID`. Returning `None` on a dedupe hit is a proposed refinement (R-23). The alternative is returning the existing job's ID, but that needs a second query, and no caller uses the ID.
+- **Columns written.** Only the columns listed in step 3. `status`, `attempts`, `locked_by` and `lease_expires_at` are left to their defaults: the tenant role has no `INSERT` on them (Section 2.5.5, "jobs" row of the sensitive-fields table).
+- **`is_ai` and `max_attempts`** come from the registry, never from the caller. The database cannot tell a correct `is_ai` from a wrong one, so this is **service-enforced** (RK5-11).
+- **`run_after`** defaults to `now()`. Callers use it only for deliberate delays.
+
+### 5.4.2 Same-transaction enqueue
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as api (crm_app)
+    participant S as Module service
+    participant U as UnitOfWork
+    participant DB as PostgreSQL
+    participant W as worker (crm_worker)
+    C->>API: POST /leads (LEAD-API-03)
+    API->>U: begin(org, user): set_config app.org_id, app.user_id
+    API->>S: create lead
+    S->>DB: INSERT leads (ai_score_status = 'scoring', ai_scoring_started_at = now())
+    S->>U: publish LeadCreated
+    U->>U: commit(): flush, dispatch events (R-5)
+    U->>DB: ai handler: INSERT jobs leads.score {lead_id, trigger, ticket}
+    U->>DB: COMMIT (lead and job together)
+    API-->>C: 201 lead (Scoring)
+    W->>DB: sec.claim_jobs (sees the job only after COMMIT)
+```
+
+- If the request rolls back, the job never existed. If it commits, the job exists. No outbox table or two-phase protocol is needed (JP2).
+- A worker can claim a job within milliseconds of the commit. Handlers must therefore not assume that anything the API does after its commit has happened.
+- Event handlers that enqueue jobs run in the same transaction (Section 1.9, R-5). A job enqueued by a job handler (for example none in v1) follows the same rule inside the handler's unit of work.
+
+### 5.4.3 Deduplication
+
+| Situation | Mechanism |
+|---|---|
+| Scheduler restart in the same period | `dedupe_key` per period; `uq_jobs__type_dedupe` (Section 2.6.2) makes the second insert a no-op |
+| Repeated API call that would enqueue a second job for the same import phase or export | Section 3 state rules already refuse the repeat (409 `invalid_state`, 3.9.2). The dedupe key adds a database guard. |
+| Re-analyse twice for one lead | Refused within a minute (AI-02). A later Re-analyse replaces the ticket, and the earlier job becomes obsolete (5.15.2). No dedupe key, so the later request is not lost. |
+| Emails | No dedupe key: a resend is deliberately a new email (Section 3.9.2) |
+
+Dedupe keys stay unique until the finished job is purged after 14 days (A-7). Every key above contains an ID or a period, so it is never legitimately reused within 14 days.
+
+### 5.4.4 Who may enqueue what
+
+| Identity | Path | May enqueue | Enforcement |
+|---|---|---|---|
+| `crm_app` | `JobQueue.enqueue` (RLS insert) | Ordinary tenant types of its own organization | **DB:** RLS `WITH CHECK` on organization and the `maintenance.` prefix; `ck_jobs__platform_type`. **Service:** registry. |
+| `crm_worker` | `JobQueue.enqueue` inside a handler's unit of work | Same as `crm_app` | Same |
+| `crm_scheduler` | `sec.enqueue_maintenance_job`, `sec.enqueue_platform_job` | The fixed `maintenance.*` and `platform.*` lists | **DB:** the functions validate the type against their fixed lists (Section 2.5.6) |
+| Any other | – | Nothing | No grant |
+
+Platform-wide and destructive jobs can therefore be created only by the scheduler (Section 2.5.6, D2-25).
+
+## 5.5 Claiming and Worker Concurrency
+
+### 5.5.1 Worker loop
+
+```python
+# g1crm/worker/runner.py   (behaviour proposed; class approved in Section 1.10)
+
+class JobRunner:
+    async def run_forever(self) -> None: ...
+        # loop until shutdown is requested:
+        #   free = self.slots.free()
+        #   if free == 0: await self.slots.wait_for_free(); continue
+        #   jobs = await self.claim(min(free, 20))            # sec.claim_jobs(worker_id, n, ai_per_org)
+        #   for job in jobs: self.slots.start(self.run_one(job))
+        #   if not jobs: await sleep(idle_interval + jitter)  # 1 s ± 0.25 s (D5-2)
+        #   else: continue immediately (the queue may hold more)
+
+    async def claim(self, n: int) -> list[ClaimedJob]: ...
+        # One short crm_worker transaction with no tenant context: SELECT * FROM sec.claim_jobs(...).
+        # Committed before any handler starts (Section 2.5.6).
+```
+
+- **Worker ID.** `<hostname>:<pid>:<random 8 hex>`, generated at process start. It is written to `jobs.locked_by` and compared by `complete_job`, `fail_job` and `extend_lease`. A restarted process gets a new ID, so it can never complete a job claimed by its previous incarnation.
+- **Polling, not LISTEN/NOTIFY (D5-2).** One claim query per idle second per worker is negligible at HLD 13.1 scale (two workers). It keeps scoring latency within the 30-second target (BRD §7 Performance). `LISTEN` needs a session-level connection, which the transaction-pooling mode of HLD 6.3 does not provide. It can be added later without changing any contract.
+
+### 5.5.2 Slots and claim sizing
+
+| Setting | Proposed value | Reason |
+|---|---|---|
+| Slots per worker (concurrent jobs) | 8 | Jobs are mostly I/O-bound and async (HLD 4.1). CPU-bound steps (CSV parsing) run in a thread pool of 2, so they cannot block the event loop. |
+| Claim batch | Free slots, at most 20 (the `claim_jobs` limit) | A worker never claims more than it can start at once, so no claimed job waits behind a busy slot while its lease runs. |
+| `ai_per_org` | 2 | HLD 8.1 fairness. Two workers can briefly exceed it by one each (the soft limit of Section 2.5.6), so at most 4 AI jobs per organization run at once. |
+| Database pool per worker | Slots + 2 (claim and heartbeat) = 10 connections | Each running job holds at most one connection at a time (JP5). Section 8 confirms the numbers against the database limit. |
+
+These numbers are tuned in the load test (OQ5-1).
+
+### 5.5.3 Per-organization AI limit
+
+`sec.claim_jobs` counts running AI jobs of the job's organization with an unexpired lease, and skips AI jobs of organizations at the limit (Section 2.5.6). Consequences:
+
+- An organization that enqueues many scoring jobs, for example by creating leads quickly through the form, waits for its own jobs. Other organizations' jobs are claimed first.
+- Imports do not score (IMP-04), so imports cannot flood the AI queue.
+- The total number of concurrent Claude calls is at most workers × slots (16), bounded further by the Anthropic account's rate limits (HLD 13.1). A 429 from Anthropic is handled inside the scoring job (5.15.4).
+
+### 5.5.4 Ordering and fairness
+
+- **Order.** Jobs are claimed in `run_after` order. There is no ordering guarantee between two jobs, even of one type and one organization. Handlers must not assume one.
+- **Non-AI fairness.** HLD 8.1 requires fairness for AI jobs only. A heavy non-AI load from one organization (for example several 10,000-row imports at once) can delay other organizations' non-AI jobs. Section 3 already limits exports to one per user at a time (3.10.1). Imports are bounded by IMP-01 sizes. The residual risk is RK5-4, and the queue-age alert (5.18.3) detects it.
+
+### 5.5.5 Connections and transactions in the worker
+
+| Step | Connection | Transaction | Tenant context |
+|---|---|---|---|
+| Claim | Pool | One short transaction | None |
+| Heartbeat | Pool (its own connection per beat) | One statement | None |
+| Handler unit of work | Pool | One per unit of work | `app.org_id`, `app.user_id` (5.12.2) |
+| External call (Claude, email, storage) | **None held** | None (JP5) | – |
+| Complete, retry or dead | Inside the handler's final unit of work, or a dedicated one | See 5.8.2 and 5.10.1 | As the job |
+
+`idle_in_transaction_session_timeout = 30s` (Section 2.5.1) would abort any transaction left open during an external call. JP5 is therefore also a correctness rule, not only a performance rule.
+
+## 5.6 Job Lifecycle and State Transitions
+
+### 5.6.1 States
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: enqueue (crm_app / crm_worker RLS insert, or scheduler sec function)
+    queued --> running: sec.claim_jobs (run_after <= now)
+    running --> succeeded: sec.complete_job (same transaction as the work)
+    running --> queued: sec.fail_job with retry delay (attempts < max_attempts)
+    running --> dead: sec.fail_job permanent, or attempts exhausted
+    running --> running: sec.claim_jobs after lease expiry (crashed worker; attempts + 1)
+    queued --> cancelled: operator cancel (proposed, G5-6)
+    dead --> queued: operator requeue (proposed, G5-6)
+    succeeded --> [*]: purged after 14 days
+    dead --> [*]: purged after 14 days
+    cancelled --> [*]: purged after 14 days
+```
+
+### 5.6.2 Transitions
+
+| From | To | Caller | Function | Condition | Sets |
+|---|---|---|---|---|---|
+| – | `queued` | API, worker | RLS insert (5.4.1) | Policy and checks of 2.3.11 | Defaults: `attempts = 0`, `run_after` |
+| – | `queued` | Scheduler | `sec.enqueue_maintenance_job`, `sec.enqueue_platform_job` | Fixed type lists | As above |
+| `queued` | `running` | Worker | `sec.claim_jobs` | `run_after <= now()`; AI limit | `attempts + 1`, `locked_by`, `lease_expires_at = now() + 5 min` |
+| `running` (lease expired) | `running` | Another worker | `sec.claim_jobs` | `lease_expires_at < now()` | Same as above: new owner, `attempts + 1` |
+| `running` | `running` | Owner's heartbeat | `sec.extend_lease` | `locked_by = worker_id` | `lease_expires_at = now() + 5 min` |
+| `running` | `succeeded` | Owner | `sec.complete_job` | `locked_by = worker_id`, status `running` | `finished_at`, clears lease |
+| `running` | `queued` | Owner | `sec.fail_job` (retry) | `locked_by = worker_id`; `attempts < max_attempts` | `run_after = now() + delay`, `last_error`, clears lease |
+| `running` | `dead` | Owner | `sec.fail_job` (permanent or exhausted) | as above | `finished_at`, `last_error` |
+| `queued` | `cancelled` | Operator | `sec.cancel_job` (**proposed, G5-6**) | Status `queued` | `finished_at`, `last_error = 'cancelled:<reason code>'` |
+| `dead` | `queued` | Operator | `sec.requeue_dead_job` (**proposed, G5-6**) | Status `dead`, not yet purged | `attempts = 0`, `run_after = now()`, `finished_at = NULL` |
+
+A `running` job is never cancelled directly. To stop one, an operator stops its work at the domain level (5.17.1) or waits for it to finish.
+
+### 5.6.3 Run outcomes
+
+The runner classifies each run. Outcomes are recorded in logs and metrics (5.18). Only `succeeded` and `dead` are stored as job statuses.
+
+```python
+# g1crm/shared/jobs/outcome.py   (proposed)
+
+class JobOutcome(StrEnum):
+    DONE = "done"                 # work committed with complete_job → succeeded
+    OBSOLETE = "obsolete"         # nothing to do (guard failed); complete_job → succeeded
+    RETRY = "retry"               # fail_job with a delay → queued
+    DEAD = "dead"                 # fail_job permanent or exhausted → dead (after compensation)
+    LEASE_LOST = "lease_lost"     # handler aborted; the job belongs to another worker now
+    SHUTDOWN = "shutdown"         # worker stopping; fail_job with delay 0 → queued
+```
+
+## 5.7 Retry Policies, Backoff and Maximum Attempts
+
+### 5.7.1 Error classification
+
+```python
+# g1crm/shared/jobs/errors.py   (proposed; subclasses of the Section 1.12 hierarchy)
+
+class JobError(Exception):
+    code: str                         # short code stored in jobs.last_error (≤ 2,000 chars, no data)
+
+class RetryableJobError(JobError): ...
+    # Transient: database serialization failure or deadlock, connection loss, provider 5xx/429,
+    # storage timeout. Retried with backoff until max_attempts.
+
+class PermanentJobError(JobError): ...
+    # Retrying cannot help: invalid payload, unknown record type, provider says "address invalid".
+    # Goes dead at once (after compensation).
+
+class ObsoleteJob(Exception): ...
+    # Not an error: the guard of 5.8.3 found the work done, cancelled or superseded.
+```
+
+| Raised or caught | Class | Result |
+|---|---|---|
+| `ObsoleteJob` | – | `complete_job`; outcome `obsolete` |
+| `RetryableJobError`; `sqlalchemy` `OperationalError` with SQLSTATE `40001`, `40P01`, `57P01`, `08*`; asyncio timeout in a storage or email call | Retryable | `fail_job` with backoff |
+| `PermanentJobError`; payload `ValidationError`; `PermissionDenied` from a reloaded context (5.13.3) | Permanent | Compensation, then `fail_job` permanent → `dead` |
+| `NotFound` for the job's main record | Obsolete | The record was erased, purged or never visible: `complete_job` |
+| Any other exception | Retryable, with code `unexpected:<ExceptionClass>` | Retried; goes dead when attempts run out |
+
+AI failures (timeout, invalid response, refusal, limit) are **not job errors**. They are domain outcomes of the scoring job: the lead shows Failed, Limit reached or AI disabled, and the job succeeds (5.15).
+
+### 5.7.2 Backoff
+
+```text
+delay(attempt) = min(cap, base × 2^(attempt − 1)) × U(0.5, 1.0)      -- "equal jitter"
+attempt = jobs.attempts of the run that failed (1 for the first run)
+```
+
+Jitter spreads retries after a shared outage (for example the email provider), so recovering services are not hit by every job at once.
+
+### 5.7.3 Policies
+
+| Policy | Types | `max_attempts` | `base` | `cap` | Total wait before dead (approx.) | Reason |
+|---|---|---|---|---|---|---|
+| P-AI | `leads.score` | 3 | 10 s | 30 s | ≤ 40 s | AI-10 fails a lead after 2 minutes in Scoring. Claude retries happen inside the job (HLD 9.3). Job retries only cover infrastructure failures. |
+| P-EMAIL | `email.send` | 6 | 60 s | 15 min | ≈ 30 min | HLD 13.3: email jobs retry with backoff. A newer token is issued per attempt (5.16.1), so a late email is still valid. |
+| P-DATA | `dataio.import`, `dataio.export` | 3 | 30 s | 5 min | ≈ 1.5 min | Transient database or storage errors. The user can retry from the UI after a failure. |
+| P-MAINT | `maintenance.*` | 5 (column default) | 60 s | 10 min | ≈ 15 min | The next period runs the same scan, so a dead maintenance job loses nothing permanent. |
+| P-PLAT | `platform.jobs_purge`, `audit_purge`, `health_rollup`, `identity.purge_expired` | 5 (column default) | 5 min | 30 min | ≈ 1 h | Next day or next bucket repeats the work. |
+| P-PURGE | `platform.closure_purge` | 5 (column default) | 10 min | 1 h | ≈ 2.5 h | ORG-22. A dead purge raises a critical alert (5.18.3). |
+
+The scheduler's functions do not take `max_attempts`, so scheduler-created jobs use the column default of 5 (Section 2.3.11). The P-MAINT, P-PLAT and P-PURGE policies are chosen to match it, so no Section 2 change is needed.
+
+### 5.7.4 Contracts of the completion functions
+
+Section 2.5.6 names `complete_job`, `fail_job` and `extend_lease` with parameters `(job_id, worker_id, …)` and leaves the rest open. This section proposes the exact contracts. They are **Section 2 refinements** (gap G5-4), not changes made here.
+
+```sql
+-- Proposed contracts (Section 2 refinement G5-4; owner crm_fn_queue, EXECUTE crm_worker)
+sec.complete_job(p_job_id uuid, p_worker text) RETURNS void
+  -- Raises SQLSTATE 'G1J01' (lease_lost) unless status = 'running' AND locked_by = p_worker.
+  -- Sets status 'succeeded', finished_at = now(), clears locked_by and lease_expires_at.
+
+sec.fail_job(p_job_id uuid, p_worker text, p_error text, p_retry_delay interval) RETURNS text
+  -- Raises 'G1J01' unless status = 'running' AND locked_by = p_worker.
+  -- p_error: '^[a-z0-9_:.]{1,100}$' (a code, never a message with data).
+  -- p_retry_delay NULL → 'dead'. attempts >= max_attempts → 'dead'.
+  -- Otherwise → 'queued' with run_after = now() + p_retry_delay (0 ≤ delay ≤ 1 day).
+  -- Sets last_error = p_error; clears the lease; sets finished_at when dead. Returns the new status.
+
+sec.extend_lease(p_job_id uuid, p_worker text) RETURNS timestamptz
+  -- Raises 'G1J01' unless status = 'running' AND locked_by = p_worker.
+  -- Sets lease_expires_at = now() + interval '5 minutes'; returns it.
+
+sec.claim_jobs(p_worker text, p_max int, p_ai_per_org int)
+  -- Approved (Section 2.5.6). Proposed addition: also return max_attempts, so the runner's
+  -- exhausted-attempts check (5.9.4) does not depend on the registry matching the column.
+```
+
+All three accept being called inside a tenant transaction (`app.org_id` set): they are `SECURITY DEFINER` functions owned by `crm_fn_queue`, whose policy on `jobs` is `USING (true)` (Section 2.5.3). This is what makes atomic completion possible (5.8.2).
+
+## 5.8 Idempotency and Duplicate Execution
+
+### 5.8.1 Delivery guarantee
+
+Delivery is **at least once** (JP3). A job can run more than once in these cases:
+
+1. A worker crashes, or loses its database connection, after doing work but before completing the job. The lease expires and another worker claims it.
+2. A worker is alive but cannot renew its lease in time (a long pause, a network partition). The job is reclaimed while the first run is still going.
+3. An operator requeues a dead job (proposed, G5-6).
+
+The design makes database effects happen **exactly once** (5.8.2). Effects outside the database happen **at least once**, and 5.8.4 shows why each is safe to repeat.
+
+### 5.8.2 Atomic completion (D5-7)
+
+For every handler, the **last unit of work** that changes tenant or platform data also calls `sec.complete_job(job_id, worker_id)` before it commits:
+
+```python
+# Inside a handler (shape only)
+async with jc.unit_of_work() as uow:          # tenant transaction, app.org_id set (5.12.2)
+    ...                                       # final writes through module services
+    await jc.complete(uow)                    # SELECT sec.complete_job(:job_id, :worker_id)
+# COMMIT: the work and 'succeeded' are stored together, or neither is.
+```
+
+- If the lease was lost and another worker owns the job, `complete_job` raises `lease_lost`. The whole transaction rolls back, so the first run's final writes are never stored. Only the run that still owns the lease can commit.
+- If the database is unreachable at commit time, neither the work nor the completion is stored. The retry repeats the work, and the guard of 5.8.3 decides whether anything is left to do.
+- A handler that writes nothing (an obsolete job) calls `jc.complete` in a unit of work of its own.
+
+This is a fencing token in the database: `locked_by` changes when a job is reclaimed, and every write path checks it in the same transaction.
+
+### 5.8.3 Guards per job type (D5-10)
+
+Each handler starts by checking that its work is still wanted. The check reads the domain row inside the unit of work that will change it, with a row lock where two runs could race.
+
+| Type | Guard (checked under RLS, row locked `FOR UPDATE` where marked †) | When the guard fails |
+|---|---|---|
+| `leads.score` | Lead exists and is visible to the context; `ai_score_status = 'scoring'`; `ai_scoring_started_at = payload.ticket` † | Obsolete. A newer Re-analyse, AI-10 expiry or a finished earlier run has superseded this one. |
+| `email.send` | Recipient user row exists in the job's organization | Obsolete (for example a cancelled invitation deleted the invited user, Section 2.5.3). |
+| `dataio.import` `read_header` | Status `uploaded` and `column_mapping` empty † | Obsolete (cancelled, already read) |
+| `dataio.import` `validate` | Status `validating` † | Obsolete |
+| `dataio.import` `commit` | Status `importing` † | Obsolete (already completed, or failed) |
+| `dataio.export` | Status `queued` or `building` † | Obsolete (already ready, failed or expired) |
+| `maintenance.stuck_scoring` | Per lead: still `scoring` and `ai_scoring_started_at < now() − 2 min` (in the `UPDATE … WHERE`) | Lead skipped |
+| `maintenance.overdue_tasks` | Per task: overdue (TASK-04) and `overdue_notified_for IS DISTINCT FROM due_at` (in the `UPDATE … WHERE`) | Task skipped. NOTIF-02 "once per due date" is enforced by the same statement that marks it. |
+| `maintenance.retention`, `expired_files`, `abandoned_ai_reservations` | Each delete or release is conditional on age or state | Nothing to do |
+| `platform.closure_purge` | `sec.purge_organization`: returns early when the closure row already exists (Section 2.5.6) | Storage deletion still runs (idempotent) |
+| `platform.health_rollup` | `sec.rollup_health_metrics` upserts one bucket (Section 2.5.6) | Same result again |
+| `platform.jobs_purge`, `audit_purge`, `identity.purge_expired` | Age conditions | Nothing to do |
+
+The row lock (†) also stops two concurrent runs of the same job, in the lease-loss case, from both passing the guard: the second waits, then sees the first run's committed state, or the first run's `complete_job` fails and rolls back.
+
+### 5.8.4 Effects outside the database
+
+| Effect | Repeat behaviour | Why it is acceptable |
+|---|---|---|
+| Claude call (scoring) | A repeat run calls Claude again, and the tokens are counted again (AI-50: "including retries") | Happens only when the database fails after the call, or the lease is lost. Bounded by P-AI (3 attempts) and AI-10. The usage limit still applies. RK5-2. |
+| Email | A repeat run sends a second email with a newly issued token. The newer token invalidates the older one (Section 2.3.11). | The user can always use the newest link. If the second send fails permanently after the first was delivered, the delivered link no longer works. The user can request a new one (resend, forgot password). RK5-1. |
+| File write (export, import report) | Keys are deterministic: `orgs/<org>/exports/<export_id>/export.csv`, `orgs/<org>/imports/<import_id>/report.csv`. A repeat overwrites the same object. | No duplicate files. The object is referenced only after the final unit of work commits its key. |
+| File delete (purge jobs) | Deleting a missing object succeeds | Idempotent by nature |
+
+## 5.9 Leases, Heartbeat and Crash Recovery
+
+### 5.9.1 Lease model
+
+| Item | Value | Source |
+|---|---|---|
+| Lease length at claim | 5 minutes | Section 2.5.6 (`claim_jobs`), A-12 |
+| Heartbeat interval | 60 seconds (proposed, D5-9) | Five heartbeats per lease, so one or two missed beats do not lose the lease |
+| Extension per heartbeat | 5 minutes from `now()` (proposed contract, 5.7.4) | – |
+| Clock | The database clock (`now()`) for every lease decision | Worker clocks never decide a lease |
+
+### 5.9.2 Heartbeat
+
+```python
+# g1crm/worker/heartbeat.py   (proposed)
+
+class Heartbeat:
+    """Keeps one job's lease alive and aborts its handler if the lease is lost."""
+    async def __aenter__(self) -> Self: ...      # starts a background task
+    async def __aexit__(self, *exc: object) -> None: ...   # stops it
+    # Every 60 s: SELECT sec.extend_lease(:job_id, :worker_id) on its own pooled connection.
+    # On 'lease_lost' (G1J01): set self.lost = True and cancel the handler task.
+    # On a database error: retry after 10 s; after 3 consecutive failures (≥ 90 s), cancel the
+    # handler task. The lease still has ≥ 2 minutes left, so the handler stops before another
+    # worker can claim the job.
+```
+
+- **Handler cancellation** raises `CancelledError` inside the handler. An open unit of work rolls back. An in-flight external call is abandoned. Claude and email calls are not cancelled at the provider, so 5.8.4 applies.
+- **Long database statements.** `sec.purge_organization` can run up to 30 minutes (its own `statement_timeout`, Section 2.7.3). The heartbeat keeps its lease alive from a separate connection. Without it, another worker would reclaim the job after 5 minutes and block on the organization row lock (5.16.7).
+- **CPU-bound steps** (CSV parsing) run in a thread pool, so the event loop, and with it the heartbeat, keeps running (5.5.2).
+
+### 5.9.3 Lost lease
+
+A run whose lease is lost can no longer commit (5.8.2). The runner logs `job.lease_lost` (5.18.1) and does not call `fail_job`, because the job now belongs to another worker.
+
+### 5.9.4 Crash and failure scenarios
+
+| # | Scenario | What happens | Test |
+|---|---|---|---|
+| CR-1 | Worker process killed during a handler | The open unit of work is rolled back by PostgreSQL when the connection closes. The lease expires within 5 minutes; another worker claims the job (`attempts + 1`). The guard decides what is left to do. | T-JOB-10 |
+| CR-2 | Worker killed after `complete_job` committed | Nothing to recover | – |
+| CR-3 | Worker killed between an external call and the final unit of work | Repeat per 5.8.4 | T-JOB-11 |
+| CR-4 | A job crashes the worker every time (poison job, for example memory exhaustion on a malformed file) | Each crash consumes one attempt at claim. At the claim after the last allowed attempt, the runner sees `attempts > max_attempts` before running the handler, and takes the dead path (5.10.1) without running it. | T-JOB-12 |
+| CR-5 | Database failover or connection loss | In-flight units of work fail; handlers raise retryable errors; `fail_job` itself may fail, in which case the lease expires (CR-1). Claims resume when the database is back. | T-JOB-13 |
+| CR-6 | Worker paused longer than the lease (stop-the-world pause, network partition) | Another worker claims the job. The first run's commit fails with `lease_lost` and rolls back (5.8.2). | T-JOB-14 |
+| CR-7 | All workers down | Jobs wait in the queue (HLD 13.3). No job is lost. See G5-9 for the scoring display. | T-JOB-15 |
+| CR-8 | Scheduler down | Periodic jobs stop; queued and ad-hoc jobs still run. Missed periods are not backfilled, except health buckets (5.11.3). Alert (5.18.3). | T-JOB-16 |
+| CR-9 | Two schedulers started | The second cannot take the advisory lock and stays idle. Dedupe keys would stop double inserts anyway. | T-JOB-17 |
+
+### 5.9.5 Graceful shutdown
+
+On `SIGTERM` (container stop or rolling release, HLD 12.3):
+
+1. Stop claiming.
+2. Wait up to 50 seconds for running handlers to finish (Compose `stop_grace_period: 60s` in Section 8).
+3. For each handler still running: cancel it, then call `fail_job(job_id, worker_id, 'worker_shutdown', interval '0')`. The job is queued again at once and consumes one attempt.
+4. Close the pools and exit.
+
+A job interrupted by more releases than its `max_attempts` would go dead. This is unlikely, and the operator can requeue it (G5-6). A non-consuming release would need a new function and is not proposed.
+
+## 5.10 Dead Jobs and Permanent Failures
+
+### 5.10.1 Dead path (D5-7, D5-24)
+
+```mermaid
+sequenceDiagram
+    participant R as JobRunner
+    participant U as Unit of work (crm_worker, app.org_id = job org, System context)
+    participant DB as PostgreSQL
+    R->>R: permanent error, or attempts exhausted (CR-4)
+    R->>U: begin
+    U->>DB: spec.on_dead(ctx, payload): mark the domain record failed (5.10.2)
+    U->>DB: sec.fail_job(job_id, worker_id, code, NULL) → 'dead'
+    U->>DB: COMMIT (compensation and 'dead' together)
+    R->>R: log job.dead; metric; alert rule (5.18.3)
+```
+
+- Compensation and the `dead` status commit together. If the transaction fails, the job is still `running` with a lease. When the lease expires, it is reclaimed with `attempts > max_attempts`, and the dead path runs again (CR-4). A job therefore cannot reach `dead` with its domain record still showing "in progress" (JP10).
+- Compensation runs with a **System** context limited to the type's compensation permissions. It must not depend on the acting user, who may be the reason for the failure (for example a deactivated importer).
+- Platform jobs have no tenant context. Their dead path is `fail_job` alone, in a transaction without `app.org_id`.
+
+### 5.10.2 Compensation per type
+
+| Type | Compensation (guarded, so it changes nothing if the record moved on) | User-visible result |
+|---|---|---|
+| `leads.score` | If the lead is still `scoring` with the job's ticket: `ai_score_status = 'failed'`. The previous valid score is unchanged (AI-06). | "Failed", with Retry (AI-07) |
+| `email.send` | None | No email. Every email flow can be repeated by the user (resend, forgot password, re-invite, new email change). |
+| `dataio.import` | If the import is still in the job's phase status: `status = 'failed'`, `failure_code = 'internal_error'` (or `not_permitted`, if G5-11 is approved); files kept until `files_expire_at` | Import shows Failed (IMP-API-03) |
+| `dataio.export` | If the export is `queued` or `building`: `status = 'failed'`; delete the object at the deterministic key | Export shows Failed. The one-export-at-a-time limit (3.10.1) is released, so the user can export again. |
+| `maintenance.*` | None | The next period repeats the work |
+| `platform.*` | None | Critical alert for `closure_purge` (5.18.3) |
+
+### 5.10.3 Visibility of dead jobs
+
+- **Users** never see jobs. They see the domain status (lead, import, export), which compensation keeps truthful.
+- **Super Admins** see counts of failed and dead jobs per 5-minute bucket on the health page (PLAT-08, PLAT-API-10). The count definition has a gap (G5-8).
+- **Operators** see dead jobs through logs and alerts (5.18), and through the proposed CLI (5.17.2). Dead jobs are deleted with other finished jobs after 14 days (A-7), so they must be dealt with within 14 days (OQ5-4, RK5-7).
+
+### 5.10.4 Permanent failures that are not dead jobs
+
+Most AI and email problems are designed **not** to become dead jobs:
+
+| Problem | Result |
+|---|---|
+| Claude invalid output after one schema retry (AI-C4), timeout, refusal, `max_tokens` | Scoring job succeeds with the lead `failed` and the AI log outcome set (AI-40) |
+| AI switched off (ORG-09) or limit reached (AI-51) | Scoring job succeeds with `ai_disabled` or `limit_reached` |
+| Recipient row gone | `email.send` is obsolete |
+| Import file not UTF-8, too many rows, unreadable header, no rows | Import `failed` with its `failure_code` (Section 2.3.7); the job succeeds |
+
+## 5.11 Scheduling and Periodic Jobs
+
+### 5.11.1 Scheduler process
+
+```python
+# g1crm/scheduler/main.py   (approved in Section 1.10 and R-2; behaviour proposed)
+
+class Scheduler:
+    async def run_forever(self) -> None: ...
+        # 1. Open ONE dedicated session-mode connection as crm_scheduler (not through a
+        #    transaction pooler). SELECT pg_try_advisory_lock(<fixed 64-bit key>).
+        #    If false: another scheduler holds it; sleep 15 s and try again (stand-by).
+        # 2. Every 15 s (tick):
+        #    a. Check the lock connection is alive (SELECT 1). If it is lost, the lock is gone:
+        #       stop ticking and go back to step 1.
+        #    b. now = SELECT now()  -- database clock (D5-16)
+        #    c. For each periodic definition whose period started since the last tick, or whose
+        #       period is current and not yet enqueued (see 5.11.3):
+        #         maintenance: for org in sec.orgs_needing(kind):
+        #                         sec.enqueue_maintenance_job(type, org, f"{org}:{key}")
+        #         platform:    sec.enqueue_platform_job(type, payload, key, run_after)
+        #       Duplicate keys are no-ops (uq_jobs__type_dedupe).
+```
+
+- `crm_scheduler` has no table rights (Section 2.5.1). Advisory locks need no table privilege, so the lock works with that identity.
+- **Session-mode connection.** An advisory lock taken with `pg_try_advisory_lock` belongs to the database session. Behind a transaction-mode pooler (HLD 6.3), the session could change between statements and the lock would be meaningless. The scheduler's lock connection must therefore be direct or session-pooled (dependency on Section 8; RK5-6).
+- **What happens to a duplicate key** in `sec.enqueue_*` (insert ignored, or an error) is not stated in Section 2.5.6. The proposed contract is "insert ignored, returns NULL" (G5-4).
+
+### 5.11.2 Periodic catalogue
+
+| Type | Period | Selection | Dedupe key (after the organization prefix for maintenance) | Run as |
+|---|---|---|---|---|
+| `maintenance.stuck_scoring` | 1 minute | `orgs_needing('stuck_scoring')` | `stuck_scoring:<YYYY-MM-DDTHH:MM>` | Worker, System |
+| `maintenance.overdue_tasks` | 5 minutes | `orgs_needing('overdue_tasks')` | `overdue_tasks:<slot start>` | Worker, System |
+| `maintenance.abandoned_ai_reservations` | 5 minutes | `orgs_needing('abandoned_ai_reservations')` | `abandoned_ai:<slot start>` | Worker, System |
+| `maintenance.expired_files` | 1 hour | `orgs_needing('expired_files')` | `expired_files:<YYYY-MM-DDTHH>` | Worker, System |
+| `maintenance.retention` | Daily, 02:00 UTC | `orgs_needing('retention')` | `retention:<YYYY-MM-DD>` | Worker, System |
+| `platform.closure_purge` | Daily, 03:00 UTC | `orgs_needing('closure_due')`, one job per due organization | `closure_purge:<organization_id>` | Worker, platform |
+| `platform.jobs_purge` | Daily, 04:00 UTC | – | `jobs_purge:<YYYY-MM-DD>` | Worker, platform |
+| `platform.audit_purge` | Daily, 04:10 UTC | – | `audit_purge:<YYYY-MM-DD>` | Worker, platform |
+| `platform.health_rollup` | 5 minutes, for the bucket that just ended | – | `health_rollup:<bucket_start>` | Worker, platform |
+| `identity.purge_expired` | Daily, 04:20 UTC | – | `auth_purge:<YYYY-MM-DD>` | **Cannot be enqueued as specified (G5-1)** |
+
+- Times are spread so the daily jobs do not start together. All times are UTC. Retention ages are defined in UTC days, so no local-time scheduling is needed.
+- The closure purge key has no date, so one organization gets at most one purge job while finished jobs are kept. If that job goes dead, the next day's tick cannot enqueue it again until the dead job is purged or requeued (G5-6). This is deliberate: a failing purge needs an operator, not daily automatic repeats.
+
+### 5.11.3 Missed ticks and catch-up
+
+| Type group | After a scheduler outage |
+|---|---|
+| Scans of current state (`stuck_scoring`, `overdue_tasks`, `abandoned_ai_reservations`, `expired_files`, `retention`, purges) | Only the current period is enqueued. The scan finds everything that became due while the scheduler was down, so nothing is lost. |
+| `platform.health_rollup` | Each tick enqueues the last 12 bucket starts (1 hour). Existing keys are no-ops, so buckets missed in the last hour are filled. Older gaps stay empty, and the health page shows them as gaps (OQ5-6). |
+
+### 5.11.4 Time
+
+- Lease, schedule and retention decisions use the database clock (`now()`). Application hosts only measure intervals (heartbeat, idle sleep).
+- `now()` is the transaction start time. Long transactions that compare ages use `clock_timestamp()` where the difference matters (the stuck-scoring threshold is 2 minutes, so it does not).
+
+## 5.12 Organization Isolation and Tenant Context
+
+### 5.12.1 Claim and work are separate transactions
+
+The claim transaction has no tenant context and reads only the `jobs` row through `sec.claim_jobs` (Section 2.5.6). The handler's work happens afterwards in tenant transactions. The claim transaction therefore never touches tenant data, and the work never touches another organization's rows.
+
+### 5.12.2 Tenant unit of work for a job
+
+Every handler unit of work for an organization job begins exactly like a request (Section 2.5.2, R-4):
+
+```sql
+SELECT set_config('app.org_id',  :job_organization_id, true),
+       set_config('app.user_id', :acting_user_id_or_empty, true);
+```
+
+| Rule | Enforcement |
+|---|---|
+| The organization is the job row's `organization_id`. A payload cannot change it. | Runner code (JP6); RLS filters everything else (**DB**) |
+| `app.user_id` is the acting user for acting-user jobs, and empty for System jobs | Runner code. With an empty user, the restrictive conversation policies return nothing (Section 2.3.10). |
+| `UnitOfWork` refuses to begin without an organization (Section 2.5.2) | **Service** |
+| Composite foreign keys stop any write that links to another organization's row | **DB** (Section 2.1.4) |
+
+### 5.12.3 Platform jobs
+
+`platform.*` jobs have no organization (`ck_jobs__platform_type`). They run in plain `crm_worker` transactions without `app.org_id`, and do exactly one thing: call their job-bound `sec` function with the job ID (Section 2.5.6, R-7). Every tenant table returns zero rows to them through RLS. The only cross-organization access is inside the function, limited by its owner's policies and column grants.
+
+### 5.12.4 Organization status at run time (D5-17)
+
+Organization status can change between enqueue and run. Each type declares what it does:
+
+| Type | `active` | `suspended` | `closing` | Purged |
+|---|---|---|---|---|
+| `leads.score` | Run | Obsolete without calling Claude (`ai_score_status` set to `failed`) | As suspended (non-admin users cannot use the CRM; no new form leads can be created) | Job deleted by cascade |
+| `email.send` | Run | Run, subject to the purpose rules of Section 4 (draft) | Run, subject to Section 4 | Job deleted |
+| `dataio.import` | Run | Fails permanently with compensation (AUTH-10: the importer is refused) | Runs only if the importer is an active Org Admin (AUTH-10, ORG-20), otherwise as suspended | Job deleted |
+| `dataio.export` | Run | As import | As import. Task and activity exports require `closing` (G3-1); otherwise they fail. | Job deleted |
+| `maintenance.*` | Run | Run (retention and file expiry must continue; stuck scoring and overdue scans are harmless) | Run | Job deleted |
+| `platform.closure_purge` | – | – | Run when due (function rechecks) | – |
+
+The acting-user rows follow the request rule of Section 3.5.2 step 3, so a job never does more for a user than that user's next request could. OQ5-3 asks whether acting-user jobs of a suspended organization should fail or wait for reactivation.
+
+## 5.13 Acting-User Context and Permission Revalidation
+
+### 5.13.1 Context modes (D5-5)
+
+Section 1.10 step 2 chooses the context by the presence of `acting_user_id`: a user if one is stored, otherwise System. That conflicts with approved R-7 in two cases (G5-3):
+
+- `leads.score` for a lead created through the form runs as **System**, although the creator is stored as the acting user. The creator is needed for `ai_score_records.requested_by` (AI-06).
+- `email.send` runs as **System** (R-7), but the Section 4 draft enqueues it in an authentication context that carries the recipient's user ID. Loading that recipient as a principal would fail for invited and unverified users.
+
+The proposed rule is that **the job type decides the context mode**. `acting_user_id` is then used for attribution, and for revalidation only when the mode says so.
+
+| Mode | Built by | Permissions | Visibility scope | Used by |
+|---|---|---|---|---|
+| `ACTING_USER` | `ContextFactory.for_user` with the principal reloaded from the database at run time (Section 1.5 path, R-1) | The user's current role (FRD §4.1) | The user's current `VisibilityScope` | `dataio.import`, `dataio.export`, `leads.score` (trigger `reanalyse`) |
+| `SYSTEM` | `ContextFactory.for_system_job(organization_id, org, allowed = spec.system_permissions, …)` | Only the type's declared set (R-7) | `OrgScope(SYSTEM_JOB)` where declared | `leads.score` (trigger `lead_created`), `email.send`, `maintenance.*`, compensation (5.10.1) |
+| `PLATFORM` | None: no `RequestContext` is built | Calls one `sec` function | – | `platform.*`, `identity.purge_expired` |
+
+### 5.13.2 Runner algorithm
+
+```python
+# g1crm/worker/context.py   (proposed, R-21/R-22)
+
+async def build_context(job: ClaimedJob, spec: JobSpec, payload: JobPayload,
+                        uow: UnitOfWork) -> RequestContext | None:
+    match spec.context_mode(payload):
+        case ContextMode.PLATFORM:
+            return None
+        case ContextMode.SYSTEM:
+            org = await organizations.snapshot(uow, job.organization_id)   # under RLS
+            spec.org_status_policy.check(org.status, actor=None)           # 5.12.4
+            return factory.for_system_job(job.organization_id, org,
+                                          allowed=spec.system_permissions,
+                                          correlation_id=payload.cid or f"job:{job.id}")
+        case ContextMode.ACTING_USER:
+            if job.acting_user_id is None:
+                raise PermanentJobError("acting_user_missing")
+            principal = await users.load_principal(uow, job.acting_user_id)  # current role, status, team
+            org = await organizations.snapshot(uow, job.organization_id)
+            spec.org_status_policy.check(org.status, actor=principal)
+            # for_user refuses deactivated users and organizations the user may not use (AUTH-10),
+            # exactly as for a request (Section 3.5.2 step 3).
+            return factory.for_user(principal, team_members, viewer_scope, org,
+                                    correlation_id=payload.cid or f"job:{job.id}")
+```
+
+- `ContextFactory.for_user` is approved (Section 1.4). It takes a `Principal` with an optional `session_id`. A job has no session, so `session_id = None`, which the approved type already allows.
+- R-8 keeps `ContextFactory` importable only by `g1crm.api.deps` and `g1crm.worker.runner`. `g1crm/worker/context.py` is part of the runner package, so the R-8 contract must name it (R-22).
+
+### 5.13.3 Revalidation rules (D5-21)
+
+| Moment | What is reloaded | On failure |
+|---|---|---|
+| Start of the first unit of work | Full context (5.13.2) | `PermissionDenied` or the factory's refusal is **permanent**: compensation, then dead (T-SEC-04) |
+| Start of every later unit of work of the same job | Full context again | Same. Example: an exporter whose `data.export` permission is removed while the file is being written gets a failed export, not a ready one. |
+| Each record read | The service applies the current `VisibilityScope` | Records no longer visible are left out (export) or reported as not found (import owner check) |
+| Retry of the job | Everything is rebuilt from the job row | – |
+
+Reloading costs a few indexed reads per unit of work. That is small next to the work, and it is the only way to honour VIS-11 inside a job that runs for minutes.
+
+### 5.13.4 Examples
+
+| Change between enqueue and run | Result |
+|---|---|
+| Importer deactivated | Import fails (`not_permitted` or `internal_error`, G5-11). Nothing is imported. |
+| Importer's role changed from Manager to Sales Executive | `data.import` is gone: the import fails |
+| Manager moved to another team before the export runs | The export contains the new team's records only (the current scope). IMP-06 "visible" is evaluated at build time. |
+| Re-analysing user loses edit rights to the lead | `leads.score` (reanalyse) fails permanently. The lead becomes `failed` (compensation). |
+| Lead creator deactivated before the form-create scoring runs | Scoring still runs (System mode, R-7). `requested_by` keeps the creator for AI-06. |
+
+### 5.13.5 Proposed Section 1 refinements
+
+| # | Section 1 item | Refinement |
+|---|---|---|
+| R-20 | §1.10 `JobHandler`, `JobRunner.run_one` | Handlers receive a `JobContext` that can open several units of work (5.14.3), instead of one `ServiceContainer` bound to one transaction. Completion is done by the handler's final unit of work (5.8.2). |
+| R-21 | §1.10 `g1crm/worker/registry.py` | The registry maps each type to a `JobSpec` (5.14.3): payload model and versions, context mode, System permissions (R-7), retry policy, organization-status policy, handler, compensation. The context mode comes from the spec, not from the presence of `acting_user_id`. |
+| R-22 | §1.4 `ContextFactory`, R-8 contract | `g1crm.worker.context` is added to the packages allowed to import `ContextFactory`. `for_system_job` also receives the job ID for the correlation ID. |
+| R-23 | §1.10 `JobQueue.enqueue` | Returns `UUID | None` (`None` on a dedupe hit). Sets `is_ai` and `max_attempts` from the registry. |
+
+## 5.14 Database Transactions, RLS and Role Boundaries
+
+### 5.14.1 Identity for each step
+
+| Step | Identity | Grants used | RLS |
+|---|---|---|---|
+| Enqueue from the API | `crm_app` | `INSERT` on `jobs` (tenant, own organization) | Tenant policy |
+| Enqueue from the scheduler | `crm_scheduler` | `EXECUTE` on `sec.enqueue_*`, `sec.orgs_needing` | Inside the functions (owner `crm_fn_queue`) |
+| Claim, heartbeat, complete, fail | `crm_worker` | `EXECUTE` on the queue functions | Inside the functions |
+| Tenant work | `crm_worker` (inherits `crm_tenant`) | Tenant grants (Section 2.5.5) | Tenant policies with the job's organization |
+| Score application | `crm_worker` | `EXECUTE` on `sec.apply_ai_score` | `crm_fn_score` policies |
+| Retention, purge, rollup | `crm_worker` | `EXECUTE` on the job-bound functions | Function owners' policies; job binding (D2-25) |
+| Token issue and pending email read | `crm_worker` | `EXECUTE` on `auth.issue_one_time_token`, `auth.get_pending_email` (Section 4 draft lists them as `crm_worker` functions) | `crm_fn_auth` |
+| Session and token purge | `crm_worker` | `EXECUTE` on `auth.purge_expired` (Section 2.7.5) | `crm_fn_auth` |
+
+`crm_worker` can do nothing in the database that a job type does not need, with one known exception. Its tenant rights are the same as the API's, so the per-type least privilege of R-7 is **service-enforced** (R-7 states this). RK5-10 covers a compromised worker.
+
+### 5.14.2 Transaction rules
+
+| # | Rule | Reason |
+|---|---|---|
+| TX1 | No transaction is open during a call to Claude, the email provider or file storage (JP5) | `idle_in_transaction_session_timeout = 30s` (Section 2.5.1); row locks must not be held for external latency |
+| TX2 | Each unit of work is short: target under 5 seconds, except the import commit (5.16.3) and the export read snapshot (5.16.4) | Lock and connection time |
+| TX3 | Statement timeout is the `crm_worker` setting, 5 minutes (Section 2.5.1). Long functions set their own (closure purge, 30 minutes). | Approved settings |
+| TX4 | Batched deletes and updates commit per batch of 5,000 rows (Section 2.7.4); notification fan-out per batch of 500 tasks (5.16.2) | Section 2.7.4 rule; short locks |
+| TX5 | Locks are taken in a fixed order: domain row first, then `jobs` through `complete_job` at the end | Avoids deadlocks between handlers and the queue |
+| TX6 | A deadlock or serialization failure is retryable (5.7.1) | PostgreSQL resolves it by aborting one transaction |
+| TX7 | Each unit of work rebuilds the context (5.13.3) | JP7 |
+
+### 5.14.3 Handler interface (R-20, R-21)
+
+```python
+# g1crm/shared/jobs/spec.py   (proposed)
+
+class ContextMode(StrEnum):
+    ACTING_USER = "acting_user"
+    SYSTEM = "system"
+    PLATFORM = "platform"
+
+@dataclass(frozen=True, slots=True)
+class RetryPolicy:
+    max_attempts: int
+    base: timedelta
+    cap: timedelta
+
+class JobContext(Protocol):
+    """Given to a handler for one run of one job."""
+    job_id: UUID
+    job_type: JobType
+    organization_id: UUID | None
+    attempt: int
+    correlation_id: str
+
+    def unit_of_work(self) -> AbstractAsyncContextManager[JobUnitOfWork]: ...
+        # Opens a crm_worker transaction with the job's tenant context and a freshly built
+        # RequestContext (5.13.2). Platform jobs get a transaction without tenant context.
+
+    async def complete(self, uow: JobUnitOfWork) -> None: ...
+        # SELECT sec.complete_job(job_id, worker_id) inside uow (5.8.2). Must be the last call.
+
+    def lease_lost(self) -> bool: ...
+
+class JobUnitOfWork(Protocol):
+    ctx: RequestContext | None          # None for platform jobs
+    services: ServiceContainer          # module services bound to this transaction (Section 1.8.2)
+    session: AsyncSession               # only for sec function calls in platform handlers
+
+class JobHandler[P: JobPayload](Protocol):
+    async def __call__(self, jc: JobContext, payload: P) -> None: ...
+
+class DeadJobCompensation[P: JobPayload](Protocol):
+    async def __call__(self, uow: JobUnitOfWork, payload: P) -> None: ...
+
+@dataclass(frozen=True, slots=True)
+class JobSpec[P: JobPayload]:
+    type: JobType
+    owner_module: str
+    payload_model: type[P]
+    current_version: int
+    accepted_versions: frozenset[int]
+    context_mode: Callable[[P], ContextMode]
+    system_permissions: frozenset[Permission]          # R-7 declaration (SYSTEM mode)
+    compensation_permissions: frozenset[Permission]    # used by on_dead (5.10.1)
+    is_ai: bool
+    retry: RetryPolicy
+    org_status_policy: OrgStatusPolicy                 # 5.12.4
+    handler: JobHandler[P]
+    on_dead: DeadJobCompensation[P] | None
+```
+
+### 5.14.4 What is enforced where
+
+| Guarantee | DB-enforced | Service-enforced |
+|---|---|---|
+| A job's work stays in its organization | RLS with `app.org_id`; composite FKs | The runner sets `app.org_id` from the job row |
+| Only the scheduler creates `platform.*` and `maintenance.*` jobs | Insert policy, `ck_jobs__platform_type`, function type lists | – |
+| Destructive functions only run for a matching running job | Job binding (`sec.assert_running_job`) | – |
+| Only the lease owner can complete or fail a job | `locked_by` check in the functions | – |
+| Work and completion commit together | Same transaction | Handlers call `jc.complete` last (T-JOB-08, code review rule) |
+| A System job uses only its declared permissions | – | `RequestContext.require` (R-7) |
+| `is_ai` and `max_attempts` are set correctly | – | Registry (RK5-11) |
+| Payload holds no personal data | Size limit only | Models (T-JOB-31) |
+| Lead score equals a validated record | `sec.apply_ai_score` (Section 2.5.5) | Validation before insert (AI-06) |
+
+## 5.15 AI Jobs: Concurrency and Quota Interactions
+
+### 5.15.1 Scoring job (`leads.score`)
+
+```mermaid
+sequenceDiagram
+    participant R as Runner (crm_worker)
+    participant U1 as Unit of work 1
+    participant GW as AI Gateway (no DB)
+    participant C as Claude API
+    participant U2 as Unit of work 2
+    R->>U1: begin (context per trigger, 5.13.1)
+    U1->>U1: guard: lead visible, status scoring, started_at = ticket (FOR UPDATE)
+    U1->>U1: organization ai_enabled? (ORG-09) — no: status ai_disabled, ai_log ai_disabled, complete
+    U1->>U1: reserve estimated tokens in ai_usage (AI-50) — no row: status limit_reached, ai_log, complete
+    U1->>U1: insert ai_logs row (outcome empty, reserved_tokens)
+    U1->>U1: build scoring input through lead and work services (AI-03 fields only)
+    U1-->>R: COMMIT (reservation visible to other requests)
+    R->>GW: score(input, prompt and rubric version) — 30 s per call, SDK retries 2, schema retry 1 (HLD 9.3)
+    GW->>C: structured output request
+    C-->>GW: result or error
+    GW-->>R: validated result, or failure (invalid, timeout, refusal, max_tokens, 429/529/5xx)
+    R->>U2: begin (context rebuilt)
+    U2->>U2: guard again (FOR UPDATE)
+    alt guard holds and result valid
+        U2->>U2: insert ai_score_records (requested_by = acting user)
+        U2->>U2: LeadService.record_ai_score → sec.apply_ai_score (R-9); status scored, stale false
+    else guard holds and AI failed
+        U2->>U2: status failed (AI-06: previous score unchanged)
+    else guard fails (superseded, archived, converted)
+        U2->>U2: nothing on the lead (obsolete)
+    end
+    U2->>U2: settle usage: reserved → actual tokens incl. retries (AI-50); thresholds (AI-52)
+    U2->>U2: complete ai_logs row (outcome, tokens, duration, score_record_id)
+    U2->>U2: sec.complete_job
+    U2-->>R: COMMIT
+```
+
+- Prompt, rubric and schema content belong to Section 6. This section fixes only where the call happens and what is stored.
+- The usage reservation, the settlement and the AI log follow Section 2.3.10 and HLD 9.10 exactly. Section 5 adds only their placement in two units of work.
+- A lead that was archived or converted after the job was enqueued is not scored: AUD-12 excludes archived records from AI features, and AI-02 excludes converted leads. Unit of work 1 sets the status to `failed` and completes, without calling Claude (D5-12).
+
+### 5.15.2 Ticket guard (D5-12)
+
+The enqueuing transaction writes `ai_score_status = 'scoring'` and `ai_scoring_started_at = now()` (Section 3.8.17), and puts the same timestamp in the payload as `ticket`. A job may change the lead only while both still hold. This gives four properties:
+
+1. **Last request wins.** A Re-analyse a minute later writes a new `ai_scoring_started_at` and a new job. The older job finds a different ticket and becomes obsolete.
+2. **AI-10 is respected.** After 2 minutes, `maintenance.stuck_scoring` sets the lead to `failed`. A late run then finds status `failed` and changes nothing. A score never appears silently after the user was told it failed.
+3. **Duplicate runs** of one job cannot store two score records: the second run's guard in unit of work 2 waits on the row lock, then sees `scored`.
+4. **No extra column** is needed. The ticket reuses `ai_scoring_started_at`, which AI-02 and AI-10 already need.
+
+A valid result that arrives after the guard failed is not stored as a score record. Its tokens are still settled and its AI log row records the outcome (OQ5-7 asks whether AI-06 requires storing it).
+
+### 5.15.3 Quota interactions
+
+| Situation | Behaviour | Source |
+|---|---|---|
+| Limit already reached when the lead is created | The lead is saved with `limit_reached`, and no job is enqueued | Section 3.8.17 |
+| Limit reached between enqueue and run | Unit of work 1's reservation fails: lead `limit_reached`, AI log `limit_reached`, job succeeds. No Claude call. | AI-51 |
+| AI switched off between enqueue and run | Lead `ai_disabled`, AI log `ai_disabled`, no Claude call | ORG-09, BR-013 |
+| Limit reset at month start | Leads in `limit_reached` are **not** re-scored by any job | AI-12, FRD decision D3 |
+| Settlement crosses 80 % or 100 % | The settlement statement sets `notified_80_at` or `notified_100_at` once per month and publishes `AILimitThresholdReached`. Notifications to Org Admins are created in the same unit of work. In a System context, this needs `notifications.create` in the `leads.score` declaration, which R-7 does not include (G5-5). | AI-52, NOTIF-02 |
+| Worker crash after reservation | The AI log row keeps `reserved_tokens` with no outcome. `maintenance.abandoned_ai_reservations` releases it after 15 minutes (A-10) and marks the log `error` / `abandoned`. | Section 2.3.10 |
+
+### 5.15.4 Claude errors inside a job
+
+| Gateway result (HLD 9.3) | Lead | AI log outcome | Job |
+|---|---|---|---|
+| Valid result | `scored` | `success` | Succeeds |
+| Schema invalid twice (AI-C4), `max_tokens`, refusal | `failed` | `invalid_response` (refusal: `error_code = 'refusal'`) | Succeeds |
+| Timeout after SDK retries | `failed` | `timeout` | Succeeds |
+| 429 or 529 after SDK retries | `failed` | `error` (`http_429`, `http_529`) | Succeeds |
+| 5xx after SDK retries | `failed` | `error` | Succeeds |
+
+Job-level retries are not used for Claude errors. The SDK already retries twice within the 2-minute AI-10 window (HLD 9.3). A job retry would need a new ticket, which only a user's Re-analyse may create (AI-12 and FRD decision D3: no automatic re-scoring).
+
+### 5.15.5 Timing against AI-10
+
+| Step | Worst case |
+|---|---|
+| Queue wait (claim interval, busy slots) | ≤ 5 s normally; more under load (queue-age alert, 5.18.3) |
+| Unit of work 1 | < 1 s |
+| Claude: 3 calls × 30 s (one call plus 2 SDK retries), plus one schema retry | Can exceed 2 minutes in the worst case |
+| Unit of work 2 | < 1 s |
+
+The worst case can pass the 2-minute AI-10 limit. The lead then becomes `failed` through `maintenance.stuck_scoring`, and the late result is discarded by the guard (5.15.2). This matches AI-10 literally. The HLD 9.3 client settings (SDK retries "within the 2-minute limit") should be tuned so that the normal worst case fits (Section 6 dependency).
+
+### 5.15.6 Conformance with the AI architecture rules
+
+| Rule | How jobs keep it |
+|---|---|
+| AR-1: Claude never accesses PostgreSQL | The gateway has no connection. It receives the input built by unit of work 1 and returns a result. No transaction is open during the call (JP5). |
+| AR-2: tools run through module services | Scoring uses no tools (HLD 9.3: structured outputs). Its input is built through lead and work services. |
+| AR-3: organization isolation on every job | 5.12 |
+| AR-4: output validated before it is stored | Validation in the gateway and scoring service (HLD 9.9); only valid records are inserted (AI-06) |
+| AR-5: no AI write path except scores | The only write is the score record and `sec.apply_ai_score`. Recommended actions are never executed (AI-C9). |
+| AI-C5: failures never block the non-AI action | The lead is committed before the job runs. A scoring failure changes only the score status. |
+
+## 5.16 Email, Notifications, Imports, Exports and Other Workflows
+
+### 5.16.1 Email (`email.send`)
+
+**Scope.** Only account emails are sent (BRD FR-15; FRD AUTH). The purposes and their triggers are those of the Section 4 draft. This section defines how they run, not whether they exist.
+
+| Purpose (Section 4 draft) | Trigger | Recipient address read at send time | Token issued at send time |
+|---|---|---|---|
+| `email_verification` | Signup (AUTH-01); resend (AUTH-02) | `users.email` of the recipient (RLS) | Yes, `email_verification` (24 h) |
+| `signup_account_exists` | Signup with a registered email (AUTH-01a) | `users.email` | No |
+| `password_reset` | Forgot password (AUTH-08) | `users.email` | Yes, `password_reset` (1 h) |
+| `invitation` | Invite or resend (AUTH-09) | `users.email` of the invited user | Yes, `invitation` (7 days) |
+| `email_change_confirm` | Email change (AUTH-13) | Pending address, `auth.get_pending_email` | Yes, `email_change` (24 h, A-6) |
+| `email_change_account_exists` | Email change to a registered address (D3-14) | Pending address | No |
+| `email_changed_notice` | Email change confirmed (AUTH-13) | Old address from the audit entry named in the payload (Section 4 draft, D4-9) | No |
+
+**Run sequence (D5-13):**
+
+```mermaid
+sequenceDiagram
+    participant R as Runner (System context, R-7)
+    participant U1 as Unit of work 1 (crm_worker, app.org_id = job org)
+    participant P as Email provider
+    participant U2 as Unit of work 2
+    R->>U1: begin
+    U1->>U1: guard: recipient user exists (else obsolete)
+    U1->>U1: read the address (users, auth.get_pending_email, or the audit entry)
+    U1->>U1: auth.issue_one_time_token(purpose, …) when the purpose has a token
+    U1-->>R: COMMIT (the token must exist before the link can be clicked)
+    R->>R: render subject and body from the purpose's template
+    R->>P: send (timeout 15 s)
+    alt accepted
+        R->>U2: begin; sec.complete_job; COMMIT
+    else transient (timeout, 429, 5xx)
+        R->>R: fail_job with backoff (P-EMAIL)
+    else rejected (invalid address, 4xx other than 429)
+        R->>R: fail_job permanent → dead (no compensation)
+    end
+```
+
+- **Token per attempt.** Tokens are stored only as hashes (Section 2.3.2), so a retry cannot resend the earlier token. Each attempt issues a new one, which invalidates the earlier unused token of the same purpose (Section 2.3.11). The newest email always works (RK5-1).
+- **No provider idempotency key across attempts.** Each attempt carries a different token. A provider that dropped the second message as a duplicate would leave the user with an invalidated link only.
+- **Links.** `<public base URL><path>#token=<token>`. The base URL is a setting (Section 8). The paths are those proposed in Section 7.4.3 (draft): `/verify-email`, `/reset-password`, `/accept-invitation`, `/confirm-email-change`. The token is in the fragment (Section 3.8.1). This is dependency G7-2 of Section 7.
+- **Content.** Templates are code, versioned with the release. They contain no CRM data. Names inserted into a template (the recipient's or the organization's) are escaped for HTML. Every link points to the application's own origin.
+- **Send-time preconditions** beyond "the recipient exists" (for example: send no reset email to a deactivated user) are Section 4 rules. They are enforced by Section 4's identity service and by `auth.issue_one_time_token`. This section does not define them.
+- **Never logged:** addresses, tokens, links, subjects and bodies. Logged: job ID, purpose, outcome, provider response class and provider message ID (5.18.1).
+- **Provider.** Not chosen (HLD 18 item 6). The worker depends only on `EmailSender.send(message) -> ProviderReceipt`, raising `RetryableJobError` or `PermanentJobError`. The provider choice blocks production, not this design.
+- **Super Admin addresses.** AUTH-01a for an email that belongs to a Super Admin cannot be served by an organization job (Section 4 gap G4-6). This section adds no platform email job for it.
+- **Closure email.** HLD 8.2 lists "closure" as an email trigger, but no FRD requirement defines a closure email (G5-13). None is designed.
+
+### 5.16.2 Notifications
+
+Notifications are in-app rows (NOTIF-01). Most are created by event handlers in the transaction of the change, not by jobs (Section 1.9). Jobs create them in four places:
+
+| Notification (`notifications.type`) | Created by | Recipient | Rule |
+|---|---|---|---|
+| `task_overdue` | `maintenance.overdue_tasks` | Assignee | NOTIF-02: once per due date. One `UPDATE tasks SET overdue_notified_for = due_at … WHERE … overdue_notified_for IS DISTINCT FROM due_at RETURNING …` and the matching notification inserts, in the same transaction, per batch of 500 tasks. Overdue means status `pending` or `in_progress` with `due_at < now()` (TASK-04). Archived tasks are skipped (AUD-12). |
+| `import_finished` | `dataio.import` commit (event `ImportFinished`) | Importer | NOTIF-02; OQ5-2 asks whether a failed import also notifies |
+| `large_export` | `dataio.export` final unit of work (event `LargeExportCreated`) | Every active Org Admin except the exporter | IMP-07, NOTIF-02: more than 5,000 rows "made by someone else" |
+| `ai_limit_80`, `ai_limit_100` | Usage settlement in `leads.score` (event `AILimitThresholdReached`) | Every active Org Admin | AI-52: once per month each (`ai_usage.notified_*_at`). G5-5 for the System permission. |
+
+- Notifications store no text (D2-11), so jobs copy no record name or personal data into them.
+- Overdue notifications are created whatever the assignee's status. The FRD does not say otherwise (OQ5-5).
+
+### 5.16.3 Import (`dataio.import`) (D5-15)
+
+One job type with three phases, matching the three asynchronous steps of IMP-02 and Section 3.8.15. Each phase is enqueued by the endpoint that starts it, in the same transaction as the status change.
+
+| Phase | Enqueued by (status set in the same transaction) | Work | Final unit of work |
+|---|---|---|---|
+| `read_header` | IMP-API-01 (`uploaded`) | Read the file from storage outside any transaction. Check UTF-8, read the header row, count rows (≤ 10,000, IMP-01), and suggest a mapping by column name (IMP-02 step 2). CSV parsing runs in the thread pool. | Guard (`uploaded`, mapping empty) †; store `column_mapping` and `total_rows`, or `failed` with `failure_code` (`not_utf8`, `unreadable_header`, `too_many_rows`, `no_rows`); complete |
+| `validate` | IMP-API-02 (`validating`) | Read the file again. Validate each row against the record type's field rules. Check duplicates by LEAD-07 and CUST-04 rules, in the organization (through the leads and customers duplicate-check services, `OrgScope(DUPLICATE_CHECK)`) and within the file. Write the report CSV of invalid and duplicate rows to the deterministic key, with IMP-08 escaping. | Guard (`validating`) †; counts, `skipped_report_key`, `validated`; complete |
+| `commit` | IMP-API-05 (`importing`) | None outside the transaction except reading the file | One unit of work (IMP-05, all or nothing), described below |
+
+**Commit unit of work:**
+
+1. Rebuild the importer's context. Require `data.import` (5.13.3).
+2. Guard: status `importing`, locked `FOR UPDATE`.
+3. Re-check the chosen owner: active, and within the importer's assign scope (IMP-02 step 5). If not: `failed` (`internal_error` or `not_permitted`, G5-11).
+4. Re-validate every row against current data. Duplicates are re-checked, because records may have been created since validation, and `duplicate_policy` is applied.
+5. Insert the valid rows through the owning module's service (`LeadService`, `CustomerService`, `ContactService` import methods, R-11). Each record gets its audit entry (AUD-01). Imported leads get source "Import" unless a source column is mapped (IMP-04), and are **not** scored (no `leads.score` job).
+6. Write the import's audit entry (IMP-07): user, record type, row count.
+7. Set `completed`, the counts and `completed_at`. Publish `ImportFinished`, which creates the notification.
+8. `sec.complete_job`, then COMMIT.
+
+- At most 10,000 rows in one transaction, under the 5-minute `crm_worker` statement timeout (TX3). Each statement is a batch insert, not one statement for all rows. If the measured duration approaches the limit, the batch size is tuned. All-or-nothing (IMP-05) must not be traded for speed.
+- A failure anywhere in the commit rolls everything back. The retry finds `importing` and repeats it. The dead path sets `failed` (5.10.2).
+- Concurrent edits: inserts do not lock existing CRM rows. Duplicate checks read committed data, so a record created concurrently by a user could still be duplicated. Duplicates are warnings, not errors (FRD §16), so this is accepted (RK5-13).
+
+### 5.16.4 Export (`dataio.export`) (D5-14)
+
+| Step | Unit of work | Detail |
+|---|---|---|
+| 1 | Unit of work 1 | Rebuild the exporter's context; require `data.export`. Guard `queued` †; set `building`; commit. For `task` and `activity` exports, the organization must still be `closing` (Section 3.8.15, G3-1); otherwise `failed`. |
+| 2 | Read snapshot | One read-only `REPEATABLE READ` transaction with a server-side cursor. It reads the records matching `exports.filters` through the owning module's export method, with the exporter's **current** `VisibilityScope`, archived records excluded (IMP-06, AUD-12). Rows stream to the file (IMP-08 escaping), uploaded in parts to the deterministic key. Each fetch is a statement, so the transaction is never idle for 30 seconds. More than 50,000 rows means `failed`, never a truncated file (D3-28). |
+| 3 | Final unit of work | Rebuild the context; require `data.export` again. Guard `building` †. Set `ready`, `row_count`, `storage_key`, `completed_at`, `file_expires_at = now() + 24 h`. If `row_count > 5,000`, publish `LargeExportCreated` (5.16.2). `sec.complete_job`; commit. |
+
+- The audit entry of IMP-07 is written by EXP-API-01 at request time (Section 3.8.15). The job does not write a second one.
+- The read snapshot holds no locks that block writers, and it is read-only. If its upload fails, the retry restarts from step 2 and overwrites the same key.
+- Downloads are signed links issued by EXP-API-03 after its own creator check (HLD 6.6). The worker issues no links.
+
+### 5.16.5 Scoring maintenance
+
+| Type | Work | Permissions (R-7) |
+|---|---|---|
+| `maintenance.stuck_scoring` | `UPDATE leads SET ai_score_status = 'failed' WHERE ai_score_status = 'scoring' AND ai_scoring_started_at < now() − 2 min` through `LeadService.expire_scoring` (AI-10). The previous score stays (AI-06). | `leads.expire_scoring` |
+| `maintenance.abandoned_ai_reservations` | For `ai_logs` rows with no outcome and `started_at < now() − 15 min` (A-10): subtract `reserved_tokens` from `ai_usage.tokens_reserved` of their month; set `reserved_tokens = 0`, `outcome = 'error'`, `error_code = 'abandoned'`. One statement per log row, or one batch statement, in one transaction, so a release is never applied twice. | `ai.release_reservations` |
+
+The abandoned-reservation release also covers interactive AI requests (follow-up and assistant) that crashed in the API, because they use the same reservation rows (Section 2.3.10).
+
+### 5.16.6 Retention and file purge
+
+| Type | Work | Batch and idempotency |
+|---|---|---|
+| `maintenance.retention` | `sec.apply_log_retention(job_id)` (security events > 24 months, AI logs > 12 months, conversations past retention, Section 2.7.4); then `DELETE FROM notifications WHERE created_at < now() − 90 days` under RLS (NOTIF-01) | Section 2.7.4 requires batches of 5,000 per statement. The job calls the function repeatedly until it reports zero rows, one transaction per call. Whether the function deletes one batch per call is unclear in Section 2 (G5-16). |
+| `maintenance.expired_files` | For imports and exports with `files_expire_at < now()` (or `file_expires_at`) and a key set: delete the objects (outside any transaction), then clear the keys and set exports to `expired` (Section 2.7.6) | A failed delete keeps its key, and the next hour retries (Section 2.7.6) |
+
+### 5.16.7 Platform jobs
+
+| Type | Steps | Notes |
+|---|---|---|
+| `platform.closure_purge` | T1: `sec.purge_organization(job_id)` (job binding; rechecks the due date; deletes by cascade; up to 30 min); after commit: delete the storage prefix `orgs/<organization_id>/`; T2: `sec.complete_job` | Section 2.7.3. A retry sees the closure row, returns at once, and deletes the prefix again (idempotent). The heartbeat keeps the lease during T1 (5.9.2). |
+| `platform.jobs_purge` | `sec.purge_finished_jobs(job_id)`, then complete, in one transaction | Finished jobs older than 14 days (A-7), including dead and cancelled jobs |
+| `platform.audit_purge` | `sec.purge_platform_audit(job_id)`, then complete | PLAT-07: 24 months |
+| `platform.health_rollup` | `sec.rollup_health_metrics(job_id, bucket_start)`, then complete | PLAT-08. Count definitions: G5-8. |
+| `identity.purge_expired` | `auth.purge_expired()`, then complete | Section 2.7.5. Cannot be enqueued as specified (G5-1). |
+
+The jobs purge deletes its own finished predecessors, never itself, because a running job is not finished.
+
+## 5.17 Cancellation and Administrative Controls
+
+### 5.17.1 Cancellation through the domain
+
+v1 has no user-facing job cancellation. Users cancel the **domain action**, and the job's guard turns the queued job into a no-op:
+
+| User action | Domain change | Queued job |
+|---|---|---|
+| Cancel an import (IMP-API-06, in `uploaded` or `validated`) | Import `cancelled` | `read_header` finds `cancelled`: obsolete. No validate or commit job exists in those states. |
+| Re-analyse again later | New ticket | The older scoring job becomes obsolete |
+| Cancel an invitation (AUTH-09) | Invited user deleted | `email.send` finds no recipient: obsolete |
+| Cancel organization closure (ORG-21) | Organization `active` | No purge job is enqueued for a non-due organization. An already queued purge is refused by `sec.purge_organization` (status recheck) and goes dead with an alert. |
+
+An export cannot be cancelled in v1 (Section 3 has no endpoint). It is bounded by 50,000 rows and one per user at a time.
+
+### 5.17.2 Operator controls (proposed; G5-6)
+
+Section 2 defines the status `cancelled` but no function that sets it, and no way to requeue a dead job. Without them, an operator could act only through the trusted administrative role, which bypasses RLS (Section 2.5.1). That is not acceptable for routine operations.
+
+**Proposed** (a Section 2 change, decided by the Project Owner):
+
+| Function | Owner | `EXECUTE` | Effect | Called by |
+|---|---|---|---|---|
+| `sec.cancel_job(job_id, reason_code)` | `crm_fn_queue` | `crm_worker` | `queued` → `cancelled`; `last_error = 'cancelled:<code>'` | `g1crm.cli jobs cancel` in the worker container |
+| `sec.requeue_dead_job(job_id)` | `crm_fn_queue` | `crm_worker` | `dead` → `queued`, `attempts = 0`, `run_after = now()` | `g1crm.cli jobs requeue` |
+| `sec.list_dead_jobs(since)` | `crm_fn_queue` | `crm_worker` | Job ID, type, organization ID, attempts, `last_error`, times. No payload. | `g1crm.cli jobs dead` |
+| `sec.queue_stats()` | `crm_fn_queue` | `crm_worker` | Aggregates only (G5-7, 5.18.2) | Worker metrics; CLI |
+
+- Every CLI call writes a structured log entry with the operator's name (from the CLI argument and the host account) and the reason. Super Admins have no job controls: they are not operators of the infrastructure, and PLAT-06 keeps them away from organization data.
+- Requeueing a `platform.closure_purge` job re-runs a destructive function. The function still rechecks the due date (Section 2.5.6).
+- **Emergency stop.** Stop the worker containers. Jobs wait safely in the queue (HLD 13.3). Pausing a single job type would need a type filter in `claim_jobs` (G5-12, OQ5-9).
+
+## 5.18 Observability, Structured Logs, Metrics and Alerting
+
+### 5.18.1 Structured log events
+
+Logs are JSON with the correlation ID (HLD 10.4, 14). Every job log line carries `job_id`, `job_type`, `organization_id` (absent for platform jobs), `attempt`, `worker_id` and `correlation_id`. The correlation ID is `payload.cid` when the job was enqueued by a request, otherwise `job:<job_id>`. That links a job to the request that caused it (D5-18).
+
+| Event | Extra fields | Level |
+|---|---|---|
+| `job.enqueued` (API or worker) | `run_after`, `dedupe_hit` | debug |
+| `job.claimed` | `queue_wait_ms` (`now() − run_after`) | info |
+| `job.succeeded` | `outcome` (`done` / `obsolete`), `duration_ms` | info |
+| `job.retry_scheduled` | `error_code`, `retry_in_ms` | warning |
+| `job.dead` | `error_code`, `compensated` | error |
+| `job.lease_lost` | `held_ms` | warning |
+| `job.heartbeat_failed` | `consecutive_failures` | warning |
+| `job.unknown_type` | – | error |
+| `scheduler.lock_acquired`, `scheduler.lock_lost` | – | info / error |
+| `scheduler.tick` | `enqueued_count`, `tick_ms` | debug |
+| `email.sent` | `purpose`, `provider_message_id` | info |
+
+**Never logged:** payload values other than IDs, email addresses, tokens, links, file contents, CRM field values, prompt or output text (AI-41), and exception messages that could contain data. Only exception classes and codes are logged (`last_error` has the same rule, Section 2.3.11). The logging filter of HLD 10.4 is a second barrier.
+
+### 5.18.2 Metrics
+
+The metrics stack is chosen in Section 8. Proposed names and labels follow. **No organization or user ID is used as a label**, because of cardinality and privacy (D5-19).
+
+| Metric | Type | Labels | Source |
+|---|---|---|---|
+| `jobs_runs_total` | counter | `type`, `outcome` | Worker |
+| `jobs_run_duration_seconds` | histogram | `type` | Worker |
+| `jobs_queue_wait_seconds` | histogram | `type` | Worker (at claim) |
+| `jobs_queued`, `jobs_running`, `jobs_dead` | gauge | `type` | `sec.queue_stats()` (**proposed, G5-7**) every 30 s |
+| `jobs_oldest_queued_age_seconds` | gauge | `type` | `sec.queue_stats()` |
+| `jobs_lease_lost_total`, `jobs_heartbeat_failures_total` | counter | `type` | Worker |
+| `jobs_worker_slots_busy` | gauge | – | Worker |
+| `scheduler_last_tick_timestamp` | gauge | – | Scheduler |
+| `scheduler_has_lock` | gauge (0/1) | – | Scheduler |
+| `email_send_total` | counter | `purpose`, `result` | Worker |
+| `ai_scoring_total` | counter | `outcome` (the AI log outcome) | Worker |
+
+Without G5-7, `crm_worker` cannot count queued jobs across organizations: RLS shows it only the organization set in its transaction. Queue depth and age, the main signals of HLD 14, would then not be measurable.
+
+### 5.18.3 Alerts
+
+| Alert | Condition (proposed thresholds, tuned in staging) | Severity |
+|---|---|---|
+| Dead job | Any `job.dead` in the last 15 minutes | Warning; **critical** for `platform.closure_purge` |
+| Scoring backlog | `jobs_oldest_queued_age_seconds{type="leads.score"} > 30` for 5 minutes (BRD: scoring within 30 s) | Warning |
+| Queue backlog | Oldest queued job of any other type older than 10 minutes | Warning |
+| No worker | Queued jobs > 0 and no claim for 2 minutes | Critical |
+| Scheduler stopped | `scheduler_last_tick_timestamp` older than 3 minutes, or no instance has the lock | Critical |
+| Lease loss | `jobs_lease_lost_total` increases by more than 3 in 15 minutes | Warning |
+| Email failing | More than 20 % of `email_send_total` failing over 15 minutes | Warning |
+| Unknown job type | Any `job.unknown_type` | Warning (release-order error, 5.3.4) |
+
+Alert routing and the on-call channel are Section 8 items.
+
+### 5.18.4 Platform health page
+
+PLAT-08 shows "failed background jobs" for 24 hours and 30 days, from `platform.health_metrics.jobs_failed` and `jobs_dead` (Section 2.3.3). How those two counts are computed from `jobs` is not defined, and with the current columns it cannot be (G5-8). The page contains no job details, payloads or organization names.
+
+## 5.19 Security, Sensitive Payload Handling and Retention
+
+### 5.19.1 Threats and controls
+
+| # | Threat | Control | Enforced by |
+|---|---|---|---|
+| S1 | A job reads or writes another organization's data | `app.org_id` from the job row; RLS; composite FKs | **DB** + runner |
+| S2 | A compromised API inserts a crafted job (for example `email.send` for an arbitrary user, or a forged payload) | Tenant inserts are limited to the caller's organization and ordinary types (**DB**). Handlers re-derive everything from the database: recipients, addresses, file keys, filters and permissions. A forged job can make the worker do only what the API itself could already do in that organization. | DB + service |
+| S3 | A forged job triggers destructive or platform-wide work | Only the scheduler's functions create `platform.*` and `maintenance.*` jobs; destructive functions are job-bound (D2-25) | **DB** |
+| S4 | A job acts on stale permissions | Context rebuilt at run time and in every unit of work (5.13.3) | Service (T-SEC-04, T-JOB-20) |
+| S5 | A System job exceeds its purpose | Declared permission sets (R-7) | Service (T-ARCH-08 extended, T-JOB-22) |
+| S6 | Personal data or secrets in payloads, `last_error` or logs | Models admit IDs only; codes only in `last_error`; log rules (5.18.1); logging filter (HLD 10.4) | Service + size limit (DB) |
+| S7 | Path traversal or cross-organization file access | Keys are built by code from the domain row (`orgs/<organization_id>/<kind>/<id>/<name>`), never from input or payloads. Storage credentials are scoped to the bucket. | Service; storage policy (Section 8) |
+| S8 | Malicious CSV upload (formula injection, oversized fields, malformed encoding, CSV bombs) | Parsed only in the worker (HLD 10.2, D3-27); 10 MB and 10,000 rows (IMP-01); per-field length limits from Section 3 validation; strict UTF-8; IMP-08 escaping in every CSV the system writes | Service |
+| S9 | Email header or content injection | Addresses come from the database and were validated on entry; template values are escaped; no user-supplied subject or body | Service |
+| S10 | Prompt injection through lead text in scoring | AI-C3 and HLD 9.7 (wrapping, validation, no tools). Section 6 defines the prompts. | Service |
+| S11 | Duplicate execution doubles a database effect | Atomic completion and guards (5.8) | DB (`locked_by` check) + service |
+| S12 | Queue flooding by one organization | Per-user export limit (3.10.1); IMP-01 sizes; AI fairness (5.5.3); queue-age alerts | Service + DB |
+| S13 | The worker identity is compromised | It cannot create platform or maintenance jobs, cannot run destructive functions without a scheduler-created job (D2-25), and has no `BYPASSRLS` (Section 2.5.1). It does hold full tenant rights (RK5-10). | DB |
+
+### 5.19.2 Data a job may hold
+
+| Place | May contain | Must not contain |
+|---|---|---|
+| `jobs.payload` | IDs, enumerated options, timestamps, the correlation ID | Names, emails, phones, CRM text, file content, tokens, secrets, URLs |
+| `jobs.last_error` | Error codes (`^[a-z0-9_:.]{1,100}$`) | Exception messages, SQL, stack traces, values |
+| Worker memory during a run | Records read through services; the recipient address while sending; the issued token until the email is handed to the provider | – (nothing persisted outside the database and file storage) |
+| Temporary local files | None. CSV data streams between storage and memory. | Any personal data on local disk |
+
+### 5.19.3 Retention
+
+| Data | Kept | Mechanism | Source |
+|---|---|---|---|
+| Finished jobs (succeeded, dead, cancelled) | 14 days | `platform.jobs_purge` | A-7 |
+| Queued and running jobs | Until finished | – | – |
+| Jobs of a purged organization | Deleted with it | `ON DELETE CASCADE` (Section 2.3.11) | ORG-22 |
+| Import and export files | 24 hours | `maintenance.expired_files` | HLD 6.6 |
+| Orphaned files (written, never referenced) | Not covered by any job | G5-15 | – |
+| Worker logs | Section 8 retention policy | – | HLD 14 |
+
+## 5.20 Testing Strategy, Failure Simulations and Acceptance Tests
+
+### 5.20.1 Test levels
+
+| Level | Scope | Runs |
+|---|---|---|
+| Unit | Payload models, backoff, error classification, registry completeness, guard logic with fakes | Every commit |
+| Integration (real PostgreSQL with the Section 2 roles) | Queue functions, enqueue under RLS, runner with real units of work, each handler with a fake gateway, a fake email sender and an in-memory file store | Every commit |
+| Fault injection | Kill, pause and disconnect scenarios of 5.9.4, using test hooks in the runner (enabled only in test settings) | Every commit (fast subset) and nightly (full) |
+| Load | Queue throughput, claim latency and fairness at HLD 13.1 scale; the import commit at 10,000 rows; the export at 50,000 rows; the closure purge at NFR size (OQ-9) | Before release in staging (Section 8 load test plan, HLD 18 item 8) |
+| Security | Payload content scan, RLS inside jobs, job binding, worker privileges | Every commit |
+
+Existing approved tests stay valid and are reused: T-DB-17 (claiming), T-DB-21 (EXECUTE matrix), T-DB-23 (job binding), T-DB-26 (scheduler enqueue), T-SEC-04 (deactivated acting user), T-ARCH-08 (System job scopes).
+
+### 5.20.2 Failure simulations
+
+| Simulation | How | Expected |
+|---|---|---|
+| Kill the worker mid-handler | `SIGKILL` the worker process at a test hook inside each handler phase | Lease expiry, reclaim, guard; no double database effect (T-JOB-10, 11) |
+| Freeze the worker past its lease | Block the event loop (test hook) for 6 minutes | Reclaimed; the frozen run's commit fails with `lease_lost` (T-JOB-14) |
+| Database restart | Restart PostgreSQL during runs | Retries; no lost or duplicated work (T-JOB-13) |
+| Claude failures | Fake gateway returning timeout, 429, 529, invalid JSON, refusal, `max_tokens` | Statuses and AI log outcomes of 5.15.4 (T-JOB-24) |
+| Email provider failures | Fake sender returning timeout, 5xx, 429 and permanent rejection | Backoff, then success or dead (T-JOB-27) |
+| Storage failures | Fake file store failing reads, writes and deletes | Retries; keys stay set until deletion succeeds (T-JOB-29) |
+| Poison payload | Insert a job with an invalid payload (test-only identity) | Dead with `invalid_payload`, compensated (T-JOB-05) |
+| Scheduler outage and double start | Stop the scheduler for 20 minutes; start two | Catch-up per 5.11.3; one lock holder (T-JOB-16, 17) |
+
+### 5.20.3 Acceptance tests
+
+**None of these tests has been run. They are the test design.**
+
+| # | Test | Expected | Requirement |
+|---|---|---|---|
+| T-JOB-01 | Enqueue inside a request that then rolls back | No job row exists | JP2, Section 1.9 |
+| T-JOB-02 | Enqueue in a committed request | The job is claimable only after commit, with the request's organization and acting user | VIS-12 |
+| T-JOB-03 | `crm_app` inserts a `maintenance.*` job, a `platform.*` job, or a job of another organization | Each refused by the database | Section 2.3.11, D2-26 |
+| T-JOB-04 | Same dedupe key twice | One row; `enqueue` returns `None` the second time | 5.4.3 |
+| T-JOB-05 | Payload with an unknown field, a wrong version or an unparseable body | Dead with `invalid_payload` or `unsupported_payload_version` after the retries of 5.3.4; domain record compensated | 5.3.3, 5.3.4 |
+| T-JOB-06 | Two workers claim concurrently from 1,000 queued jobs | Every job claimed exactly once | HLD 8.1; T-DB-17 |
+| T-JOB-07 | An organization with 10 queued scoring jobs and `ai_per_org = 2` | At most 2 running per worker claim cycle (soft limit 2 + number of workers); other organizations' jobs are not delayed | HLD 8.1 |
+| T-JOB-08 | `complete_job` called with another worker's ID inside a work transaction | The transaction rolls back; the work is not stored | 5.8.2 |
+| T-JOB-09 | Handler raises a retryable error | Status `queued`, `run_after` within the backoff bounds of 5.7.2, `last_error` is a code | 5.7 |
+| T-JOB-10 | Worker killed during each handler's first unit of work | Reclaimed after the lease; exactly one final effect | 5.9.4 CR-1 |
+| T-JOB-11 | Worker killed after an external call and before the final unit of work | Scoring: one score record at most; email: a second email whose link works; export: one file | 5.8.4 |
+| T-JOB-12 | A job that crashes the worker on every run | Dead after `max_attempts`, without running the handler on the last claim; compensated | CR-4 |
+| T-JOB-13 | Database restart during runs | All jobs eventually succeed or go dead; no duplicate effect | CR-5 |
+| T-JOB-14 | Worker frozen past its lease | Second worker completes the job; the first run's commit fails with `lease_lost` | CR-6 |
+| T-JOB-15 | All workers stopped for 10 minutes | Jobs wait; nothing lost; scoring display per the decision on G5-9 | HLD 13.3 |
+| T-JOB-16 | Scheduler stopped 20 minutes, then restarted | Current-period jobs enqueued; health buckets of the last hour filled; no duplicates | 5.11.3 |
+| T-JOB-17 | Two scheduler instances | Exactly one holds the lock; no duplicate jobs | Section 1.10 |
+| T-JOB-18 | Scheduler lock connection killed | The scheduler stops ticking and re-acquires the lock or stands by | 5.11.1 |
+| T-JOB-19 | Organization job's tenant transaction | `current_setting('app.org_id')` equals the job's organization; another organization's rows are invisible; no setting survives on the pooled connection | VIS-12; T-DB-05 |
+| T-JOB-20 | Importer deactivated, or role changed to Sales Executive, between commit request and run | Import failed; no rows saved | VIS-11, T-SEC-04 |
+| T-JOB-21 | Manager moved to another team between export request and build | Export contains only the new scope's visible, non-archived records | IMP-06, VIS-11 |
+| T-JOB-22 | A System job calls a service outside its declared permissions | `PermissionDenied` | R-7 |
+| T-JOB-23 | Re-analyse twice (more than a minute apart) before the first job runs | Only the second job changes the lead; the first is obsolete | AI-02, 5.15.2 |
+| T-JOB-24 | Each Claude failure of 5.15.4 | Lead status, AI log outcome and previous score as specified; the job succeeds | AI-06, AI-07, AI-40 |
+| T-JOB-25 | Limit reached, and AI switched off, between enqueue and run | `limit_reached` / `ai_disabled`; no Claude call; usage unchanged | AI-51, ORG-09, BR-013 |
+| T-JOB-26 | Scoring finishes after 2 minutes | `maintenance.stuck_scoring` already set `failed`; the late result is not stored; tokens settled | AI-10 |
+| T-JOB-27 | Email provider down for 10 minutes, then back | Email sent after retries; only the newest token works | HLD 13.3 |
+| T-JOB-28 | Import of 100 rows with 3 invalid (FRD IMP acceptance) | 97 imported, report lists 3 with reasons, importer notified, audit entry written, no lead scored | IMP-02 to IMP-05, IMP-07 |
+| T-JOB-29 | Import commit fails at row 9,000 | No row saved; retry or failed status | IMP-05 |
+| T-JOB-30 | Export with a note starting `=HYPERLINK(`; export of 6,000 rows by a Manager | Cell escaped; Org Admins (not the Manager) notified | IMP-07, IMP-08 |
+| T-JOB-31 | Scan every payload model and a week of staging job rows | No free-text field; no email, phone or token pattern in payloads, `last_error` or job logs | 5.19.2, Section 2.3.11 |
+| T-JOB-32 | Task overdue, scanned twice; due date changed and passes again | One notification, then one more after the change | NOTIF-02 |
+| T-JOB-33 | Settlement crosses 80 % twice in one month | One `ai_limit_80` notification per Org Admin | AI-52 |
+| T-JOB-34 | Crash after a token reservation | Reservation released after 15 minutes; log `abandoned` | A-10 |
+| T-JOB-35 | Retention on data older and newer than each limit | Only expired rows deleted, in batches; conversations by `last_message_at` (OQ-7) | AUD-05, AI-43, NOTIF-01 |
+| T-JOB-36 | Expired files, with a failing delete | Deleted and keys cleared; the failing one retried next hour with its key kept | HLD 6.6 |
+| T-JOB-37 | Closure purge of a due organization; repeated; and with closure cancelled | Purged once (ORG-22 acceptance: no CRM row found); repeat is a no-op; cancelled organization refused and alerted | ORG-21, ORG-22 |
+| T-JOB-38 | Worker receives `SIGTERM` with jobs running | Finishes within 50 s or requeues them with `worker_shutdown` | 5.9.5 |
+| T-JOB-39 | Older worker claims a job of a type it does not know | Not run; retried after 5 minutes; alert | 5.3.4 |
+| T-JOB-40 | Dead-path compensation for each type with a compensation | Domain record terminal (`failed`); job `dead` in the same transaction | JP10 |
+
+## 5.21 Traceability
+
+| Requirement | What it needs | Where in Section 5 | Tests |
+|---|---|---|---|
+| BRD §7 Reliability (transaction management, AI failure isolation) | Retries, atomic completion, AI failures as domain outcomes | 5.7, 5.8, 5.15 | T-JOB-08 to 14, 24 |
+| BRD §7 Availability and Recovery | Jobs survive worker and database restarts | 5.9 | T-JOB-10 to 15 |
+| BRD §7 Performance (scoring within 30 s) | Claim latency, AI fairness | 5.5, 5.18.3 | T-JOB-07 |
+| BRD §7 Data Protection; HLD 10.4 | No personal data in payloads or logs; retention | 5.3.3, 5.18.1, 5.19 | T-JOB-31, 35 |
+| FRD VIS-11, VIS-12; BR-002, BR-003 | Organization and current permissions in every job | 5.12, 5.13 | T-JOB-19 to 22 |
+| FRD AI-01, AI-02, AI-06, AI-07, AI-10, AI-12 | Scoring job | 5.15 | T-JOB-23, 24, 26 |
+| FRD AI-C4, AI-C5, AI-C6, ORG-09, BR-013 | AI checks and failure isolation | 5.15.3, 5.15.4 | T-JOB-24, 25 |
+| FRD AI-40, AI-41, AI-50 to AI-52 | AI logs, usage, thresholds | 5.15.3, 5.16.2, 5.16.5 | T-JOB-33, 34 |
+| FRD IMP-01 to IMP-08 | Import and export jobs | 5.16.3, 5.16.4 | T-JOB-28 to 30 |
+| FRD NOTIF-01, NOTIF-02 | Overdue scan, job notifications, 90-day retention | 5.16.2, 5.16.6 | T-JOB-32, 35 |
+| FRD AUD-05, AI-43, PLAT-07 | Retention jobs | 5.16.6, 5.16.7 | T-JOB-35 |
+| FRD ORG-20 to ORG-22 | Closure export and purge | 5.12.4, 5.16.4, 5.16.7 | T-JOB-37 |
+| FRD PLAT-08 | Failed job counts on the health page | 5.18.4 | – (G5-8) |
+| FRD AUTH-01, AUTH-01a, AUTH-02, AUTH-08, AUTH-09, AUTH-13 | Account emails (purposes from the Section 4 draft) | 5.16.1 | T-JOB-27 |
+| HLD 6.6, 8.1, 8.2; ADR-05; HLD 18 item 1 | Queue design and job types | 5.1, 5.2, 5.3, 5.5 | T-JOB-06 |
+| HLD 9.3, 9.4, 9.10; AR-1 to AR-5 | AI job flow and rules | 5.15 | T-JOB-24 to 26 |
+| HLD 13.3 | Degradation behaviour | 5.9.4, 5.15.4 | T-JOB-15, 27 |
+| HLD 14 | Metrics and alerts | 5.18 | – (G5-7) |
+| LLD 1.9, R-5 | Same-transaction enqueue | 5.4.2 | T-JOB-01, 02 |
+| LLD 1.10, R-2, R-4, R-7, R-8 | Runner, scheduler, contexts, System scopes | 5.5, 5.11, 5.13 | T-JOB-17, 22 |
+| LLD 2.3.11, 2.5.6, D2-13, D2-16, D2-25, D2-26 | Table, functions, binding | 5.4.4, 5.6, 5.7.4, 5.14 | T-JOB-03, 08; T-DB-17, 21, 23, 26 |
+| LLD 2.7.3 to 2.7.6, A-7, A-10, A-12 | Retention, purge, defaults | 5.7.3, 5.16.5 to 5.16.7 | T-JOB-34 to 37 |
+| LLD 3.8.15, 3.8.17, 3.9.2, 3.9.3, 3.10.1, D3-27, D3-28 | Endpoints that enqueue; polling; limits | 5.3.1, 5.16.3, 5.16.4 | T-JOB-28 to 30 |
+
+## 5.22 Decision Register (proposed; none approved)
+
+| # | Decision | Alternative | Reason | Status |
+|---|---|---|---|---|
+| D5-1 | In-house runner over the approved `sec` queue functions; no queue library or broker (HLD 18 item 1) | A PostgreSQL queue library; Celery or RQ with a broker | Keeps D2-13, D2-25 and the identity split; ADR-05 rejects a broker | Proposed |
+| D5-2 | Polling claim loop: 1 s ± 0.25 s when idle, immediate re-claim when jobs were found; no `LISTEN/NOTIFY` in v1 | `LISTEN/NOTIFY` wake-up | Negligible load at HLD 13.1 scale; `LISTEN` needs a session connection that the pooling mode of HLD 6.3 does not give | Proposed |
+| D5-3 | Payloads are frozen Pydantic models with `extra="forbid"`, a version `v` and an optional correlation ID `cid` | Free-form JSON | Makes JP9 checkable; supports versioning and log correlation | Proposed |
+| D5-4 | Versioning: workers accept the current and the previous payload version; a new type or version is handled by one release before it is enqueued; unknown types are retried after 5 minutes and alerted | A type filter in `claim_jobs` (Section 2 change) | No schema change; rolling releases stay safe | Proposed |
+| D5-5 | The job type decides the context mode (acting user, System, platform); `acting_user_id` is attribution unless the mode is acting user (R-21) | Infer the mode from `acting_user_id` (Section 1.10 step 2) | Needed to implement approved R-7 for `leads.score` and `email.send` (G5-3) | Proposed (Section 1 change) |
+| D5-6 | Handlers may open several units of work; no transaction is open during an external call (R-20) | One transaction per job (Section 1.10) | `idle_in_transaction_session_timeout = 30s`; the usage reservation must be committed before the Claude call (G5-2) | Proposed (Section 1 change) |
+| D5-7 | Atomic completion: the final unit of work calls `sec.complete_job`; the dead path runs compensation and `fail_job` in one transaction | Complete in a separate transaction after the work | Database effects exactly once even when a lease is lost; no domain record left "in progress" (JP4, JP10) | Proposed |
+| D5-8 | Backoff `min(cap, base × 2^(n−1)) × U(0.5, 1)` with the per-type policies of 5.7.3 | Fixed delays; no jitter | Spreads retries after shared outages; fits AI-10 and the email expectations of HLD 13.3 | Proposed |
+| D5-9 | Heartbeat every 60 s extends the lease to 5 minutes; three failed beats or a lost lease cancel the handler | No heartbeat (lease only) | The 30-minute closure purge and long imports would otherwise be reclaimed while running | Proposed |
+| D5-10 | Every handler begins with a domain guard (5.8.3); a failed guard completes the job as obsolete | Rely on the queue alone for exactly-once | The queue guarantees at least once only | Proposed |
+| D5-11 | 8 slots per worker; claim batch = free slots (≤ 20); `ai_per_org = 2`; 10 database connections per worker; CSV parsing in a 2-thread pool | Other numbers | Initial values for HLD 13.1 scale, tuned in the load test (OQ5-1) | Proposed |
+| D5-12 | Scoring: the ticket guard on `ai_scoring_started_at`; Claude failures are domain outcomes, never job retries; archived or converted leads are set to `failed` without a Claude call; a late valid result is not stored | Job-level retries of Claude calls; store late results | AI-10 and AI-12 (no automatic re-scoring); AUD-12; AI-02 | Proposed |
+| D5-13 | Email is delivered at least once; a token is issued and committed per attempt before the send; no provider idempotency key across attempts | Reuse one token across attempts | Tokens are stored hashed only (Section 2.3.2), so a token cannot be resent; the newest link always works | Proposed |
+| D5-14 | Export reads in one read-only `REPEATABLE READ` snapshot with a cursor; more than 50,000 rows at build fails the export; permissions are rechecked before `ready`; task and activity exports recheck `closing` | Page-by-page reads in separate transactions; truncation | A consistent file; D3-28; VIS-11; G3-1 | Proposed |
+| D5-15 | Import is one job type with three phases; the commit phase rechecks permission, owner and duplicates and saves everything in one transaction | Three job types; checks only at validation | Matches IMP-02 and IMP-05; R-7 names one `dataio.import` type | Proposed |
+| D5-16 | Scheduler: session advisory lock on a dedicated direct connection, ticks every 15 s, database clock, period-keyed dedupe, no backfill except the last hour of health buckets | Lock through the pooler; backfill all periods | A pooled lock is unsafe; state scans make backfill unnecessary | Proposed |
+| D5-17 | Organization-status policy per job type (5.12.4) | One rule for all jobs | Retention must continue for suspended organizations; acting-user jobs must follow AUTH-10 | Proposed |
+| D5-18 | Correlation: `payload.cid` from the enqueuing request, otherwise `job:<id>`, on every job log line | A new `jobs` column | Links job logs to requests without a schema change | Proposed |
+| D5-19 | Job metrics carry no organization or user label; queue depth comes from `sec.queue_stats()` (G5-7) | Per-organization labels | Cardinality and privacy | Proposed |
+| D5-20 | Graceful shutdown: stop claiming, 50 s drain, then `fail_job` with delay 0 and code `worker_shutdown` | Let leases expire | Faster recovery after releases | Proposed |
+| D5-21 | The context is rebuilt at the start of every unit of work of a job | Build once per job | VIS-11 for jobs that run for minutes | Proposed |
+| D5-22 | Job notifications: overdue tasks in batches of 500 with the marking update in the same transaction; large-export notifications to every active Org Admin except the exporter; AI thresholds to every active Org Admin | – | NOTIF-02, IMP-07, AI-52 | Proposed |
+| D5-23 | Deterministic file keys per import and export; the export dead path deletes its object; an object-store lifecycle rule as a backstop (Section 8) | Random keys | Retries overwrite rather than duplicate; limits orphans (G5-15) | Proposed |
+| D5-24 | A dead `platform.closure_purge` raises a critical alert and is never re-enqueued automatically | Automatic daily repeat | A failing destructive job needs an operator | Proposed |
+
+## 5.23 Open Questions
+
+| # | Question | Impact | Options | Recommendation | Blocks |
+|---|---|---|---|---|---|
+| OQ5-1 | Are 8 slots per worker, `ai_per_org = 2` and a 1-second idle poll right for the target load? | Latency, fairness and database connections | Tune in the load test | Start with D5-11, measure in staging (HLD 18 item 8) | Production sizing (not implementation) |
+| OQ5-2 | NOTIF-02 says "Your import finished". Should a **failed** import also notify the importer? | A user who leaves the page may not learn that a commit failed | (a) Completed only (FRD-literal); (b) completed and failed after the commit phase | (b): "finished" covers both outcomes for the user, and `notifications.type` already has `import_finished` (the view shows the import's status). Needs no schema change. | No |
+| OQ5-3 | Should acting-user jobs of a **suspended** organization fail at once, or wait until reactivation? | A suspended organization's pending import or export | (a) Fail with compensation (AUTH-10 logic); (b) keep retrying until reactivated | (a): consistent with refusing every request of those users; the user can repeat the action after reactivation | No |
+| OQ5-4 | Is 14 days long enough to keep **dead** jobs? They are purged with other finished jobs (A-7). | An unnoticed dead job disappears | (a) 14 days with alerts; (b) 30 days for dead jobs (changes `sec.purge_finished_jobs`) | (a), relying on the dead-job alert (5.18.3) | No |
+| OQ5-5 | Should overdue notifications be created for **deactivated** assignees? | Useless rows for users who cannot log in | (a) FRD-literal: always; (b) skip inactive users | (a): the FRD sets no exception, and the 90-day retention removes them | No |
+| OQ5-6 | How far back should missed health buckets be filled after a scheduler outage? | Gaps on the PLAT-08 page | 1 hour (D5-16); 24 hours; none | 1 hour; a longer gap is itself an incident to report | No |
+| OQ5-7 | AI-06 says each valid result is saved as a score record. Must a valid result that arrives **after** its job was superseded (5.15.2) still be stored? | Score history completeness versus a surprising late score | (a) Discard, log the outcome (D5-12); (b) store as history only, without applying it to the lead | (a): the lead had already moved on (a newer request, AI-10 failure, archive or conversion) | No |
+| OQ5-8 | Should bounces or complaints from the email provider be recorded? | Undeliverable addresses keep receiving emails | No FRD requirement exists | Not in v1; revisit with the provider choice (HLD 18 item 6) | No |
+| OQ5-9 | Do operators need to pause one job type without stopping all workers? | Incident handling | (a) Stop workers (v1); (b) add a type filter to `claim_jobs` and a pause setting (G5-12) | (a) for v1 | No |
+
+## 5.24 Gaps, Inconsistencies and Proposed Refinements (not applied)
+
+Nothing in this table is applied to Sections 1 to 4, the HLD or the FRD. Each item needs a Project Owner decision. "Implementation" means the item blocks writing the affected code. "Production" means it blocks go-live, not development.
+
+| # | Where | Issue | Impact | Options | Recommendation | Blocks | Decides |
+|---|---|---|---|---|---|---|---|
+| G5-1 | LLD 2.7.5 versus 2.3.11 and 2.5.6 | The daily job `identity.purge_expired` cannot be created. As a platform-wide job it needs an empty organization, but `ck_jobs__platform_type` allows that only for `platform.*` types. Only the scheduler creates periodic jobs, and its functions accept only the fixed `platform.*` and `maintenance.*` lists. `crm_scheduler` has no table rights to insert anything else. | Expired sessions, tokens and login attempts are never purged (Section 2.7.5) | (a) Rename the type to `platform.auth_purge` and add it to the fixed platform list of `sec.enqueue_platform_job`; the handler calls `auth.purge_expired()`. (b) Purge in another daily job. | (a): one constant in a function's list; no new grant | Implementation of the purge | Project Owner (Section 2 change) |
+| G5-2 | LLD 1.10 (`run_one`: one unit of work per job) versus Section 2.5.1 timeouts, HLD 9.10 and AI-C5 | One transaction per job cannot span a Claude call of up to about 90 s (`idle_in_transaction_session_timeout = 30s`), and the usage reservation must be committed before the call so concurrent requests see it. Email and file jobs have the same issue. | AI, email, import and export handlers cannot be written as Section 1.10 specifies | (a) Multi-unit-of-work handlers (R-20, D5-6); (b) raise the idle timeout for the worker (still blocks reservation visibility) | (a) | Implementation | Project Owner (Section 1 refinement R-20) |
+| G5-3 | LLD 1.10 step 2 versus R-7 | Section 1.10 chooses a user context when `acting_user_id` is set. R-7 runs form-created `leads.score` and `email.send` as System although both can carry a user ID. For `email.send`, loading an invited or unverified recipient as the principal would fail. | Wrong context, or failing email jobs | (a) Context mode per type (R-21, D5-5); (b) enqueue those jobs without an acting user (loses AI-06 "who requested") | (a) | Implementation | Project Owner (Section 1 refinement R-21) |
+| G5-4 | LLD 2.5.6 | `complete_job`, `fail_job` and `extend_lease` are specified only as `(job_id, worker_id, …)`. Not defined: the retry delay, the permanent-failure flag, the error format, what happens on a wrong worker (error or no-op), and what `sec.enqueue_*` does with a duplicate dedupe key. `claim_jobs` does not return `max_attempts`. | The runner cannot be implemented against a defined contract | Adopt the contracts of 5.7.4 and 5.11.1 (duplicate key: insert ignored, returns NULL) | Adopt as proposed | Implementation | Project Owner (Section 2 change) |
+| G5-5 | LLD R-7 (`leads.score` permissions) versus AI-52 | A System-context scoring job that crosses 80 % or 100 % of the limit must create Org Admin notifications through the `AILimitThresholdReached` handler, but R-7 does not give `leads.score` `notifications.create`. | AI-52 notifications are refused for form-created leads, or the event is dropped | Add `notifications.create` to the `leads.score` declaration | Add it | Implementation of AI-52 in jobs | Project Owner (R-7 amendment) |
+| G5-6 | LLD 2.3.11, 2.5.6 | Status `cancelled` exists but no function sets it. No function requeues a dead job or lists dead jobs. Operators' only path would be the trusted administrative role, which bypasses RLS. | No safe operator control | Add `sec.cancel_job`, `sec.requeue_dead_job` and `sec.list_dead_jobs` (5.17.2) for `crm_worker`, used by a CLI | Add them | Production | Project Owner (Section 2 change) |
+| G5-7 | HLD 14 versus LLD 2.5.3 | HLD 14 requires queue depth, age and dead-job metrics. `crm_worker` sees `jobs` only for the organization in its transaction (RLS), and no function returns aggregates. | Queue-age and backlog alerts cannot be built | Add `sec.queue_stats()` (owner `crm_fn_queue`, `EXECUTE crm_worker`): counts by type and status and the oldest queued age by type; no organization IDs | Add it | Production | Project Owner (Section 2 change) |
+| G5-8 | LLD 2.3.3 (`health_metrics.jobs_failed`, `jobs_dead`) versus 2.3.11 | `jobs` has no failure timestamp and keeps no record of failed attempts that were retried. A 5-minute "failed jobs" count cannot be computed. | The PLAT-08 failed-job figures are undefined | (a) Define `jobs_failed` as jobs that became `dead` in the bucket (`finished_at`), and `jobs_dead` as all dead jobs at the end of the bucket; no schema change. (b) Add a `last_failed_at` column and count retried failures. | (a) | No (PLAT-08 wording) | Project Owner |
+| G5-9 | HLD 13.3 ("Worker down: scoring shows Scoring, then Failed after 2 minutes") | The change to Failed is made by a worker job (`maintenance.stuck_scoring`). With every worker down, leads stay in Scoring until a worker returns. | The HLD statement holds only while a worker runs | (a) Accept, and alert on "no worker" (5.18.3); (b) the API shows `failed` when `scoring` is older than 2 minutes (a Section 3 view change) | (a); correct the HLD 13.3 wording | No | Project Owner |
+| G5-10 | HLD 2.2 and 12.2 (temporary file **volume**) versus LLD A-2 (S3-compatible **object storage**) | The documents disagree on where import and export files live. Section 5 uses a `FileStore` port that fits both. | Deployment and credentials differ | Section 8 chooses; Section 5 is unaffected | Decide in Section 8 | Production | Project Owner |
+| G5-11 | LLD 2.3.7 (`imports.failure_code`) | No value fits "the importer lost permission, was deactivated, or the chosen owner is no longer valid". Values: `too_many_rows`, `not_utf8`, `unreadable_header`, `no_rows`, `internal_error`. | The import shows `internal_error`, which is misleading | (a) Add `not_permitted` (value-set change, Section 2.8.3); (b) use `internal_error` | (a); interim (b) with the real reason in the job log | No | Project Owner (Section 2 change) |
+| G5-12 | LLD 2.5.6 (`claim_jobs`) | No type filter: a worker can claim a type it cannot run (rolling releases), and one type cannot be paused. | Unknown types consume attempts | (a) The release rule of D5-4; (b) add `p_types text[]` | (a) for v1 | No | Project Owner |
+| G5-13 | HLD 8.2 ("Send email: … closure") versus FRD ORG-20 to ORG-22, BRD FR-15 | HLD lists a closure email; no FRD requirement defines one, and the BRD limits email to account emails. | None, unless a closure email is wanted | (a) No closure email in v1; (b) an FRD change defining it | (a) | No | Project Owner |
+| G5-14 | HLD 8.2 and LLD 1.10 ("only inserts the periodic jobs listed in HLD 8.2") | HLD 8.2 omits the periodic jobs added by Section 2 (`maintenance.abandoned_ai_reservations`, `platform.jobs_purge`, `platform.audit_purge`, the identity purge) and uses descriptive names, not type names. | Documents disagree on the scheduler's job list | Align HLD 8.2 and Section 1.10 with 5.11.2 (document update) | Align | No | Project Owner |
+| G5-15 | LLD 2.7.4, 2.7.6 | An object written before its key is committed (worker crash, dead job) has no key in the database, and `maintenance.expired_files` never deletes it. Personal data could stay in storage indefinitely. | Retention breach for orphaned files | Deterministic keys and dead-path deletion (D5-23), plus a storage lifecycle rule deleting `orgs/*/imports/*` and `orgs/*/exports/*` objects after 48 hours (Section 8) | Both | Production | Project Owner |
+| G5-16 | LLD 2.5.6 (`apply_log_retention`) versus 2.7.4 (batches of 5,000) | It is not stated whether the function deletes one batch per call (the job repeats calls) or loops internally in one transaction (long locks). | The retention job's loop and lock time | Specify one batch per table per call, returning counts | As recommended | Implementation of retention | Project Owner (Section 2 clarification) |
+
+**Proposed Section 1 refinements** R-20 to R-23 are in 5.13.5. Like the earlier refinements, they would take effect when Section 1 is next consolidated, after approval.
+
+**Earlier gaps this section depends on but does not change:** G4-6 (AUTH-01a notice for Super Admin addresses), G4-7 and OQ4-6 (per-account email throttling), G7-2 (email link paths), OQ-4 (import and export metadata retention), OQ-9 (closure purge duration), PD-3 (erasure scope; files and emails processed by providers).
+
+## 5.25 Risks and Dependencies
+
+### 5.25.1 Risks
+
+| # | Risk | Likelihood / impact | Mitigation |
+|---|---|---|---|
+| RK5-1 | A repeated email run sends a second message; if the second send fails permanently, the first, delivered link is already invalid | Low / low | Token per attempt (D5-13); users can request again; email failure alert |
+| RK5-2 | A database failure after a Claude call makes the retry call Claude again, consuming tokens twice | Low / low | P-AI limits attempts; usage limit applies; abandoned reservations released |
+| RK5-3 | A long pause or partition causes two concurrent runs of one job | Low / medium | Heartbeat; `locked_by` fencing; atomic completion; guards with row locks |
+| RK5-4 | One organization's heavy non-AI jobs delay other organizations | Medium / low | IMP-01 and export limits; queue-age alert; per-organization fairness can be added to `claim_jobs` later |
+| RK5-5 | The scheduler stops, so periodic work stops (AI-10 failures, overdue notifications, retention, purges) | Low / medium | Compose restart; scheduler alerts; state scans catch up (5.11.3) |
+| RK5-6 | The scheduler's advisory lock goes through a transaction pooler and two schedulers run | Low / low | Dedicated session connection (D5-16); dedupe keys make double runs harmless |
+| RK5-7 | A dead job goes unnoticed and is purged after 14 days | Medium / medium | Dead-job alert; operator CLI (G5-6); OQ5-4 |
+| RK5-8 | Orphaned files keep personal data beyond 24 hours | Low / medium | D5-23; lifecycle rule (G5-15) |
+| RK5-9 | Payload contract drift breaks jobs during a rolling release | Medium / low | D5-4 versioning and release order; T-JOB-39 |
+| RK5-10 | A compromised worker identity misuses its full tenant rights | Low / high | No `BYPASSRLS`; no platform or maintenance job creation; job binding; container credentials limited to the worker (A-15) |
+| RK5-11 | A job is enqueued with a wrong `is_ai`, bypassing AI fairness | Low / low | Registry sets it; T-JOB-07; code review rule |
+| RK5-12 | High update churn bloats `jobs` and slows claiming | Medium / low | Partial indexes (Section 2.6.2); daily purge; autovacuum settings for `jobs` (Section 8) |
+| RK5-13 | Import commit races with concurrent user edits and creates duplicates | Low / low | Duplicates are warnings (FRD §16); duplicates re-checked in the commit |
+| RK5-14 | Anthropic account rate limits are shared by all organizations, and many scoring jobs fail under load | Medium / medium | `ai_per_org`; SDK retries; prompt caching (HLD 9.3); load test; failure alert |
+
+### 5.25.2 Dependencies
+
+| Item | Status | How Section 5 depends on it |
+|---|---|---|
+| Section 4 (authentication) | Draft, not approved | `email.send` purposes, send-time rules, `auth.issue_one_time_token` and `auth.get_pending_email` use, the authentication context (R-16), `identity.purge_expired` |
+| Section 6 (AI) | Not started | Prompt, rubric and schema versions; token estimates for reservations; client tuning so scoring fits AI-10 (5.15.5) |
+| Section 7 (frontend) | Draft, not approved | Email link paths (7.4.3, G7-2); polling of scoring, import and export status (3.9.3) |
+| Section 8 (operations) | Not started | Pool sizes, stop grace period, the scheduler's session connection, metrics and alert routing, file storage choice (G5-10), lifecycle rule (G5-15), autovacuum settings, load test |
+| AD-1 (identity split) | Approved; HLD 6.2 text not yet amended | `crm_worker` and `crm_scheduler` |
+| OQ-6 (managed PostgreSQL) | Open | Function owners and session connections |
+| HLD 18 item 6 (email provider) | Open | `EmailSender` implementation; production email |
+| FRD open question 4 (AI limits) | Open | Placeholder limits affect when scoring jobs hit `limit_reached` |
+| PD-3 (erasure scope; data protection laws) | Open; go-live blocker | Data in import and export files and emails sent through the provider |
+| OQ-4 (import and export metadata retention) | Open | Whether a job deletes old `imports` and `exports` rows |
+| Backend implementation | Not started for jobs | No `jobs` migration and no worker code exist yet |
+
+## 5.26 Implementation Readiness
+
+| Area | Readiness | Blocked by |
+|---|---|---|
+| Queue functions (claim, complete, fail, extend, enqueue) | Ready once the contracts are approved | G5-4 |
+| Runner, heartbeat, registry, contexts | Ready once the Section 1 refinements are approved | R-20, R-21, R-22 (G5-2, G5-3) |
+| Scheduler | Ready, except the identity purge | G5-1; Section 8 session connection |
+| `leads.score` | Design ready | R-20; G5-5 for AI-52; Section 6 prompts and schemas |
+| `email.send` | Not ready | Section 4 approval; email provider (HLD 18 item 6); G7-2 paths |
+| `dataio.import`, `dataio.export` | Design ready | R-20; G5-11 (optional); file storage choice (G5-10) for deployment |
+| Maintenance jobs | Ready | G5-16 for retention batching |
+| Platform jobs | Ready, except the identity purge | G5-1 |
+| Operator controls and queue metrics | Not ready | G5-6, G5-7 |
+| Health page job counts | Needs a definition | G5-8 |
+
+**Assessment.** The queue core (5.4 to 5.11) can be implemented as soon as G5-4 and R-20 to R-22 are approved. Those are small changes that close gaps in approved text, and none of them changes product behaviour. The email path cannot start before Section 4 is approved. Production go-live additionally needs G5-6, G5-7 and G5-15, the email provider, the file storage decision and the open items PD-3 and OQ-6.
+
+## 5.27 Self-Review
+
+| Check | Result |
+|---|---|
+| Approved architecture kept: PostgreSQL queue, `SKIP LOCKED`, single scheduler, same image, module boundaries | Met (5.1.1, 5.2, D5-1) |
+| `JobQueue`, `JobRunner`, `JobHandler` and scheduler interfaces respected | Met, with proposed refinements R-20 to R-23 recorded, not applied (5.13.5) |
+| No Redis, Celery, RabbitMQ or other infrastructure | Met (D5-1, D5-2) |
+| Organization isolation, forced RLS, roles and tenant context | Met (5.12, 5.14); every identity used is in Section 2.5.1 |
+| No stale permissions | Met: context rebuilt per unit of work (5.13.3, D5-21) |
+| Claude never touches PostgreSQL; no new AI write path | Met (5.15.6) |
+| Approved decisions of Sections 1 to 3 unchanged | Met: every conflict is a gap (G5-1 to G5-16) or a proposed refinement (R-20 to R-23) |
+| Section 4 and Section 7 treated as drafts | Met: named only as dependencies (5.1.2, 5.25.2) |
+| No invented BRD or FRD requirement | Met: no new job type, notification, email purpose or product behaviour. The closure email of HLD 8.2 is recorded as G5-13, not designed. |
+| Every unresolved issue has an ID, impact, options, a recommendation and a blocking statement | Met (5.23, 5.24) |
+| Separate registers for decisions, questions, gaps, risks, tests and traceability | Met (5.22, 5.23, 5.24, 5.25.1, 5.20.3, 5.21) |
+| Interfaces, data shapes, state and sequence diagrams | Met (5.3.2, 5.6.1, 5.4.2, 5.10.1, 5.14.3, 5.15.1, 5.16.1) |
+| Failure scenarios and concurrency | Met (5.8, 5.9.4, 5.20.2) |
+| No code, SQL execution, migration or database operation | Met: interfaces and proposed contracts only; nothing executed |
+| No approval claimed | Met: status "Proposed" throughout |
+
+## 5.28 Approval
+
+**Section:** 5 – Background Jobs (v0.1, draft)  
+**Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No decision in 5.22, answer in 5.23, resolution in 5.24 or refinement in 5.13.5 is in force until the Project Owner decides it.
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
