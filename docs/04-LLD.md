@@ -1,11 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.2  
+**Document Version:** 1.3  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
-**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1) and Section 7 (v0.1): **drafts, proposed for Project Owner review, not approved**. Sections 5, 6 and 8: not started.
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1) and Section 7 (v0.2): **drafts, proposed for Project Owner review, not approved**. Sections 5, 6 and 8: not started.
 
 ### Document History
 
@@ -23,6 +23,7 @@
 | 1.0 | 2026-12-11 | **Governance and approval.** Project governance decision: the Project Owner is the sole approving authority; there are no separate mandatory external approvers or reviewers. Section 2 (v0.6) and Section 3 (v0.8) are approved by the Project Owner on 2026-12-11, subject to the open decision requests in Sections 2.14.1 and 3.13.1. The external reviewer sign-offs in Sections 1.19, 2.16 and 3.16 are marked **Not applicable**. Status and approval tables (2.14.1, 2.16, 3.13.1, 3.16) and the current-status statements are updated to match. No reviewer names or signatures are recorded. **No technical content changed:** architecture, database design, RLS, roles, grants, functions, API contracts, security requirements, tests and open decision requests are unchanged; every open decision request stays open, now decided by the Project Owner. Section 1 is also approved by the Project Owner on 2026-12-11; its content is unchanged and the approved refinements R-1 to R-15 and X-1 to X-6 (Sections 2.15 and 3.15) take precedence over it until they are folded in. Section version numbers (Section 2 v0.6, Section 3 v0.8) are unchanged. |
 | 1.1 | 2026-12-11 | **Section 4 draft (v0.1): authentication and session design**, proposed for Project Owner review; **not approved**. Sections 1 to 3 unchanged. Section 4 records the gaps (G4-1 to G4-8), proposed Section 1 refinements (R-16 to R-19) and inconsistencies (Y-1 to Y-12) it finds in the approved sections, without applying them. |
 | 1.2 | 2026-12-12 | **Section 7 draft (v0.1): frontend architecture**, proposed for Project Owner review; **not approved**. It is based on the UI Step 1 foundation in `frontend/`, and treats Section 4 as a draft throughout. It records principles FE1 to FE12, decisions D7-1 to D7-26, open questions OQ7-1 to OQ7-12, gaps G7-1 to G7-7 in approved documents (not applied), risks RK7-1 to RK7-10 and the test design T-UI-01 to T-UI-34. It also records the investigation of the HydrateFallback test warning and the bundle-size warning, with fixes proposed but not applied. Placed after Section 4, because Sections 5 and 6 are not written yet. Sections 1 to 4 unchanged. |
+| 1.3 | 2026-12-12 | **Section 7 draft (v0.2): review corrections**, proposed for Project Owner review; **not approved**. Three corrections from the Project Owner's review of v0.1: organization membership is recorded as provisional, because FRD open question 5 has no recorded decision (7.9.1, D7-27, G7-8); the CSRF wording distinguishes the browser-managed cookie from JavaScript storage (FE4, 7.8.6, 7.12.2, D7-15); cross-tab principal and session changes are specified (7.7.4, 7.8.3, 7.8.5, new 7.8.7, D7-28, RK7-11, T-UI-35, T-UI-36). Sections 1 to 4 unchanged. |
 
 ### Approval Authority (v1.0)
 
@@ -46,7 +47,7 @@
 | 4 | Authentication and session design | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 5 | Background jobs | Not started |
 | 6 | AI: prompts, schemas, tools, client policy, evaluation | Not started |
-| 7 | Frontend architecture | **Draft (v0.1)**, proposed; pending Project Owner review |
+| 7 | Frontend architecture | **Draft (v0.2)**, proposed; pending Project Owner review |
 | 8 | Deployment, configuration and operations | Not started |
 
 Sections appear in numerical order of those written: Section 7 follows Section 4 until Sections 5 and 6 are added.
@@ -5928,7 +5929,7 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 
 # 7. Frontend Architecture
 
-**Section version:** 0.1 (draft)  
+**Section version:** 0.2 (draft)  
 **Status:** **Proposed. Not approved.** Awaiting review by the Project Owner, the sole approving authority. Nothing in this section is in force until the Project Owner approves it. Every decision in it is a proposal (Section 7.18).  
 **Scope:** the single-page application (SPA) of G1 Smart CRM. This covers:
 
@@ -5969,6 +5970,7 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 | Version | Date | Summary |
 |---|---|---|
 | 0.1 | 2026-12-12 | First draft for Project Owner review. Frontend architecture over the UI Step 1 foundation. Contents: principles FE1 to FE12; technology and module ownership; shell and routing; design system; API client and error mapping; state boundaries; the authentication integration boundary pending Section 4; permission-aware rendering; forms and tables; accessibility; CSP and browser storage; UI states; testing (T-UI-01 to T-UI-34); performance with a measured bundle analysis; build and deployment integration; traceability. Registers: decision register D7-1 to D7-26; open questions OQ7-1 to OQ7-12; gaps G7-1 to G7-7; risks RK7-1 to RK7-10. Also included: the investigation of the HydrateFallback test warning and the bundle-size warning, with proposed fixes (not applied). No approved section is changed. |
+| 0.2 | 2026-12-12 | Corrections after the Project Owner's review of v0.1. (1) Organization membership: FRD open question 5 is open with a proposed answer and no recorded decision, so the single-organization behaviour is marked provisional (7.9.1; D7-27; G7-8; dependency in 7.21.2); no organization-switching API or screen is designed. (2) CSRF: the value lives only in the API-set, browser-managed `__Host-g1_csrf` cookie; the SPA reads it only to fill `X-CSRF-Token` and never copies it to storage or application state (FE4, 7.8.6, 7.12.2, D7-15, T-UI-18, T-UI-36). (3) Cross-tab principal change: detection, token gating, transition order and the minimum broadcast message set (new 7.8.7; 7.7.4, 7.8.2, 7.8.3, 7.8.5; D7-28; RK7-11; T-UI-35). The approved OQ3-11 answer is kept; no endpoint or server grace period is added. |
 
 ## 7.1 Design Principles
 
@@ -5977,7 +5979,7 @@ None of these inconsistencies is resolved by this draft. Each is listed for the 
 | FE1 | **The API is the only authority.** The SPA never decides access, visibility or business rules. Hiding an action (UI-01) is a convenience. Every rule is enforced again by the API, and the SPA is correct only if the API refuses what it should. | HLD 5, 2.3; LLD 3.1 A3, `allowed_actions` note in 3.8.7 |
 | FE2 | **Contracts come only from LLD Section 3.** Each endpoint function and schema in the SPA is copied from the 3.8 catalogue and names its endpoint ID. Nothing is invented or inferred. Unknown response fields are ignored. | LLD 3.2, 3.8 |
 | FE3 | **Identity and organization come only from the session.** The SPA never sends an organization ID or an acting-user ID, never puts an organization in a URL, and never caches data across sessions. | LLD 3.1 A1, FRD VIS-01 |
-| FE4 | **Tokens live in memory only.** No token, personal data or CRM record is written to `localStorage`, `sessionStorage`, IndexedDB, the Cache API or a service worker. | HLD 10.1, ADR-08 |
+| FE4 | **Tokens live in memory only.** Access, MFA and one-time tokens are held only in JavaScript memory. The SPA writes no token, personal data or CRM record to `localStorage`, `sessionStorage`, IndexedDB, the Cache API, a service worker or a cookie. The refresh and CSRF cookies are set by the API and managed by the browser (7.12.2). | HLD 10.1, ADR-08 |
 | FE5 | **One origin, no third-party runtime.** Scripts, styles, fonts, images and API calls come from the application's own origin. No CDN, analytics or external widget is loaded at run time. | HLD 10.2, LLD 3.10.2, D3-40 |
 | FE6 | **Untrusted text stays text.** CRM fields and AI output are rendered as text through React's escaping. HTML is never injected. AI text uses only the restricted formatting of AI-C10. | FRD AI-C10, HLD 9.7 layer 4 |
 | FE7 | **Server state has one owner.** Data from the API lives only in the TanStack Query cache. It is not copied into component or global stores. | – |
@@ -6391,7 +6393,9 @@ No other write is optimistic.
 
 ### 7.7.4 Cache isolation
 
-- The query cache is cleared (`queryClient.clear()`) on sign-in, sign-out, a session ending (401 after refresh) and any change of principal. One tab therefore never shows a previous user's data.
+- The query cache is cleared (`queryClient.clear()`) on sign-in, sign-out, a session ending (401 after refresh) and any change of principal.
+- On a change of principal the order is fixed (7.8.7): protected routes are unmounted first, then in-flight queries are cancelled, then the cache is cleared, and only then is the new principal's data fetched. A tab therefore never renders a previous principal's data, including after it receives, from its own refresh or from another tab, a token that belongs to another session.
+- Each request records the session generation (7.8.7) in which it started. A result that arrives after the generation has changed is discarded and never written to the cache.
 - Nothing is persisted, so closing the tab leaves no CRM data in the browser. API responses carry `Cache-Control: no-store` (3.7 item 8).
 
 ## 7.8 Authentication Integration Boundary (pending Section 4)
@@ -6421,6 +6425,8 @@ No other write is optimistic.
 export interface SessionHolder {
   /** Current access token, from memory only. */
   getAccessToken(): string | null
+  /** Principal key of the current session (7.8.7), or null. Never derived from the token. */
+  getPrincipalKey(): string | null
   /** Single-flight refresh within the tab, serialized across tabs (7.8.3). */
   refresh(): Promise<'refreshed' | 'signed_out'>
   /** POST /auth/logout with X-CSRF-Token, then clear memory, cache and other tabs. */
@@ -6434,14 +6440,15 @@ The transport's auth hook asks the holder for the token before each request. It 
 
 ### 7.8.3 Refresh coordination (implements OQ3-11)
 
-1. **Within a tab:** one refresh promise is shared by every request that needs it (single flight).
+1. **Within a tab:** one refresh promise is shared by every request that needs it (single flight). The refreshed token is released to waiting requests only after the principal check of 7.8.7.
 2. **Across tabs:** each refresh runs inside an exclusive Web Lock (`navigator.locks.request('g1crm-refresh', …)`).
    - The refresh cookie is shared, and each rotation replaces it before the response resolves. Refreshes that run one after another therefore never present a spent token.
    - Serializing them is enough to avoid the AUTH-06 reuse revocation (Section 4 draft C-4, T-AUTH-33).
 3. **Sharing:** after a refresh, the tab posts the new access token and its expiry on a `BroadcastChannel`.
    - A tab waiting for the lock uses that token if it arrived after the waiting tab's own request started, and skips its own refresh.
    - The channel is same-origin and in memory, so the token still never reaches storage.
-4. **Sign-out** is also broadcast. Every tab clears its token and query cache and shows the sign-in screen.
+   - The message also carries the principal key of 7.8.7. A tab adopts a shared token only when the key equals its own; otherwise it switches principal in the order 7.8.7 sets.
+4. **Sign-out** is also broadcast. Every tab clears its token and query cache and shows the sign-in screen. The messages and their permitted contents are listed in 7.8.7.
 5. **Browser support.** Web Locks and `BroadcastChannel` are available in the current two versions of Chrome, Edge, Firefox and Safari (BRD §7 Usability).
 6. **Proactive refresh** before expiry (for example at 80 % of `expires_in`, only while the tab is visible) is OQ7-5. The reactive path above is always present.
 
@@ -6479,21 +6486,75 @@ sequenceDiagram
 - **Passwords.** Password fields use the `autocomplete` values `current-password` and `new-password`, so password managers work. Passwords are never kept after submit.
 - **Password policy hint.** The hint shows the approved rule only: at least 10 characters, a letter and a number (AUTH-03). Section 4's normalization proposal (D4-4) is not assumed.
 - **Super Admin MFA.** The MFA token (Section 4 draft) is kept in memory between the password and code steps. A reload discards it, so the user starts again.
-- **Principal kind.** The login response says whether the principal is an organization user or a Super Admin (AUTH-API-04). The SPA opens the matching shell (7.4.2). Section 4's draft says one browser holds one session of either kind (4.8). If another tab signs in as the other kind, this tab's next refresh fails and it signs out cleanly.
+- **Principal kind.** The login response says whether the principal is an organization user or a Super Admin (AUTH-API-04). The SPA opens the matching shell (7.4.2). Section 4's draft says one browser holds one session of either kind (4.8). If another tab signs in, as the other kind or as another user, the shared refresh cookie then belongs to that new session, so this tab's next refresh would return a token of the new session. The tab detects this at its next session message or its next refresh and switches as 7.8.7 describes, without rendering its cached data.
 - **CAPTCHA.** Signup, resend verification and forgot password need a CAPTCHA (AUTH-01b). The provider is not chosen. Its effect on the CSP is gap G7-1.
 
 ### 7.8.6 What the SPA never does
 
-- It never stores a token, the CSRF value or a password anywhere but memory.
+- It never stores a token or a password anywhere but JavaScript memory.
+- It never copies the CSRF value. The value lives only in the readable `__Host-g1_csrf` cookie, which the API sets and the browser manages (3.5.1, D3-11). The session holder reads that cookie only while it builds a `POST /auth/refresh` or `POST /auth/logout` request, puts the value in the `X-CSRF-Token` header, and keeps no copy after that request: not in `localStorage`, `sessionStorage`, IndexedDB, the Cache API, React or TanStack Query state, a module variable, a `BroadcastChannel` message or a log. The SPA never writes, renews or deletes the cookie; only the API does (7.12.2).
 - It never reads the refresh cookie, which is `HttpOnly`.
-- It never decodes the access token to make decisions. The token holds no role or organization (3.5.1).
+- It never decodes the access token to make decisions, including principal or session detection (7.8.7). The token holds no role or organization (3.5.1).
 - It never sends an organization or user ID to identify itself (3.1 A1).
+
+### 7.8.7 Principal and session changes across tabs
+
+**Why it is needed.** The refresh cookie is shared by every tab of the browser (3.5.1). When any tab signs in, as the same user, another user or the other principal kind, the cookie then belongs to the new session. The next refresh in **any** tab returns an access token of that new session. The refresh response carries only `access_token` and `expires_in` (AUTH-API-06), so a tab cannot tell from the response alone whose token it received. This subsection makes sure that no tab renders data of one principal while it holds a token of another.
+
+It refines the approved OQ3-11 answer (one tab refreshes and shares the new token; no server grace period) and uses only approved endpoints. It adds no endpoint, no server behaviour and no grace period. Like the rest of 7.8, it is not implemented until Section 4 is approved (D7-28).
+
+**Terms.**
+
+- *Principal key:* the principal kind and ID of the tab's current session, written `user:<id>` or `platform_user:<id>`. It is taken from `MeView.id` (ME-API-01) or `PlatformUserView.id` (PLAT-API-12), never by decoding the access token (7.8.6).
+- *Session generation:* a counter in the tab's memory, increased by one on every sign-in, sign-out and change of principal. It is never broadcast.
+
+**Detection.** A tab treats its principal as changed when one of these happens:
+
+1. **Message:** it receives a `token` message whose principal key differs from its own.
+2. **Own refresh:** after every successful refresh, the tab calls the "me" endpoint of its current principal kind with the new token, before it releases the token to any waiting request. A different `id` is a change. A 403 `permission_denied` means the principal kind changed (PLAT-06); the tab then calls the other kind's "me" endpoint to learn the new principal. This check does not depend on messages, so it also covers a tab that missed one.
+3. **Back-forward cache:** when the page is restored from the back-forward cache (`pageshow` with `persisted`), it may have missed messages. The tab discards its access token, so its next request refreshes and runs check 2.
+4. **Sign-out:** it receives a `signed-out` message, or its own refresh fails. It follows the sign-out path of 7.8.4.
+
+If the principal key is unchanged (the same user signed in again in another tab), the tab keeps its cache and uses the new token. No other principal's data is involved.
+
+**Gating.** Between a refresh and its check, the session holder is in the state `verifying`. `getAccessToken()` returns nothing, requests that need a token wait, and no query result is written. Waiting requests are released with the new token only after the check passes.
+
+**Transition order on a change of principal.** The tab takes these steps in this order:
+
+1. The session holder enters the state `switching` and stops handing out tokens.
+2. The session gate at the top of the router replaces the protected route tree (the workspace or the platform shell) with a neutral full-page "Your session changed" loading state. It renders nothing from the query cache. Protected components are unmounted before the next step.
+3. The session generation is increased. In-flight queries are cancelled (`queryClient.cancelQueries()`). Requests waiting for a token are rejected with a client "session changed" error and are not retried. Results of requests already sent, including mutations, are discarded when they arrive (7.7.4).
+4. The query cache is cleared (`queryClient.clear()`). Other session-scoped memory is reset: the assistant panel context, unsaved form state, the stored return path and any MFA token.
+5. The tab adopts the new token (from the message, or by refreshing under the Web Lock) and fetches the new principal's "me" view.
+6. It navigates, replacing the history entry, to the home of the new principal's shell: `/dashboard` or `/platform`. It does not keep the previous path, which may name a record of the previous principal.
+7. The gate mounts the protected routes again for the new principal.
+
+If step 5 finds no valid session, the tab follows the sign-out path of 7.8.4.
+
+**Messages.** The `BroadcastChannel` named `g1crm-session` carries only these messages:
+
+| Message | Payload | Sent when |
+|---|---|---|
+| `token` | Message version, access token, its expiry time, principal key | A tab has signed in, or has refreshed and passed check 2 |
+| `signed-out` | Message version | A tab has signed out, or has found that the session ended |
+
+- Nothing else is broadcast: no name, email, role, permission, organization data, CRM record, query data, CSRF value, return path or URL.
+- The principal ID in the key is already the `sub` claim of the access token that the approved OQ3-11 answer shares. The key adds no new data to the channel; it lets a receiving tab decide without an extra API call.
+- Each message is validated on receipt. Malformed or unknown messages are ignored.
+- The channel is same-origin and in memory; nothing reaches storage (7.12.2).
+
+**Residual case.** A tab that misses messages, for example a frozen background tab, keeps using its own access token until that token expires (at most 15 minutes, AUTH-06). During that time it shows only data of its own principal, fetched with that principal's token. Its next refresh runs check 2, and it switches then (RK7-11).
 
 ## 7.9 Organization Isolation and Permission-Aware Rendering
 
 ### 7.9.1 Isolation
 
-- The organization is the session's organization. The SPA has no organization selector, because one user belongs to one organization (FRD open question 5).
+- The organization is the session's organization. The SPA sends no organization identifier (3.1 A1). It has no organization selector and no organization-switching screen. No endpoint in Section 3 offers one, and none is designed here.
+- **This behaviour is provisional (D7-27).** It rests on FRD §20.2 open question 5, "Can a user belong to more than one organization?".
+  - The FRD lists it as an open question with the proposed answer "No in v1 (email is unique on the platform)". The FRD approval note says that open questions keep their proposed answers unless changed later.
+  - FRD §3.2 ("A user belongs to one organization") and the platform-wide unique login email (`uq_credentials__email`, Section 2.3.2) are consistent with that answer.
+  - No Project Owner decision on the question itself is recorded in the FRD or the LLD. This section therefore does not treat one organization per user as approved (G7-8).
+  - If the Project Owner decides otherwise, membership and organization switching need FRD, Section 3 and Section 4 changes before any frontend design.
 - The SPA never includes `organization_id` or other server-controlled fields in a request, because the API rejects them (3.1 A2). Form schemas omit them, and request types do not contain them.
 - All visibility is the API's: lists, search, dashboards, notifications and assistant links contain only what the API returned.
 - The SPA does not filter results itself and never infers that hidden records exist. The one exception is duplicate warnings, which show a count only (D9).
@@ -6678,16 +6739,21 @@ upgrade-insecure-requests
 
 ### 7.12.2 Browser storage
 
+Two kinds of browser storage are distinguished:
+
+- **Browser-managed cookies**, set by the API with `Set-Cookie`: the refresh cookie and the CSRF cookie of 3.5.1. The browser stores and sends them. The SPA does not create, change or delete them.
+- **JavaScript-managed storage**, which the SPA itself would write: `localStorage`, `sessionStorage`, IndexedDB, the Cache API, service workers, and cookies written through `document.cookie`. The SPA uses none of these.
+
 | Data | Where it lives | Never in |
 |---|---|---|
 | Access token, MFA token, one-time token from an email link | JavaScript memory (session holder, page state) | Web storage, IndexedDB, URL after load, logs |
-| Refresh token | `HttpOnly` cookie set by the API | Readable by the SPA |
-| CSRF token | Readable `__Host-` cookie set by the API (D3-11); read only to copy into `X-CSRF-Token` | Any other storage |
+| Refresh token | `HttpOnly` cookie, set by the API and managed by the browser | Readable by the SPA |
+| CSRF token | The readable `__Host-g1_csrf` cookie, set by the API and managed by the browser (3.5.1, D3-11). The SPA reads it only when it sends `POST /auth/refresh` or `POST /auth/logout`, to fill `X-CSRF-Token`, and keeps no copy after that request (7.8.6). | Web storage, IndexedDB, the Cache API, application state (React, TanStack Query, module variables), `BroadcastChannel` messages, logs, URLs. The SPA never writes or deletes the cookie. |
 | API data | TanStack Query memory cache, cleared on sign-out (7.7.4) | Persistent storage; service worker caches |
 | UI preferences | None in v1 | – |
 
 - `localStorage`, `sessionStorage`, IndexedDB, the Cache API and service workers are not used in v1 (D7-15).
-- An ESLint `no-restricted-globals` / `no-restricted-properties` rule (proposed) stops accidental use. Adding storage later requires a reviewed allow-list with no personal data.
+- An ESLint `no-restricted-globals` / `no-restricted-properties` rule (proposed) stops accidental use, including writes to `document.cookie`. Reading `document.cookie` is allowed only in the session holder, for the CSRF value. Adding storage later requires a reviewed allow-list with no personal data.
 
 ### 7.12.3 Sensitive data handling
 
@@ -6784,7 +6850,7 @@ The transport takes a `fetch` function, so tests replace the network without Moc
 
 ### 7.14.4 Frontend acceptance tests
 
-These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-34 has been run; they are the test design.** T-UI-01 to T-UI-06 correspond to tests that already pass in UI Step 1.
+These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-36 has been run; they are the test design.** T-UI-01 to T-UI-06 correspond to tests that already pass in UI Step 1.
 
 | # | Test | Expected | Requirement |
 |---|---|---|---|
@@ -6805,7 +6871,7 @@ These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-34 has be
 | T-UI-15 | Not visible means not found | A 404 detail shows the same text as a missing record | VIS-08 |
 | T-UI-16 | `RecordLink` | `visible: false` is not a link; `label: null` reads "Record not available" | VIS-09, NOTIF-03, D3-26 |
 | T-UI-17 | Duplicate warning | Visible matches as links, hidden matches as a count only | LEAD-07, D9 |
-| T-UI-18 | No storage | After sign-in and use, `localStorage`, `sessionStorage`, IndexedDB and readable cookies hold no token or CRM data | HLD 10.1, FE4 |
+| T-UI-18 | No storage | After sign-in and use, `localStorage`, `sessionStorage`, IndexedDB and the Cache API hold no token or CRM data, and the only cookie readable by script is the API-set CSRF cookie | HLD 10.1, FE4 |
 | T-UI-19 | Fragment removal | After an email link opens, the address bar and history contain no token | 3.8.1, D7-11 |
 | T-UI-20 | CSP enforced | All routes load and work with the 7.12.1 policy, with zero violations, including the mobile menu scroll lock | HLD 10.2, D7-14 |
 | T-UI-21 | AI safe display | HTML, script, image markdown and external links in AI text render as text; no external request is made | AI-C10, §13.4 acceptance |
@@ -6822,6 +6888,8 @@ These extend T-DB, T-API, T-ARCH and T-AUTH. **None of T-UI-07 to T-UI-34 has be
 | T-UI-32 | Follow-up outcome | Closing the editor without a choice sends no outcome | 3.8.18 (FC-3 open) |
 | T-UI-33 | Chunk load failure | A missing lazy chunk offers a reload | 7.16.4 |
 | T-UI-34 | Responsive | Navigation, forms and lists work at 390, 834 and 1440 px and at 200 % zoom | UI-05, D7-21 |
+| T-UI-35 | Cross-tab principal change: tab A is signed in as user X with cached lists open. Tab B signs in as user Y; separately, as a Super Admin; separately, again as X. Also with the channel disabled, so that tab A detects the change only at its own refresh. | For Y and the Super Admin: tab A shows the session-changed state, never renders X's cached data with the new token, clears its cache, and lands on the new principal's shell home. For X again: tab A keeps its data. Requests waiting during the change are not retried. Every channel message contains only the fields listed in 7.8.7. | OQ3-11, FE3, D7-28 |
+| T-UI-36 | CSRF value handling: sign in, refresh and sign out; inspect requests, storage, channel messages and console output | The CSRF value appears only in the `X-CSRF-Token` header of the refresh and logout requests, never in web storage, IndexedDB, the Cache API, a channel message or a log; the SPA never writes `document.cookie` | 3.5.1, D3-11 |
 
 ### 7.14.5 Investigation: HydrateFallback warning
 
@@ -6959,14 +7027,15 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | FRD AI-30, AI-31, AI-38; LLD 3.8.19 | Assistant panel and stream | 7.6.4, 7.7.3 | T-UI-31 |
 | FRD IMP-01, IMP-02; LLD 3.8.15, 3.9.3 | Upload and polling | 7.6.4 | – (module) |
 | FRD AUTH-01 to 13 | Account flows | 7.8 (pending Section 4) | T-UI-19, 26 to 28 |
-| HLD 10.1, ADR-08; LLD 3.5.1, D3-11 | Tokens and CSRF | 7.8, 7.12.2 | T-UI-18 |
+| HLD 10.1, ADR-08; LLD 3.5.1, D3-11 | Tokens and CSRF | 7.8, 7.8.6, 7.12.2 | T-UI-18, 36 |
 | HLD 10.2; LLD 3.10.2 | CSP and same origin | 7.12.1, 7.2 | T-UI-03, 20 |
 | HLD 12.2 | SPA served by Nginx; no frontend container | 7.16.3 | – (Section 8) |
 | HLD 4.5; LLD D3-32 | Streaming, with the answer as one validated block | 7.6.4, 7.11.1 | T-UI-31 |
 | LLD 3.2, 3.3 | Versioning, envelope, data types | 7.6.2, 7.6.5 | T-UI-01, 07 to 09 |
 | LLD 3.9.2, D3-34 | No automatic write retry | 7.7.1, 7.10.1, 7.13.4 | T-UI-29, 30 |
 | LLD 3.10.4, 3.1 A9 | No personal data in URLs | 7.4.4, 7.12.3 | T-UI-22 |
-| LLD OQ3-11 (approved answer) | Tab coordination in the SPA | 7.8.3 | T-UI-27 |
+| LLD OQ3-11 (approved answer) | Tab coordination in the SPA | 7.8.3, 7.8.7 | T-UI-27, 35 |
+| FRD §20.2 open question 5 (proposed answer, no recorded decision) | One organization per user | 7.9.1 (provisional), G7-8 | – |
 | LLD Section 4 draft 4.12, 4.6.6 (proposed) | 401 handling and refresh | 7.8.4 | T-UI-26 |
 | HLD 17.2 ("WCAG in the frontend LLD") | Accessibility design | 7.11 | T-UI-24 |
 
@@ -6988,7 +7057,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | D7-12 | List state in the URL, except `q` | Everything in the URL; nothing in the URL | Shareable lists without personal data in history (3.10.4) | Proposed |
 | D7-13 | Rendering from `MeView.permissions`, record `allowed_actions` and `ai_enabled`; hidden, not disabled; `MeView` refetched on focus and after 403 | Role checks in the SPA | Uses the API's own computation; no duplicated rules | Proposed |
 | D7-14 | The CSP of 7.12.1, with a per-response nonce for runtime `<style>` elements | `style-src 'unsafe-inline'`; no CSP | HLD 10.2; Radix scroll lock needs a style element | Proposed; needs E2E verification and Section 8 |
-| D7-15 | No browser storage of any kind in v1 | Storage for preferences or a cache | FE4; shared computers | Proposed |
+| D7-15 | No JavaScript-managed browser storage in v1: no web storage, IndexedDB, Cache API, service worker or cookie written by the SPA. The API's cookies are managed by the browser, and the SPA reads only the CSRF cookie, to fill `X-CSRF-Token` (7.12.2). | Storage for preferences or a cache | FE4; shared computers | Proposed |
 | D7-16 | No third-party runtime services (analytics, error tracking, replay) in v1 | Add error tracking | Privacy review (PD-3) and CSP | Proposed |
 | D7-17 | In-house restricted renderer for AI text; links only from `record_links` | A general markdown library with plugins disabled | The smallest attack surface; HLD 3 requires HTML and images disabled. The grammar comes from Section 6 (G7-4). | Proposed |
 | D7-18 | Performance budgets (7.15.1); route lazy loading; vendor chunks; a CI size check; the warning limit not raised on its own | Raise `chunkSizeWarningLimit` | Fixes the cause, not the message | Proposed |
@@ -7000,6 +7069,8 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | D7-24 | Unsaved-changes guard (`useBlocker`, `beforeunload`); stale-record dialog with the FRD text | No guard | UI-06; prevents silent data loss | Proposed |
 | D7-25 | Lengths counted in Unicode code points | `String.length` | Matches the API's character counting (3.3.3) | Proposed |
 | D7-26 | Submit disabled while a mutation is pending | Allow resubmission | Double submits create duplicates (D3-34) | Proposed |
+| D7-27 | The organization comes only from the session; no organization selector or switching screen | An organization switcher | Matches the proposed answer to FRD open question 5 and the approved contracts (3.1 A1). Provisional until the Project Owner decides that question (G7-8). | Proposed (provisional) |
+| D7-28 | Cross-tab principal changes follow 7.8.7: the principal key from the "me" endpoints; a check after every refresh before the token is released; unmount, cancel, clear, then fetch and navigate, in that order; only `token` and `signed-out` messages | Read `sub` or `sid` from the access token; rely on broadcasts alone | 7.8.6 forbids decisions from token contents; a refresh can cross sessions without any message; the fixed order prevents a render of the previous principal's cache | Proposed (detail of an approved answer) |
 
 ## 7.19 Open Questions
 
@@ -7029,6 +7100,7 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | G7-5 | LLD Section 3 | No endpoint for CSP violation reports or client error reports | No visibility of client-side failures in production | Accept for v1, or add an endpoint in a Section 3 revision (OQ7-6) | Project Owner |
 | G7-6 | LLD 3.10.2 ("CSP is set on the SPA (Section 7)") and HLD 12.2 (Nginx serves the SPA) | Not a conflict: the policy is defined here, and Nginx delivers it | – | Section 8 configures Nginx with 7.12.1 and 7.16.3 | – |
 | G7-7 | LLD 3.8.18 and FC-3 (open) | The SPA follows 3.8.18 (outcome only on an explicit choice). If FC-3 is rejected, the FRD §13.3 wording would need an unload-time report, which browsers cannot deliver reliably. | KPI 3 accuracy | Decide FC-3; T-UI-32 follows the decision | Project Owner |
+| G7-8 | FRD §20.2 open question 5 and FRD §3.2 | Question 5 ("Can a user belong to more than one organization?") is listed as open, with the proposed answer "No in v1". §3.2 states "A user belongs to one organization" as a field rule. No Project Owner decision on question 5 is recorded in the FRD or the LLD. | The single-organization behaviour of 7.9.1 has no confirmed basis | The Project Owner decides question 5. Until then 7.9.1 is provisional (D7-27). Not resolved here. | Project Owner |
 
 **Other open decisions of Sections 2 and 3 are not changed.** These include D3-20, D3-24, the partial-success part of D3-38, OQ3-3, OQ3-4, PD-1 to PD-7 and FC-1 to FC-3. Where the SPA depends on one, it shows what the API returns and does not choose an outcome.
 
@@ -7048,12 +7120,14 @@ The BRD and FRD set no frontend performance numbers; the BRD's 500 ms p95 applie
 | RK7-8 | The UI shows actions that the API refuses | Medium / low | `allowed_actions` from the API; refetch after 403; the API remains the authority (FE1) |
 | RK7-9 | CRM data left in the browser of a shared computer | Low / medium | No storage; cache cleared on sign-out; `no-store` responses |
 | RK7-10 | Vulnerable npm dependencies | Medium / medium | Lockfile and `npm ci`; `npm audit` in CI; few runtime dependencies; reviewed additions |
+| RK7-11 | A background tab misses session messages and keeps its previous principal for up to 15 minutes | Low / low | It uses only its own principal's token and data; the check after its next refresh; back-forward cache handling (7.8.7); T-UI-35 |
 
 ### 7.21.2 Dependencies
 
 | Item | Status | How Section 7 depends on it |
 |---|---|---|
 | Section 4 (authentication) | Draft, not approved | Every screen; the session holder; account flows; the platform shell |
+| FRD open question 5 (one organization per user) | Proposed answer "No in v1"; no recorded Project Owner decision | The single-organization behaviour of 7.9.1 (D7-27, G7-8) |
 | Section 5 (jobs) | Not started | Email link paths (G7-2); import and export status values are already in Section 3 |
 | Section 6 (AI) | Not started | AI text grammar (G7-4); AI settings disclosure text (ORG-12) |
 | Section 8 (deployment) | Not started | Nginx headers and CSP nonce, SPA fallback, cache headers, signed link path (G7-3), base URL, CI Node version, local TLS (OQ7-9) |
@@ -7097,11 +7171,14 @@ No change to the UI Step 1 code is made by this draft.
 | CSP not weakened | Met: `script-src 'self'` with no exception; any style or CAPTCHA relaxation is a decision request |
 | No mock data | Met: FE12; fixtures only in tests |
 | UI Step 1 preserved | Met: no code change; deviations to address later are listed in 7.22 |
+| Unresolved FRD question not stated as fact (v0.2) | Met: one organization per user is marked provisional (7.9.1, D7-27, G7-8) |
+| CSRF handling consistent (v0.2) | Met: FE4, 7.8.6, 7.12.2 and D7-15 distinguish the browser-managed cookie from JavaScript storage |
+| Cross-tab principal change (v0.2) | Met: detection, gating, transition order and the minimum message set in 7.8.7; OQ3-11 kept; no endpoint or grace period added |
 | No approval claimed | Met: status "Proposed" throughout |
 
 ## 7.24 Approval
 
-**Section:** 7 – Frontend Architecture (v0.1, draft)  
+**Section:** 7 – Frontend Architecture (v0.2, draft)  
 **Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No principle in 7.1, decision in 7.18, answer in 7.19 or resolution in 7.20 is in force until the Project Owner decides it.
 
 | Role | Name | Decision | Date |
