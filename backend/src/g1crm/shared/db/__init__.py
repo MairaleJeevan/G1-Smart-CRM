@@ -1,1 +1,4 @@
-"""Database access infrastructure (declarative base, engine, sessions). No tables or models yet."""
+"""Database access infrastructure (declarative base, mixins, engine, sessions).
+
+Models live in each module's ``repository`` package; ``migrations/env.py`` imports them.
+"""

@@ -36,6 +36,7 @@ from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.schema import CreateIndex, CreateTable
 from sqlalchemy.sql.elements import conv
 
+import g1crm.modules.organization.repository.models  # noqa: F401  (registers the tables)
 from g1crm.shared.db.base import NAMING_CONVENTION, POSTGRES_MAX_IDENTIFIER_BYTES, Base
 
 # --------------------------------------------------------------------------- helpers
@@ -247,9 +248,9 @@ def test_base_metadata_has_no_default_schema() -> None:
     assert Base.metadata.schema is None
 
 
-def test_no_business_tables_are_registered_yet() -> None:
-    """Steps 3A and 3B are infrastructure only. Update this test when models arrive."""
-    assert Base.metadata.tables == {}
+def test_only_the_organization_tables_are_registered() -> None:
+    """Step 3C: the organization module only. Update this test when other modules arrive."""
+    assert set(Base.metadata.tables) == {"organizations", "users", "teams", "pipeline_stages"}
 
 
 # ------------------------------------------------- generated names (the fallback)

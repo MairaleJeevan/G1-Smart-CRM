@@ -61,9 +61,7 @@ from g1crm.shared.settings import Settings
 #         "g1crm.modules.organization.repository.models",
 #         "g1crm.modules.leads.repository.models",
 #     )
-#
-# No business models exist yet: they wait for the approval of LLD Section 2.
-MODEL_MODULES: tuple[str, ...] = ()
+MODEL_MODULES: tuple[str, ...] = ("g1crm.modules.organization.repository.models",)
 
 MIGRATION_APPLICATION_NAME = "g1crm-migrate"
 
