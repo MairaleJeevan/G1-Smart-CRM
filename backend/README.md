@@ -37,8 +37,11 @@ backend/
     ├── test_database.py      # no database needed (mocks; real driver against a closed port)
     ├── test_db_base.py       # no database needed (Base, naming conventions)
     ├── test_migrations_env.py  # no database needed (Alembic config and env.py)
+    ├── test_bootstrap_sql.py # no database needed (static checks of ops/db/bootstrap_roles.sql)
     └── integration/          # REAL PostgreSQL; skipped unless G1CRM_RUN_DB_TESTS=1
 ```
+
+The database role bootstrap script is outside `backend/`, at the repository root: [`ops/db/bootstrap_roles.sql`](../ops/db/bootstrap_roles.sql), documented in [`ops/db/README.md`](../ops/db/README.md). See section 2a.
 
 ## Requirements
 
@@ -69,9 +72,11 @@ Copy-Item .env.example .env
 
 Activate the environment again (`activate.bat` or `Activate.ps1`) in every new terminal.
 
-## 2. Local PostgreSQL (development only)
+## 2. Local PostgreSQL: development database and account (development only)
 
-> **Not production security configuration.** This creates one ordinary local account that owns a local development database. The production design is different and still pending approval (LLD Section 2): separate runtime and migration identities, no table ownership by the runtime identity, and row-level security. Never use these commands or passwords outside your own machine.
+> **Not production security configuration.** This creates one ordinary local account that owns a local development database. The production design is different (LLD Section 2, approved in LLD v1.0): separate runtime and migration identities, no table ownership by the runtime identity, and row-level security. Never use these commands or passwords outside your own machine.
+
+The names below (`g1crm_dev`) are examples. An existing local setup may use other names, for example the development database `g1_smart_crm_dev`. Whatever its name, this development database is **outside** the LLD role model (LLD 2.8.4). It is never the target of the bootstrap script (section 2a), and it is never used for the database security tests.
 
 With Docker (PostgreSQL 16, reachable only from this computer). Choose two passwords and use them in place of `<ADMIN_PASSWORD>` and `<DEV_PASSWORD>`. Do not use quotes or spaces in them.
 
@@ -102,6 +107,26 @@ To start and stop the container later:
 docker start g1crm-postgres
 docker stop g1crm-postgres
 ```
+
+## 2a. Separate database for database integration tests (bootstrap script)
+
+The LLD database tests (T-DB, LLD Section 2.9) and the migrations need the database identities of LLD Section 2.5.1:
+- the login roles `crm_migrate`, `crm_app`, `crm_worker`, `crm_scheduler`, `crm_auth` and `crm_platform`;
+- the NOLOGIN roles `crm_owner`, `crm_tenant` and `crm_fn_*`;
+- a database owned by `crm_owner`.
+
+These are created by the bootstrap script at the **repository root**, `ops/db/bootstrap_roles.sql`, not by the commands in section 2.
+
+| | Development database (section 2) | Bootstrapped database (this section) |
+|---|---|---|
+| Created by | The commands in section 2 | `ops/db/bootstrap_roles.sql`, run by an operator with the server's administrative role |
+| Owner | The development account (for example `g1crm_dev`) | `crm_owner` (NOLOGIN) |
+| Used for | Running the API locally; the current `tests/integration/` connectivity tests | Migrations as `crm_migrate`, row-level security and the T-DB tests (later steps) |
+| Example name | `g1crm_dev` / `g1_smart_crm_dev` | A new, separate name, for example `g1crm_bootstrap_test` |
+
+- The script refuses the development database names. It accepts an existing database only when it is owned by `crm_owner` **and** carries the provenance marker the script writes when it creates it. It never changes the development database. Running it requires the superuser attribute. See `ops/db/README.md` for the operator requirements and for recovery when a run stops between creating the database and marking it.
+- Passwords come from environment variables injected at run time. They are never written in a command, a file or `.env`. See `ops/db/README.md`.
+- **Status:** the script is written and checked statically (`tests/test_bootstrap_sql.py`). It **has not been run**, and running it is a separate, approved step. It is not approved for any environment other than local development while OQ-6 (the managed PostgreSQL service) is open.
 
 ## 3. Run the application
 
