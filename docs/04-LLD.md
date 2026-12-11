@@ -1,11 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.0  
+**Document Version:** 1.1  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
-**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Sections 4–8: not started.
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 4 (v0.1): **draft, proposed for Project Owner review, not approved**. Sections 5–8: not started.
 
 ### Document History
 
@@ -21,6 +21,7 @@
 | 0.8 | 2026-12-11 | Section 2 v0.5: Alembic version table (proposed decision D2-27). `public.alembic_version` is migration metadata, not tenant data: RLS enabled and forced, one `crm_owner` maintenance policy, no privilege for any other role. Migrations reach it only as `crm_owner`; `SET ROLE crm_owner` moves from the start of each revision to `migrations/env.py`, before Alembic reads or creates the table. New Sections 2.3.12 and 2.8.4; T-DB-01, T-DB-11, T-DB-20, T-DB-27 and T-DB-32 updated; T-DB-33 added; checklist item 1c; traceability. Naming inconsistencies N-1 to N-3 recorded with proposed decisions, not resolved (Section 2.11.5). See Section 2.0.2. Sections 1 and 3 unchanged. |
 | 0.9 | 2026-12-11 | Finalization review of Sections 2 and 3 on the project owner's instruction. Technical recommendations are recorded as **Project Owner Accepted**; no sign-off by the Principal Architect, Principal Database Architect (Database Owner), Technical Lead, Security Reviewer, Product Owner or Privacy / Legal is assumed. Section 2 v0.6: decision status register (2.14.1); D2-27, AD-1, AD-2, R-1 to R-10 accepted; naming items N-1 to N-3 resolved with explicit names for composite foreign keys, unique constraints and indexes (2.1.2 rule and examples, 2.3, 2.6.2 and T-DB-11 reconciled); Section 3 gaps G3-1, G3-3, G3-6, G3-7 and G3-8 and observation X-5 applied to the schema and functions; `ix_organizations__status_due` added to the index allow-list; `imports` column grant completed; T-DB-34 added. Section 3 v0.8: decision status register (3.13.1); D3-27 changed to the HLD 10.2 option (the worker reads the CSV header); EXP-API-01, IMP-API-01/02 and the AUTH flows updated for the resolved gaps; T-API-66 to T-API-68 added. Product decisions (PD-1 to PD-7, FC-1 to FC-3, D3-20, D3-24, the partial-success part of D3-38, OQ-4, OQ3-3, OQ3-4) remain decision requests with interim defaults. See Sections 2.0.1 and 3.0.1. Section 1 unchanged. |
 | 1.0 | 2026-12-11 | **Governance and approval.** Project governance decision: the Project Owner is the sole approving authority; there are no separate mandatory external approvers or reviewers. Section 2 (v0.6) and Section 3 (v0.8) are approved by the Project Owner on 2026-12-11, subject to the open decision requests in Sections 2.14.1 and 3.13.1. The external reviewer sign-offs in Sections 1.19, 2.16 and 3.16 are marked **Not applicable**. Status and approval tables (2.14.1, 2.16, 3.13.1, 3.16) and the current-status statements are updated to match. No reviewer names or signatures are recorded. **No technical content changed:** architecture, database design, RLS, roles, grants, functions, API contracts, security requirements, tests and open decision requests are unchanged; every open decision request stays open, now decided by the Project Owner. Section 1 is also approved by the Project Owner on 2026-12-11; its content is unchanged and the approved refinements R-1 to R-15 and X-1 to X-6 (Sections 2.15 and 3.15) take precedence over it until they are folded in. Section version numbers (Section 2 v0.6, Section 3 v0.8) are unchanged. |
+| 1.1 | 2026-12-11 | **Section 4 draft (v0.1): authentication and session design**, proposed for Project Owner review; **not approved**. Sections 1 to 3 unchanged. Section 4 records the gaps (G4-1 to G4-8), proposed Section 1 refinements (R-16 to R-19) and inconsistencies (Y-1 to Y-12) it finds in the approved sections, without applying them. |
 
 ### Approval Authority (v1.0)
 
@@ -41,7 +42,7 @@
 | 1 | Backend package architecture | **Approved** by the Project Owner, 2026-12-11; refinements R-1 to R-15 and X-1 to X-6 take precedence until folded in |
 | 2 | Database schema, row-level security, roles and functions | **Approved (v0.6)** by the Project Owner, 2026-12-11; open decision requests in 2.14.1 |
 | 3 | API contracts | **Approved (v0.8)** by the Project Owner, 2026-12-11; open decision requests in 3.13.1 |
-| 4 | Authentication and session design | Not started |
+| 4 | Authentication and session design | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 5 | Background jobs | Not started |
 | 6 | AI: prompts, schemas, tools, client policy, evaluation | Not started |
 | 7 | Frontend architecture | Not started |
@@ -4856,3 +4857,1066 @@ These are not caused by Section 3. They are recorded so that the owners of Secti
 | Security Reviewer | – | Not applicable: no separate approver (v1.0) | – |
 | Database owner (Principal Database Architect) | – | Not applicable: no separate approver (v1.0) | – |
 | Product Owner | – | Not applicable: no separate approver (v1.0); product decisions are taken by the Project Owner | – |
+
+---
+
+# 4. Authentication and Session Design
+
+**Section version:** 0.1 (draft)  
+**Status:** **Proposed. Not approved.** Awaiting review by the Project Owner, the sole approving authority. Nothing in this section is in force until the Project Owner approves it. Every decision in it is a proposal (Section 4.17).  
+**Scope:** how organization users and Super Admins are registered, verified, authenticated and kept signed in, and how sessions are created, checked, rotated and ended. Covers the `identity` module, its use of the `crm_auth`, `crm_app`, `crm_worker` and `crm_platform` database identities, the `auth.*` functions, rate limiting, lockout, security events, error contracts, concurrency, tests and traceability.  
+**Authority:** BRD v1.2, FRD v1.2, HLD v1.1 and LLD Sections 1 to 3 (approved, LLD v1.0) are authoritative. This section implements the approved API contracts of Section 3 (3.5, 3.8.1, 3.8.2) and the approved database design of Section 2 (2.3.2, 2.5.4). It does not change them. Where it needs something they do not provide, the need is recorded as a gap (Section 4.19) or a proposed refinement, not applied.  
+**Not in scope:** Python code, migrations, SQL execution, the email delivery service, the CAPTCHA provider, the SPA (Section 7), deployment and secret distribution (Section 8), the job runner itself (Section 5).  
+**Sections 1, 2 and 3 are not modified.** Changes this section needs in them are listed in Sections 4.19 and 4.21.
+
+## 4.0 Change Log
+
+| Version | Date | Summary |
+|---|---|---|
+| 0.1 | 2026-12-11 | First draft for Project Owner review. Detailed authentication and session design; flows and sequence diagrams; database interaction and transaction boundaries; rate limiting and lockout; security events; error contracts; concurrency; tests T-AUTH-01 to T-AUTH-52; decision register D4-1 to D4-24; open questions OQ4-1 to OQ4-10; gaps G4-1 to G4-8 in Section 2 function specifications; proposed Section 1 refinements R-16 to R-19; self-review with inconsistencies Y-1 to Y-12. No approved section is changed. |
+
+## 4.1 Design Principles
+
+| # | Principle | Source |
+|---|---|---|
+| AU1 | **Tokens prove identity only.** The access token carries the principal ID, the session ID and the expiry. It carries no role, team, organization, status, permission or principal kind. Everything that decides access is read from the database on every request. | FRD VIS-11; HLD 4.2, 10.1; Section 3.5.1 |
+| AU2 | **No RLS bypass for authentication.** Pre-authentication lookups go only through the `auth.*` `SECURITY DEFINER` functions of Section 2.5.4, executed by the identity that Section 2 grants them to. No login role reads an `auth` table directly. | HLD 6.4; Section 2.5.4 |
+| AU3 | **Session creation is linked to the status check.** A session is created only inside the `crm_app` (or `crm_platform`) transaction that has just read the user's (or Super Admin's) status under a `FOR SHARE` lock, and only from a fresh, unconsumed, successful login attempt. | Section 2.5.4 (C8), AD-2 |
+| AU4 | **Organization and platform authentication are separate.** Super Admins are a different principal kind, with their own tables, database identity (`crm_platform`), session rules (MFA, 8 hours) and audit (`platform_audit`). A session of one kind is refused on every route of the other. | FRD PLAT-06, AUTH-12; HLD 6.5 |
+| AU5 | **No account enumeration.** Every unauthenticated flow that takes an email address answers identically whether or not the address exists, and does comparable work in both cases. | FRD AUTH-01a, AUTH-04, AUTH-08, AUTH-09 |
+| AU6 | **Secrets are never stored or logged in clear.** Passwords are stored only as Argon2id hashes; refresh tokens and one-time tokens only as SHA-256 hashes; TOTP secrets only as ciphertext. None of them, nor any access token, appears in a log, a job payload, an audit entry or a URL sent to the server. | FRD AUTH-03, AUD-04; HLD 10.4; Section 2.3.2, 2.3.11 |
+| AU7 | **Every security-relevant event is recorded** in `security_events` (organization users) or `platform_audit` (Super Admins), in the same transaction as the change where one exists. | FRD AUD-04, PLAT-07 |
+| AU8 | **Fail closed.** Any error while checking a token, a session, a status or a lock refuses the request. No path grants access when a lookup fails. | BRD §7 Security |
+
+## 4.2 Authentication Architecture
+
+### 4.2.1 Components
+
+```mermaid
+flowchart LR
+    SPA[SPA: access token in memory] -->|Bearer / cookies| NG[Nginx: TLS, limit_req, X-Real-IP]
+    NG --> APIC
+    subgraph APIC[api container]
+      DEPS[api.deps: authenticate, build context]
+      IDR[identity api router]
+      IDS[identity service]
+      PW[identity domain: password policy, Argon2id, TOTP, token formats]
+      AL[identity repository: auth_lookup via crm_auth]
+      AT[identity repository: auth_tenant via crm_app unit of work]
+      PLP[PlatformLoginPort implemented by platform module, crm_platform unit of work]
+    end
+    APIC --> PGA[(PostgreSQL: auth.* functions)]
+    APIC --> PGT[(PostgreSQL: tenant tables under RLS)]
+    APIC --> JOBS[(jobs table)]
+    W[worker: email.send, identity.purge_expired] --> PGA
+    W --> MAIL[Email provider]
+    IDS --> CAP[CAPTCHA provider]
+```
+
+| Component | Responsibility | Database identity |
+|---|---|---|
+| `g1crm.api.deps` | Verifies the access token, loads the session (`auth.get_session`), opens the tenant or platform unit of work, loads the principal state, builds the context (Section 4.6.5). | `crm_auth`, then `crm_app` or `crm_platform` |
+| `identity` module, `api` | Routers of Section 3.8.1 and ME-API-03. Cookie and CSRF handling. | – |
+| `identity` module, `service` | `IdentityService`, `SessionService` (R-11). Orchestrates every flow in 4.6. | – |
+| `identity` module, `domain` | Password policy and normalization, Argon2id wrapper, refresh and one-time token generation and hashing, JWT encoding and checks, CSRF token, TOTP verification. Pure code; no I/O except the hashing thread pool. | – |
+| `identity` module, `repository/auth_lookup.py` | Calls the `auth.*` functions granted to `crm_auth` (Section 2.5.4) through the `auth_engine`. | `crm_auth` |
+| `identity` module, `repository/auth_tenant.py` | Calls the `auth.*` functions granted to `crm_app` (`create_session`, `email_is_registered`, `create_user_credential`, `set_password`, `revoke_user_sessions`, `set_login_email`, `delete_invited_credential`, `set_pending_email`) on the request's unit-of-work session. | `crm_app` |
+| `identity` module, `jobs.py` | `email.send` handlers for the token purposes and `identity.purge_expired`. Calls `auth.issue_one_time_token`, `auth.get_pending_email`, `auth.purge_expired`. | `crm_worker` |
+| `identity` module, `handlers.py` | `UserDeactivated` → `auth.revoke_user_sessions(…, 'user_deactivated')`; `OrganizationClosureRequested` → revoke the sessions of every non-admin user (`'org_closed'`). | `crm_app` (same transaction as the change) |
+| `PlatformLoginPort` (R-18) | Declared in `identity`, implemented in `platform`: Super Admin status read, `auth.create_platform_session`, platform audit entries for login, logout and failed login. | `crm_platform` |
+| `audit` module | Records `security_events` (R-16: `AuditService.record_security_event`†). | `crm_app` |
+| `organization` module | User and organization status reads, user activation and email update; `IdentityPort` declared here and implemented by identity (R-17). | `crm_app` |
+
+### 4.2.2 Database identities used by authentication
+
+All of these are defined in Section 2.5.1; this section adds none.
+
+| Identity | Container | What authentication uses it for |
+|---|---|---|
+| `crm_auth` | api | `find_login_credential`, `record_login_attempt`, `ip_attempt_count`, `rotate_refresh_token`, `get_session`, `revoke_session`, `consume_one_time_token`, `reset_password`, `get_mfa_secret`, `mark_totp_step`. No table privilege. |
+| `crm_app` | api | The status-check and session-creation transaction (`auth.create_session`); every organization-scoped write (users, security events, audit entries, jobs) and the `crm_app` `auth.*` functions listed in 4.2.1. Always with `app.org_id` set, and `app.user_id` set where a user is known. |
+| `crm_platform` | api | Super Admin status read, `auth.create_platform_session`, `platform_audit` inserts; the CLI's `create_platform_credential` and `set_mfa_secret` (PLAT-01). |
+| `crm_worker` | worker | `issue_one_time_token`, `get_pending_email`, `purge_expired`; reading recipient names and addresses under RLS for emails. |
+
+The api container therefore holds three connection pools (`crm_app`, `crm_auth`, `crm_platform`), as R-10 and A-15 already state. The `crm_auth` and `crm_platform` pools are small (proposed 2 to 5 connections each; Section 8 sets the numbers).
+
+### 4.2.3 Request lifecycle
+
+Every request passes the stages below in this order. The order is the order of checks of Section 3.4, specialised for authentication.
+
+| # | Stage | Where | Result on failure |
+|---|---|---|---|
+| 1 | TLS, HSTS, per-IP `limit_req` | Nginx | 429 `rate_limited` |
+| 2 | Correlation ID, security headers, `Cache-Control: no-store` | middleware | – |
+| 3 | Route classification: public (3.5.3), CRM (`/api/v1/…`) or platform (`/api/v1/platform/…`) | router dependency | – |
+| 4 | Public routes: CSRF check where required (refresh, logout), content type `application/json` | identity router | 403 `csrf_failed`; 415 |
+| 5 | Bearer token: signature, `kid`, `alg`, `iss`, `aud`, `typ = access`, `exp` | `api.deps` | 401 `authentication_required` |
+| 6 | Session: `auth.get_session(sid)` as `crm_auth`; exists, not revoked, not expired, principal equals `sub` | `api.deps` | 401 `authentication_required` |
+| 7 | Principal kind matches the route (user → CRM, platform_user → platform) | `api.deps` | 403 `permission_denied` |
+| 8 | Unit of work: `crm_app` with `app.org_id` = session organization and `app.user_id` = user (CRM); or `crm_platform` (platform) | `api.deps` | 500 on database error |
+| 9 | Principal state under RLS: user `status`, `role`, `team_id`, `timezone`; organization `status`, settings; team members; viewer scope (R-1). Platform: `platform_users.status`. | organization `UserDirectory` / `PlatformLoginPort` | 401 `authentication_required` |
+| 10 | Context: `ContextFactory.for_user` or `for_platform` | `api.deps` | 401 (factory refusal) |
+| 11 | Handler → service → repository; commit or roll back | module | per Section 3.4 |
+
+Stages 6 and 8 use two different connections (`crm_auth`, then `crm_app`). A revocation that commits between stage 6 and the end of the request does not affect that request; it affects the next one. This is the "next request" rule of FRD VIS-11 and AUTH-10 (Section 4.13, case C-3).
+
+## 4.3 Credentials and Password Handling
+
+### 4.3.1 Password policy (FRD AUTH-03)
+
+| Rule | Design |
+|---|---|
+| Normalization | The password is normalized to Unicode NFKC before the policy check and before hashing, on every path that sets or verifies a password (D4-4). |
+| Length | 10 to 256 characters after normalization. The upper bound limits hashing cost (Section 3.8.1 login: 1–256). |
+| Composition | At least one letter (Unicode category `L*`) and at least one decimal digit (Unicode category `Nd`). No other composition rule. |
+| Forbidden characters | NUL and other control characters (Section 3.3.3 text rule). |
+| Not allowed | A new password equal to the current one (ME-API-03). |
+| Not in v1 | Breached-password list check, password expiry, password history (OQ4-2). |
+| Where checked | `identity.domain.passwords` only. Every path that sets a password (signup, reset, accept invitation, change password) calls the same function. |
+
+Error contract: a policy failure is 422 `validation_failed` with `details[].code` `password_too_short`, `password_too_long`, `password_needs_letter` or `password_needs_digit` on the password field. These four detail codes are additions to the Section 3.4 detail-code list (Y-9). The message never repeats the password.
+
+### 4.3.2 Hashing (Argon2id)
+
+| Parameter | Value (D4-3) | Note |
+|---|---|---|
+| Algorithm | Argon2id, version 0x13 | `ck_credentials__argon2id` requires `$argon2id$` (Section 2.3.2) |
+| Memory | 64 MiB (`m = 65536`) | RFC 9106 second recommended option |
+| Iterations | 3 (`t = 3`) | |
+| Parallelism | 4 (`p = 4`) | |
+| Salt | 16 random bytes per hash | Encoded in the PHC string |
+| Tag | 32 bytes | |
+| Pepper | None (D4-3) | A pepper would need a key that every hash depends on; key loss would lock out every user. |
+
+- **Execution.** Hashing and verification are CPU- and memory-bound and must not block the event loop (HLD 4.1). They run in a dedicated thread pool with at most 4 concurrent operations per API process (256 MiB peak). A request that waits more than 2 seconds for a slot gets 429 `rate_limited` with `Retry-After: 1` (D4-3). This bounds memory and turns a hashing flood into refusals, not an outage.
+- **Target cost.** 150 to 400 ms per hash on the production host. If measurement (Section 8 load test) shows otherwise, `t` is adjusted first, then `m`; the change is recorded in this table.
+- **Dummy verification.** When no credential exists, or it has no password (invited, not yet accepted), the service verifies the submitted password against a fixed dummy hash created at start-up with the same parameters, so the response time does not reveal whether the account exists (Section 2.5.4 step 2).
+- **Parameter upgrade.** When the stored hash uses older parameters, a rehash after successful login needs an `auth` function that replaces the hash without ending sessions. Section 2 has none (G4-5). Until one exists, parameters are not raised after the first production deployment without a planned migration.
+- **Comparison.** Argon2 verification is constant-time in the library. All other secret comparisons (CSRF token, token hashes in application code) use `hmac.compare_digest`.
+
+### 4.3.3 Where password checks happen
+
+| Flow | Check | Counts toward lockout (AUTH-05) |
+|---|---|---|
+| Login (AUTH-API-04) | Verify against `find_login_credential` hash | Yes |
+| Super Admin MFA (AUTH-API-05) | TOTP, not a password | Yes, a wrong code counts (D3-10) |
+| Change password (ME-API-03), change email (AUTH-API-11), closure request (ORG-API-07) | Current password re-entry | Yes (D4-10) |
+| Reset password, accept invitation, signup | New password only (policy check) | No |
+
+## 4.4 Tokens
+
+### 4.4.1 Token catalogue
+
+| Token | Format | Lifetime | Where it lives | Stored on the server |
+|---|---|---|---|---|
+| Access token | JWT, HS256 | 15 minutes (AUTH-06) | SPA memory; `Authorization: Bearer` | No (stateless; checked against the session row on every request) |
+| MFA token | JWT, HS256, `aud = g1crm-mfa`, `typ = mfa` | 120 seconds | SPA memory, between AUTH-API-04 and 05 | No; it names a login attempt that is single-use in the database |
+| Refresh token | 32 random bytes, base64url (43 characters) | 7 days, rotated on every use; Super Admin: never beyond the 8-hour session end | Cookie `__Secure-g1_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth/refresh`) | SHA-256 in `auth.refresh_tokens` |
+| CSRF token | `base64url(session_id) "." base64url(HMAC-SHA-256(csrf_key, "csrf" ‖ session_id))` | Life of the session | Cookie `__Host-g1_csrf` (`Secure; SameSite=Strict; Path=/`, readable by the SPA); `X-CSRF-Token` header | No (recomputed) |
+| One-time tokens (verification, reset, invitation, email change) | 32 random bytes, base64url (43 characters) | 24 h, 1 h, 7 days, 24 h (Section 2.3.2) | Email link fragment `#token=…`, then request body | SHA-256 in `auth.one_time_tokens` |
+
+All random values come from the operating system CSPRNG (`secrets.token_bytes`).
+
+### 4.4.2 Access token claims
+
+| Claim | Value | Checked |
+|---|---|---|
+| header `alg` | `HS256` (exactly; `none` and every other value refused) | Yes |
+| header `kid` | Key ID in the active key set | Yes; unknown → 401 |
+| `iss` | `g1crm` | Yes |
+| `aud` | `g1crm-api` | Yes |
+| `typ` | `access` | Yes |
+| `sub` | Principal ID (user ID or platform user ID) | Must equal the session's principal |
+| `sid` | Session ID | Looked up with `auth.get_session` |
+| `iat`, `exp` | Issue and expiry times; `exp = iat + 900` | 10 seconds leeway on `exp` and `iat` (D4-5) |
+
+No other claim is issued. No claim other than `sid` and `sub` is used for any decision (AU1). Claims are not encrypted, so nothing confidential is put in them.
+
+### 4.4.3 Signing keys
+
+- Keys are 256-bit random secrets from the secret store (HLD 10.4), loaded at start-up into a key set: one **active** key (signs) and up to two **previous** keys (verify only).
+- Rotation: add a new key as active, keep the old key as previous for at least 15 minutes plus leeway (the longest access-token life), then remove it. MFA tokens (120 seconds) are covered by the same window.
+- A suspected key compromise: remove the key immediately. Every token it signed is then refused (401), and users refresh to obtain new tokens, which still requires a valid refresh token and session.
+- The CSRF HMAC key and the IP-hash key (A-14) are separate secrets with the same rotation rules. Rotating the IP-hash key only resets per-IP counting.
+
+### 4.4.4 MFA token
+
+- Issued by AUTH-API-04 when the principal is a Super Admin and the password check passed. Claims: `iss`, `aud = g1crm-mfa`, `typ = mfa`, `sub` (platform user ID), `att` (login attempt ID), `iat`, `exp = iat + 120`.
+- It authorizes exactly one thing: a TOTP check for that attempt. It is never accepted as an access token (`aud` and `typ` differ), and an access token is never accepted as an MFA token.
+- Replay is stopped in the database: `auth.create_platform_session` consumes the attempt (`consumed_at`) and requires it to be less than 2 minutes old; `auth.mark_totp_step` refuses a step not greater than the last one used (Section 2.5.4).
+
+### 4.4.5 CSRF token
+
+- Issued with every new session and every refresh (the value depends only on the session ID, so it does not change on refresh).
+- Required as `X-CSRF-Token` on `POST /auth/refresh` and `POST /auth/logout` (HLD 10.1, D3-11). The check: the header equals the `__Host-g1_csrf` cookie (double submit), the HMAC is valid, and the embedded session ID is the session being refreshed or logged out.
+- For logout the session ID comes from the access token. For refresh it is known only after `auth.rotate_refresh_token` returns; the binding is therefore checked after rotation, and a mismatch revokes the session (D4-12). G4-3 proposes checking it inside the function instead.
+- Other endpoints need no CSRF token: they require the bearer header, which a browser never adds to a cross-site request. Public JSON endpoints refuse every content type except `application/json` (415), so a cross-site HTML form cannot reach them (login CSRF).
+
+## 4.5 Sessions
+
+### 4.5.1 Session model
+
+A session is one row of `auth.sessions` (Section 2.3.2): one login on one device, the token family of HLD 10.1. Its refresh tokens are rows of `auth.refresh_tokens`.
+
+| Property | Organization user | Super Admin |
+|---|---|---|
+| Created by | `auth.create_session` (`crm_app`) | `auth.create_platform_session` (`crm_platform`) |
+| Requires | Successful attempt < 2 min old, unconsumed, credential in `current_org_id()` / `current_user_id()` | Successful attempt < 2 min old, unconsumed, TOTP step marked < 2 min ago |
+| `expires_at` | 7 days from login, moved to 7 days from each refresh (sliding) | 8 hours from login, never extended (AUTH-12) |
+| `mfa_verified_at` | Empty | Set (`ck_sessions__platform_mfa`) |
+| `organization_id` | The user's organization | Empty |
+| Refresh token expiry | 7 days | `min(7 days, session expires_at)` |
+| Checked on every request | `auth.get_session` + user and organization status (4.6.5) | `auth.get_session` + `platform_users.status` |
+
+`last_used_at` is updated by `rotate_refresh_token` only, not on every request (D4-11): a per-request write would add a write to every read request.
+
+### 4.5.2 Session states and revocation reasons
+
+```mermaid
+stateDiagram-v2
+    [*] --> Active: create_session / create_platform_session
+    Active --> Active: rotate_refresh_token (ok)
+    Active --> Revoked: logout, password change/reset, admin revoke, token reuse, user deactivated, org closed
+    Active --> Expired: now > expires_at
+    Revoked --> [*]: purge after 1 day
+    Expired --> [*]: purge after 1 day
+```
+
+| `revoke_reason` (Section 2.3.2) | Trigger | Function and identity | Security event |
+|---|---|---|---|
+| `logout` | AUTH-API-07 | `auth.revoke_session` (`crm_auth`) | `logout` |
+| `password_change` | ME-API-03: all sessions except the current one | `auth.set_password(…, keep_session_id)` (`crm_app`) | `password_changed` |
+| `password_reset` | AUTH-API-09: all sessions | `auth.reset_password` (`crm_auth`) | `password_reset` |
+| `admin_revoke` | USR-API-12 (ORG-11) | `auth.revoke_user_sessions` (`crm_app`) | `session_revoked` |
+| `token_reuse` | A rotated refresh token presented again (AUTH-06) | `auth.rotate_refresh_token` returns `reused` (`crm_auth`) | `session_revoked` (details `{"reason": "token_reuse"}`) |
+| `user_deactivated` | USR-API-08 → `UserDeactivated` handler | `auth.revoke_user_sessions` (`crm_app`, same transaction) | `user_deactivated` (written by the organization module) |
+| `org_closed` | ORG-API-07 → `OrganizationClosureRequested` handler, non-admin users | `auth.revoke_user_sessions` per user (`crm_app`, same transaction) | `session_revoked` per user (details `{"reason": "org_closed"}`) |
+
+Suspension (PLAT-04) revokes nothing directly. The next request of each user is refused (401, AUTH-10); the next refresh revokes the session because the organization is not active (Section 3 AUTH-API-06). After reactivation, users log in again (D4-13).
+
+### 4.5.3 Revocation is effective on the next request
+
+Every request checks the session row (stage 6) and the current statuses (stage 9). A revoked session, a deactivated user or a suspended organization is therefore refused on the very next request, whatever the access token's remaining life (FRD VIS-11, AUTH-10). No token blacklist is needed.
+
+## 4.6 Flows
+
+Notation in diagrams: `A` = `crm_auth`, `T` = `crm_app` transaction (with the `app.org_id` and `app.user_id` named), `P` = `crm_platform` transaction, `W` = worker (`crm_worker`). Each `T` and `P` box is one transaction; separate boxes are separate transactions.
+
+### 4.6.1 Organization signup (AUTH-01, AUTH-01a, AUTH-01b; AUTH-API-01)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as identity service
+    participant CAP as CAPTCHA provider
+    participant A as crm_auth
+    participant T as crm_app transaction
+    C->>API: POST /auth/signup
+    API->>API: schema + password policy (422)
+    API->>CAP: verify captcha_token (422 captcha_failed)
+    API->>A: auth.find_login_credential(email)
+    alt email already registered (user principal)
+        API->>API: dummy Argon2id hash (equal work)
+        API->>T: org = credential org, user = credential user
+        T->>T: INSERT jobs email.send {purpose: signup_account_exists, user_id}
+        T-->>API: COMMIT
+    else email already registered (platform principal)
+        API->>API: dummy Argon2id hash; no email (G4-6)
+    else new email
+        API->>API: new org_id, user_id (UUIDv7); Argon2id hash
+        API->>T: org = new org_id, user = new user_id
+        T->>T: sec.create_organization(fields)  [active, trial AI limit]
+        T->>T: INSERT users (org_admin, status active)
+        T->>T: auth.create_user_credential(user_id, email)
+        T->>T: auth.set_password(user_id, hash, NULL)
+        T->>T: INSERT pipeline_stages (defaults, OPP-01)
+        T->>T: INSERT audit_entries (organization create, user create)
+        T->>T: INSERT jobs email.send {purpose: email_verification, user_id}
+        T-->>API: COMMIT
+    end
+    API-->>C: 202 {"status": "accepted"} (identical)
+```
+
+- **Identical response.** Both branches return the same 202 body and headers. Both perform one Argon2id operation, so the dominant cost is equal (AU5). Residual timing difference (one transaction with one insert versus one with several) is accepted (RK4-7).
+- **Race.** Two signups with the same new email: the second `auth.create_user_credential` fails on `uq_credentials__email`. That transaction is rolled back (nothing is created) and the service continues as in the "already registered" branch: it looks the credential up again and enqueues the notice. The response is still 202.
+- **User status.** The signup user is created `active` with `activated_at = now()`. Login is blocked until the email is verified (`email_verified_at`), not by the user status (D4-6).
+- **Context.** The transaction uses the authentication context of R-16 (organization = new ID, user = new ID). `sec.create_organization` requires `id = current_org_id()` (Section 2.5.6).
+- **Trial AI limit** comes from `platform.platform_settings`, read by `sec.create_organization` itself (Section 2.3.3). Its value is still a placeholder (FRD open question 4).
+- **Job payloads** carry the purpose and the user ID only (Section 2.3.11).
+- **CAPTCHA.** The provider is not chosen (HLD 18 item 6). The verification call sends the token and the client IP to that provider; this is a privacy dependency (Section 4.20).
+
+### 4.6.2 Email verification and resend (AUTH-02; AUTH-API-02, AUTH-API-03)
+
+```mermaid
+sequenceDiagram
+    participant W as worker (crm_worker, org of job)
+    participant M as Email provider
+    participant C as Client
+    participant API as identity service
+    participant A as crm_auth
+    W->>W: raw = random 32 bytes; hash = SHA-256(raw)
+    W->>W: auth.issue_one_time_token('email_verification', user_id, hash)
+    W->>W: read users.email, full_name (RLS)
+    W->>M: send link https://…/verify-email#token=raw
+    C->>API: POST /auth/verify-email {token}
+    API->>API: format check (43 chars base64url)
+    API->>A: auth.consume_one_time_token('email_verification', SHA-256(token))
+    A-->>API: principal, organization (email_verified_at set, token used)
+    API-->>C: 204
+```
+
+- An unknown, used or expired token gives 422 `invalid_token`, one code for all three (Section 3.4).
+- Issuing a new token invalidates earlier unused tokens of the same purpose (Section 2.3.2), so "resend" is safe and only the newest link works.
+- **Resend (AUTH-API-03):** CAPTCHA, then `auth.find_login_credential(email)` (`crm_auth`). Only if the credential exists, is a `user` principal and is not verified, a `crm_app` transaction with that organization and user enqueues `email.send {purpose: email_verification}`. In every case the response is 202 with the same body.
+- No security event is recorded for verification (it is not in AUD-04).
+
+### 4.6.3 Organization user login (AUTH-04, AUTH-05, AUTH-10; AUTH-API-04)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as identity service
+    participant A as crm_auth
+    participant T as crm_app transaction (org and user of the credential)
+    C->>API: POST /auth/login {email, password}
+    API->>A: auth.ip_attempt_count(ip_hash, now - 15 min)
+    alt over the per-IP threshold
+        API-->>C: 429 rate_limited
+    end
+    API->>A: auth.find_login_credential(email)
+    API->>API: Argon2id verify (dummy if no row or no hash)
+    API->>API: ok = password correct AND verified AND not locked (D4-1)
+    API->>A: auth.record_login_attempt(credential_id or NULL, ip_hash, ok)
+    A-->>API: attempt_id, locked_until
+    alt not ok
+        opt credential exists
+            API->>T: INSERT security_events (login_failed; lockout if newly locked)
+        end
+        API-->>C: 401 invalid_credentials, or 403 email_not_verified (correct password, unverified, not locked)
+    else ok
+        API->>T: SELECT users … FOR SHARE; SELECT organizations … FOR SHARE
+        alt user not active, org suspended/closed, or closing and not Org Admin
+            T->>T: INSERT security_events (login_failed, reason account_inactive)
+            API-->>C: 403 account_inactive
+        else allowed
+            T->>T: auth.create_session(attempt_id, SHA-256(refresh), now + 7 days)
+            T->>T: INSERT security_events (login)
+            T-->>API: COMMIT
+            API-->>C: 200 LoginResult; Set-Cookie refresh + csrf
+        end
+    end
+```
+
+Rules:
+
+1. **Order of outcomes.** The password is always verified (or the dummy hash) before any status is revealed. Then:
+   - unknown email, wrong password, or a locked account (even with the correct password) → 401 `invalid_credentials` (AUTH-04, AUTH-05, D3-9);
+   - correct password, not locked, email not verified → 403 `email_not_verified` (AUTH-02);
+   - correct password, verified, not locked, but user or organization not allowed → 403 `account_inactive` (AUTH-10, ORG-20);
+   - otherwise → session.
+2. **Attempt recording (D4-1).** `succeeded = true` is recorded only when the password is correct, the email is verified and the account is not locked. Every other case is recorded as `false`. Consequences: `auth.create_session` (which requires a successful attempt) can never be reached for an unverified or locked account, even through a coding error; and repeated attempts on an unverified account count toward lockout.
+3. **Lockout.** `auth.record_login_attempt` locks the credential for 15 minutes after the 5th failure within 15 minutes (AUTH-05). The 6th attempt is refused even with the correct password (FRD acceptance criterion; T-AUTH-08). Lock details: Section 4.10.
+4. **Platform principals** on this endpoint: after a successful password check the response is the MFA challenge of 4.6.4; no session is created here.
+5. **Response.** `LoginResult` (Section 3.8.1): `access_token`, `expires_in: 900`, `user: MeView` (including `role` and `permissions`, AUTH-04), `organization: OrganizationSummary`. The values come from the rows read under `FOR SHARE` in the same transaction. They are for display; they are not in the token.
+6. **Cookies.** `Set-Cookie` for the refresh token and the CSRF token, attributes as in 4.4.1. They are set only after the transaction commits.
+7. **Identity per step** is the table of Section 2.5.4 ("Login sequence for organization users"); this flow adds the per-IP check and the attempt-success rule.
+
+### 4.6.4 Super Admin login and MFA (AUTH-12, PLAT-07; AUTH-API-04, AUTH-API-05)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as identity service
+    participant A as crm_auth
+    participant P as crm_platform transaction (PlatformLoginPort)
+    C->>API: POST /auth/login {email, password}
+    API->>A: ip_attempt_count; find_login_credential(email)
+    API->>API: Argon2id verify; ok = correct AND not locked
+    API->>A: record_login_attempt(credential, ip_hash, ok) → attempt_id
+    alt not ok
+        API->>P: INSERT platform_audit (login_failed)
+        API-->>C: 401 invalid_credentials
+    else ok
+        API-->>C: 200 {mfa_required: true, mfa_token(att = attempt_id), expires_in: 120}
+        C->>API: POST /auth/mfa {mfa_token, code}
+        API->>API: verify mfa_token (aud g1crm-mfa, typ mfa, exp)
+        API->>A: auth.get_mfa_secret(platform_user_id) → ciphertext, key_version
+        API->>API: decrypt (AES-256-GCM); TOTP check, window ±1 step
+        alt wrong code
+            API->>A: record_login_attempt(credential, ip_hash, false)
+            API->>P: INSERT platform_audit (login_failed, reason mfa)
+            API-->>C: 401 invalid_mfa
+        else right code
+            API->>A: auth.mark_totp_step(platform_user_id, step) (refuses reuse)
+            API->>P: SELECT platform_users.status … FOR SHARE (must be active)
+            P->>P: auth.create_platform_session(attempt_id, SHA-256(refresh), now + 8 h)
+            P->>P: INSERT platform_audit (login)
+            P-->>API: COMMIT
+            API-->>C: 200 access_token, platform_user; Set-Cookie refresh + csrf
+        end
+    end
+```
+
+- **Session isolation.** The session has `principal_kind = 'platform_user'`, no organization, `mfa_verified_at` set and an 8-hour absolute end. Its access token is refused on every CRM route (403, PLAT-06). An organization user's token is refused on every `/platform` route (403).
+- **Deactivated Super Admin.** Status `deactivated` → 403 `account_inactive` after the TOTP step; nothing is created.
+- **Lock during MFA.** Wrong codes count as failed attempts (D3-10). A lock set during the MFA step must stop a later correct code. Section 2 gives the MFA step no way to read the lock (`get_mfa_secret` and `mark_totp_step` do not return it, and `create_platform_session` does not check it). This is gap **G4-2**, which must be resolved before Super Admin login is implemented.
+- **Password reset and MFA reset** for Super Admins exist only in the CLI (OQ-1, approved). `POST /auth/forgot-password` for a platform user's email sends nothing and returns the same 202 (D4-20).
+
+### 4.6.5 Authenticated request (VIS-11, AUTH-10; Section 3.5.2)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant D as api.deps
+    participant A as crm_auth
+    participant T as crm_app unit of work
+    participant F as ContextFactory
+    C->>D: Authorization: Bearer <jwt>
+    D->>D: verify alg, kid, signature, iss, aud, typ, exp
+    D->>A: auth.get_session(sid)
+    A-->>D: principal_kind, principal_id, organization_id, revoked, expires_at
+    D->>D: not revoked, not expired, principal_id = sub, kind = route kind
+    D->>T: BEGIN; set_config(app.org_id, app.user_id)
+    T->>T: users (status, role, team, timezone); organizations (status, settings); team members; viewer scope
+    D->>F: for_user(principal, …)
+    F-->>D: RequestContext, or refusal → 401
+    D-->>C: handler runs in the same transaction
+```
+
+- Refusals at this stage are all 401 `authentication_required`, with one message, so a client cannot tell a revoked session from a deactivated user (no state disclosure to a token holder).
+- The status read takes no row lock: it is a consistent snapshot. A concurrent change commits before or after the request; either way, the next request sees it.
+- The platform variant reads `platform_users.status` through `PlatformLoginPort` in a `crm_platform` unit of work and builds a `PlatformContext`.
+
+### 4.6.6 Refresh (AUTH-06; AUTH-API-06)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as identity service
+    participant A as crm_auth
+    participant T as crm_app / crm_platform transaction
+    C->>API: POST /auth/refresh (cookie refresh, cookie csrf, X-CSRF-Token)
+    API->>API: header = cookie; HMAC valid (403 csrf_failed)
+    API->>A: auth.rotate_refresh_token(SHA-256(old), SHA-256(new), new_expires_at)
+    alt invalid (unknown, expired, session revoked or expired)
+        API-->>C: 401 invalid_refresh; clear cookies
+    else reused
+        Note over A: session revoked (token_reuse)
+        API->>T: INSERT security_events (session_revoked, token_reuse) (needs G4-3)
+        API-->>C: 401 invalid_refresh; clear cookies
+    else ok (session_id, principal)
+        API->>API: CSRF session_id = returned session_id (else revoke, 403)
+        API->>T: status read (user + organization, or platform user)
+        alt not active
+            API->>A: auth.revoke_session(session_id, reason)
+            API-->>C: 401 authentication_required; clear cookies
+        else active
+            API-->>C: 200 access_token; Set-Cookie new refresh (+ csrf)
+        end
+    end
+```
+
+- `new_expires_at` is `now + 7 days` for users. For Super Admins the refresh token must never outlive the 8-hour session; G4-3 asks the function to cap it at the session end and never to extend a platform session.
+- The status check runs after rotation: rotation first proves possession of the current token; a refused status then revokes the session, so a token that was just rotated cannot be used later.
+- Two tabs refreshing at once present the same token; the second is treated as reuse and revokes the session. The approved answer to OQ3-11 is coordination in the SPA (one tab refreshes and shares the token); no server grace period (Section 7 dependency).
+- The revoke reason when the user or organization is not active: `user_deactivated` if the user is deactivated, `org_closed` if the organization is closing or closed, `admin_revoke` for a suspended organization (no dedicated reason exists; Y-6).
+
+### 4.6.7 Logout and logout of all devices (AUTH-07, ORG-11; AUTH-API-07, USR-API-12)
+
+| Case | Endpoint | Steps | Result |
+|---|---|---|---|
+| Logout of this session | `POST /auth/logout` (bearer + CSRF) | Authenticate (4.6.5); CSRF bound to `sid`; `auth.revoke_session(sid, 'logout')` (`crm_auth`); `security_events` `logout` (`crm_app`) or `platform_audit` `logout` (`crm_platform`) | 204; `Set-Cookie` clearing both cookies (refresh cookie cleared with its own `Path`) |
+| Org Admin ends all sessions of a user (ORG-11) | `DELETE /users/{id}/sessions` | Org Admin context; user visible; `auth.revoke_user_sessions(user_id, 'admin_revoke')` (`crm_app`); `security_events` `session_revoked` | 204 |
+| User ends their own other sessions | No endpoint in the FRD or Section 3. A password change ends the other sessions (AUTH-11). | – | Open question OQ4-1 |
+| Logout with an expired access token | The SPA refreshes first; if refresh fails, the session is already unusable and the SPA clears its state. | – | – |
+
+Logout revokes the session row; the session's refresh tokens then fail in `rotate_refresh_token` (AUTH-07: "revokes the session's refresh token").
+
+### 4.6.8 Password change (AUTH-11; ME-API-03)
+
+1. Authenticated request (4.6.5).
+2. `auth.find_login_credential(ctx user's login email)` (`crm_auth`); the returned principal must be `ctx.user_id`, else 500 (internal inconsistency; logged).
+3. If `locked_until > now()` → 422 `current_password_incorrect` (D4-10). Otherwise Argon2id-verify the current password.
+4. Wrong: `auth.record_login_attempt(credential, ip_hash, false)`; security event `login_failed` (details `{"reason": "current_password"}`); 422 `current_password_incorrect`. The session stays valid (T-API-58).
+5. Right: policy-check the new password; it must differ from the current one (422 otherwise); hash it.
+6. One `crm_app` transaction: `auth.set_password(user_id, new_hash, keep_session_id = ctx.session_id)` (revokes every other session, reason `password_change`); `security_events` `password_changed`. 204.
+
+### 4.6.9 Forgot and reset password (AUTH-08; AUTH-API-08, AUTH-API-09)
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as identity service
+    participant A as crm_auth
+    participant T as crm_app transaction
+    participant W as worker
+    C->>API: POST /auth/forgot-password {email, captcha_token}
+    API->>A: find_login_credential(email)
+    opt user principal
+        API->>T: org, user of the credential
+        T->>T: INSERT jobs email.send {purpose: password_reset, user_id}
+    end
+    API-->>C: 202 (identical in every case)
+    W->>W: issue_one_time_token('password_reset', user_id, hash); send link (1 h)
+    C->>API: POST /auth/reset-password {token, new_password}
+    API->>API: policy; Argon2id hash
+    API->>A: auth.reset_password(SHA-256(token), hash)
+    Note over A: consume token, set hash, revoke all sessions (password_reset)
+    API->>T: INSERT security_events (password_reset) (needs principal: G4-4)
+    API-->>C: 204
+```
+
+- A platform-user email sends nothing (OQ-1; D4-20). An unverified user may reset the password; this does not verify the email (D4-21).
+- A reset does not clear an active lock (D4-21): `auth.reset_password` is not specified to do so, and AUTH-05 sets a fixed 15-minute lock.
+- `auth.reset_password` does all three changes in one transaction (Section 2.5.4), so a reset either fully applies or not at all. The security event is written in a second, `crm_app` transaction. If that second transaction fails, the reset stands and the event is missing; the failure is logged with the correlation ID (RK4-9).
+
+### 4.6.10 Invitation acceptance (AUTH-09; USR-API-04 to 06, AUTH-API-10)
+
+**Invite** (USR-API-04, Org Admin, one `crm_app` transaction):
+
+1. `IdentityPort.email_is_registered(email)` (R-17 → `auth.email_is_registered`). If registered → 409 `cannot_invite`, no reason.
+2. `INSERT users` (status `invited`, provisional `full_name`, `invited_by`).
+3. `IdentityPort.create_credential(user_id, email)` (→ `auth.create_user_credential`). A unique violation in a race → roll back, 409 `cannot_invite`.
+4. Audit entry (`create`, `user`); `jobs` `email.send {purpose: invitation, user_id}`.
+
+**Accept** (AUTH-API-10, public, two transactions, D3-41):
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as identity service
+    participant A as crm_auth
+    participant T as crm_app transaction (org, user from the token)
+    C->>API: POST /auth/accept-invite {token, full_name, password}
+    API->>API: schema; password policy; Argon2id hash
+    API->>A: auth.consume_one_time_token('invitation', SHA-256(token))
+    A-->>API: user_id, organization_id (email_verified_at set; token used)
+    API->>T: SELECT users … FOR UPDATE (status must be invited)
+    T->>T: auth.set_password(user_id, hash, NULL)
+    T->>T: UPDATE users SET full_name, status = 'active', activated_at = now()
+    T->>T: INSERT audit_entries (update user: status, full_name)
+    T-->>API: COMMIT
+    API-->>C: 204 (user then logs in)
+```
+
+- Cancelled invitation: `auth.delete_invited_credential` deletes the credential and, by cascade, its tokens, so the link gives 422 `invalid_token`.
+- If the user is no longer `invited` in transaction T (for example re-invited and already accepted), the request gives 422 `invalid_token`; the token is spent.
+- If transaction T fails for any other reason, the token is spent (D3-41) and the Org Admin resends the invitation.
+- The organization's status is not checked at acceptance (D4-8). A user of a suspended or closing organization can accept but cannot log in (AUTH-10).
+
+### 4.6.11 Email change (AUTH-13; AUTH-API-11, AUTH-API-12)
+
+**Request** (authenticated):
+
+1. Current-password check as in 4.6.8 steps 2 to 4 (lockout-counted; 422 `current_password_incorrect`).
+2. `new_email` format check; it must differ from the current login email (422).
+3. One `crm_app` transaction:
+   - `registered = auth.email_is_registered(new_email)`;
+   - `auth.set_pending_email(user_id, new_email)` (stores the pending address, invalidates earlier `email_change` tokens);
+   - `jobs` `email.send {purpose: registered ? email_change_account_exists : email_change_confirm, user_id}`.
+4. 202, identical in both cases (D3-14).
+
+The worker reads the pending address with `auth.get_pending_email`. For `email_change_confirm` it issues the token with `auth.issue_one_time_token('email_change', …)` (which copies the pending address into the token) and sends the link to the new address. For `email_change_account_exists` it sends the "account exists" notice to the new address, with no token.
+
+**Confirm** (public, two transactions):
+
+1. `auth.consume_one_time_token('email_change', SHA-256(token))` (`crm_auth`) → user, organization, new email; the pending columns are cleared.
+2. `crm_app` transaction (org, user):
+   - `auth.set_login_email(user_id, new_email)`; a unique violation (someone registered the address meanwhile) → roll back, 409 `conflict`;
+   - `UPDATE users SET email = new_email` (via `UserDirectory.set_email`†);
+   - `audit_entries` (`update`, `user`, `changes: [{field: email, old, new}]`);
+   - `security_events` `email_changed`;
+   - `jobs` `email.send {purpose: email_changed_notice, user_id, audit_entry_id}` (D4-9).
+3. 204.
+
+**Notice to the old address.** After the change, `users.email` holds the new address, and job payloads may not contain addresses. The notice job therefore reads the old address from the `changes` of the audit entry named in its payload (an ID, not personal data). No schema change is needed (D4-9).
+
+Sessions are not ended by an email change (not required by AUTH-13).
+
+### 4.6.12 Status-driven session effects
+
+| Event | Immediate effect on sessions | Next request | Next refresh |
+|---|---|---|---|
+| Role or team change (USR-API-07) | None | New role and visibility apply (VIS-11) | Normal |
+| User deactivated (USR-API-08) | All revoked in the same transaction (`user_deactivated`) | 401 | 401 |
+| User reactivated (USR-API-09) | None (old sessions stay revoked) | User logs in again | – |
+| Organization suspended (PLAT-04) | None | 401 (AUTH-10) | Session revoked, 401 (D4-13) |
+| Organization reactivated | None | Sessions not yet refreshed work again; refreshed ones were revoked | – |
+| Closure requested (ORG-20) | Non-admin sessions revoked (`org_closed`) | Org Admins continue; others 401 | Org Admins continue |
+| Closure cancelled (ORG-21) | None | Non-admins log in again | – |
+| Closure purge (ORG-22) | Credentials, sessions and tokens deleted by cascade | 401 | 401 |
+| Org Admin ends a user's sessions (ORG-11) | All revoked (`admin_revoke`) | 401 | 401 |
+
+## 4.7 MFA Architecture (Super Admins)
+
+| Item | Design |
+|---|---|
+| Method | TOTP, RFC 6238: HMAC-SHA-1, 6 digits, 30-second step, T0 = 0 (D4-15). SHA-1 is the algorithm every authenticator app supports; its use in HMAC is not affected by SHA-1 collision attacks. |
+| Accepted window | The current step and one step either side (±30 s clock drift). |
+| Replay | `auth.mark_totp_step` refuses a step not greater than `last_used_step` (Section 2.3.2). A code is therefore usable once, and a code older than the last used one never. |
+| Secret | 160 random bits (RFC 4226 recommendation), generated by the CLI. |
+| Storage | `auth.mfa_secrets.secret_ciphertext`: AES-256-GCM, 96-bit random nonce stored with the ciphertext, associated data `platform_user_id ‖ key_version`, key from the secret store (A-14). `key_version` supports rotation: on rotation, the CLI re-encrypts every secret with the new key; the old key stays loaded until done. |
+| Decryption | Only in the API process, only during AUTH-API-05; the plaintext is kept in memory for the check and then discarded. Never logged. |
+| Enrolment | CLI only (PLAT-01): creates the platform user (`crm_platform`), the credential (`auth.create_platform_credential`), the secret (`auth.set_mfa_secret`), and prints the provisioning URI once to the operator's terminal. A Super Admin without an `mfa_secrets` row cannot log in (Section 2.3.3). |
+| Reset | CLI only (OQ-1): a new secret replaces the old one; audited in `platform_audit` (Section 2.11.1 OQ-1). |
+| Recovery codes | None in v1 (OQ4-5): recovery is through the CLI and an operator. |
+| Brute force | A 6-digit code has 10⁶ values; ±1 step gives 3 valid codes per attempt. Wrong codes count toward the per-account lock (5 per 15 minutes, D3-10) and the per-IP throttle; the MFA token is valid for 120 seconds and bound to one attempt. |
+| Organization users | No MFA in v1 (AUTH-12 covers Super Admins only). The design does not prevent adding it later (the `sessions.mfa_verified_at` column exists). |
+
+## 4.8 Super Admin Authentication and Session Isolation
+
+| Control | Implementation | Verified by |
+|---|---|---|
+| Separate principal kind | `auth.credentials.principal_kind`; `auth.sessions.principal_kind`; `ck_credentials__principal` | T-DB-30, T-AUTH-26 |
+| Separate database identity | Platform session and status reads run as `crm_platform` only, which has no CRM table privilege | T-DB-09, T-AUTH-27 |
+| Route isolation | `api.deps` compares the session's principal kind with the route kind (stage 7) | T-API-02, T-AUTH-26 |
+| MFA always | `ck_sessions__platform_mfa`; `create_platform_session` requires a fresh TOTP step | T-DB-24, T-AUTH-20 |
+| 8-hour absolute session | `expires_at` set at creation and never extended (G4-3) | T-AUTH-24 |
+| Audit of every login and logout | `platform_audit` `login`, `login_failed`, `logout` (PLAT-07), through `PlatformLoginPort` | T-AUTH-25 |
+| No self-service recovery | Forgot-password sends nothing for platform users; reset and MFA reset by CLI | T-AUTH-23 |
+| Same browser, both kinds | Both kinds use the same cookie names; a login of one kind replaces the other's cookies, so a browser holds at most one session. Access tokens of the old session stay valid until they expire (≤ 15 minutes) or are refused by kind. | T-AUTH-28 |
+
+## 4.9 Database Interaction and Transaction Boundaries
+
+### 4.9.1 Function use per flow
+
+| Flow | `crm_auth` calls (each its own implicit transaction) | `crm_app` transaction(s) | `crm_platform` transaction | `crm_worker` |
+|---|---|---|---|---|
+| Signup | `find_login_credential` | One: `sec.create_organization`, users, `create_user_credential`, `set_password`, stages, audit, job — or one: notice job | – | `issue_one_time_token` (verification) |
+| Verify email | `consume_one_time_token` | – | – | – |
+| Resend verification | `find_login_credential` | One: job (only if unverified user) | – | `issue_one_time_token` |
+| Login (user) | `ip_attempt_count`, `find_login_credential`, `record_login_attempt` | One: status `FOR SHARE`, `create_session`, security event — or one: failure security event | – | – |
+| Login (Super Admin) | `ip_attempt_count`, `find_login_credential`, `record_login_attempt`, `get_mfa_secret`, `mark_totp_step` (+ `record_login_attempt` on a wrong code) | – | One: status `FOR SHARE`, `create_platform_session`, `platform_audit` — or one: `platform_audit` failure | – |
+| Request | `get_session` | The request transaction | The request transaction (platform routes) | – |
+| Refresh | `rotate_refresh_token` (+ `revoke_session` on refusal) | One: status read (+ security event on reuse) | One: status read (platform) | – |
+| Logout | `revoke_session` | One: security event | One: `platform_audit` | – |
+| Change password | `find_login_credential` (+ `record_login_attempt` on failure) | One: `set_password(…, keep)`, security event | – | – |
+| Forgot password | `find_login_credential` | One: job (user principals only) | – | `issue_one_time_token` |
+| Reset password | `reset_password` | One: security event | – | – |
+| Invite | – | One: `email_is_registered`, users, `create_user_credential`, audit, job | – | `issue_one_time_token` |
+| Accept invitation | `consume_one_time_token` | One: `set_password`, users update, audit | – | – |
+| Change email | `find_login_credential` (+ `record_login_attempt` on failure) | One: `email_is_registered`, `set_pending_email`, job | – | `get_pending_email`, `issue_one_time_token` |
+| Confirm email change | `consume_one_time_token` | One: `set_login_email`, users update, audit, security event, job | – | reads audit entry for the old address |
+| Admin revoke (ORG-11) | – | One: `revoke_user_sessions`, security event | – | – |
+| Purge | – | – | – | `purge_expired` (daily) |
+
+### 4.9.2 Transaction rules
+
+1. **No transaction spans two identities.** `crm_auth`, `crm_app` and `crm_platform` are separate connections. A flow that needs more than one uses separate transactions in a fixed order, and states what happens if a later one fails (4.6.9, 4.6.10, 4.6.11; D3-41).
+2. **Order: consume, then apply.** Where a single-use token and an organization-scoped change are both needed, the token is consumed first. A failure afterwards leaves the token spent and nothing applied, which is safe (the user requests a new link). The reverse order could apply a change twice.
+3. **Session creation is inside the status-check transaction** (AU3; Section 2.5.4 C8). The `FOR SHARE` locks on the user and organization rows (or the platform user row) are held until commit, so a concurrent deactivation, suspension or role change waits and then revokes or refuses (T-DB-29).
+4. **Every tenant transaction sets both settings first** (`app.org_id`, `app.user_id`; Section 2.5.2, R-4), using the authentication context of R-16 when no request context exists yet.
+5. **Security events and audit entries** are written in the same transaction as the change they record, except where the change is made by a `crm_auth` function (reset, logout, reuse revocation), where they follow in the next `crm_app` transaction (RK4-9).
+6. **Cookies and tokens are issued only after commit.** A rolled-back session creation never reaches the client.
+7. **Statement limits.** `crm_app` 15 s, `idle_in_transaction_session_timeout` 30 s (Section 2.5.1). Argon2id work is never done inside an open transaction: the hash is computed before the transaction starts (signup, reset, accept, change password), so no lock is held during hashing.
+
+### 4.9.3 Authentication context (R-16)
+
+Writes made before a request context exists (signup, login status check and session creation, failed-login events, resend, forgot password, accept invitation, confirm email change) need a context for the unit of work and for `AuditService`. Section 1 provides only user, system-job and platform contexts. Proposed (R-16):
+
+- `ContextFactory.for_authentication(organization_id, user_id | None, purpose, correlation_id) → RequestContext` with `ActorKind.AUTHENTICATION` (new), `role = None`, and only the permissions its purpose needs:
+
+| Purpose | Permissions |
+|---|---|
+| `signup` | `organization.create_by_signup`, `user.create_signup_admin`, `pipeline.create_defaults`, `audit.record`, `jobs.enqueue_email` |
+| `login` | `principal.read_status`, `session.create`, `security_event.record` |
+| `login_failure` | `security_event.record` |
+| `email_request` (resend, forgot password, signup notice) | `jobs.enqueue_email` |
+| `token_completion` (accept invitation, confirm email change, reset event) | `user.activate_invited`, `user.set_email`, `audit.record`, `security_event.record`, `jobs.enqueue_email` |
+
+- Its visibility scope is `NONE`: no CRM record is readable through it.
+- Only `g1crm.api` (identity routers' dependency) may call `for_authentication`, under the import-linter and AST rules of R-8.
+- At the database level `crm_app` still has full tenant rights; the purpose limit is service-enforced (as R-7 states for system jobs).
+
+## 4.10 Rate Limiting, Brute-Force Protection and Lockout
+
+### 4.10.1 Limits
+
+The Section 3.10.1 limits apply unchanged. This section adds the application-level per-IP login throttle and states the lockout algorithm. Numbers are proposals tuned in the load test (D3-35, approved as proposals; D4-14).
+
+| Layer | Scope | Limit | Mechanism | Response |
+|---|---|---|---|---|
+| Nginx | IP, `/auth/login`, `/auth/mfa` | 20 per minute | `limit_req` | 429 |
+| Nginx | IP, `/auth/signup` | 5 per hour | `limit_req` | 429 |
+| Nginx | IP, `/auth/forgot-password`, `/auth/verify-email/resend`, `/auth/change-email` | 5 per hour | `limit_req` | 429 |
+| Nginx | IP, other public auth routes (`verify-email`, `reset-password`, `accept-invite`, `change-email/confirm`, `refresh`) | 30 per minute (D4-14) | `limit_req` | 429 |
+| Application | IP, login and MFA | 30 failed attempts within 15 minutes → refuse before any password check (D4-14) | `auth.ip_attempt_count(ip_hash, now − 15 min)` | 429 `rate_limited`, `Retry-After` = 900 |
+| Application | Account | 5 failures within 15 minutes → locked 15 minutes | `auth.record_login_attempt` | 401 `invalid_credentials` |
+| Application | Argon2id pool | 4 concurrent per process; 2 s queue | Thread-pool limiter | 429 `rate_limited`, `Retry-After: 1` |
+| CAPTCHA | Signup, resend, forgot password | Required | Provider check | 422 `captcha_failed` |
+
+`ip_attempt_count` counts failed attempts only (Section 2.5.4 lists it returning "a number"; G4-1 asks that it count failures). Counting successes too would throttle offices behind one address.
+
+### 4.10.2 Client IP and its hash
+
+- The client IP is taken from the `X-Real-IP` header that Nginx sets from the TCP peer (D4-17). Client-supplied `X-Forwarded-For` values are ignored. The API accepts the header only from the Nginx network (Section 8).
+- `ip_hash = HMAC-SHA-256(ip_key, canonical IP)`; IPv6 addresses are reduced to their /64 prefix before hashing, so one host cannot rotate through its own /64 to escape throttling (D4-17).
+- No IP address is stored in `security_events` (OQ-5 approved with the safer default).
+
+### 4.10.3 Lockout algorithm (`auth.record_login_attempt`)
+
+Required behaviour (G4-1 asks Section 2 to state it, as it is not specified there):
+
+1. Lock the credential row (`SELECT … FOR UPDATE`) so concurrent attempts are counted one at a time.
+2. Insert the attempt.
+3. If `succeeded = false` and the credential is **not currently locked**, count failures for the credential since `max(now − 15 min, last lock end)`. If the count is 5 or more, set `locked_until = now + 15 min` and report `newly_locked = true`.
+4. While locked, attempts are recorded (they count for the per-IP throttle) but do not extend the lock (D4-2). This keeps the lock at the 15 minutes AUTH-05 states and limits how long an attacker can keep one account locked with a single burst; a sustained attacker is then limited by the per-IP throttle.
+5. Return `attempt_id`, `locked_until`, `newly_locked`.
+
+A successful login does not reset the failure count (AUTH-05 counts failures within 15 minutes; D4-2).
+
+### 4.10.4 Brute-force analysis
+
+| Attack | Limit |
+|---|---|
+| Guess one account's password | 5 guesses per 15 minutes per account (lock), from any number of IPs |
+| Spray one password over many accounts from one IP | 30 failures per 15 minutes per IP (application), 20 requests per minute (Nginx) |
+| Lock many accounts from one IP (AUTH-05 "so that one source cannot lock out many accounts") | 30 failures per 15 minutes per IP → at most 6 accounts locked per IP per 15 minutes |
+| Distributed lockout of one account | Possible by design of a per-account lock (RK4-3); the lock does not extend while active |
+| Guess a TOTP code | Counts toward the same account lock; 3 valid codes per step |
+| Guess a one-time or refresh token | 256-bit tokens; per-IP Nginx limits |
+| Exhaust CPU with long passwords | 256-character limit; Argon2id pool bound; Nginx limits |
+
+## 4.11 Security Event Logging and Audit
+
+### 4.11.1 Organization users: `security_events` (FRD AUD-04)
+
+Written by the `audit` module (`AuditService.record_security_event`†, R-16) in a `crm_app` transaction with `app.org_id` set to the user's organization.
+
+| Event | `event_type` | `user_id` | `actor_user_id` | `details` (codes only) |
+|---|---|---|---|---|
+| Successful login | `login` | user | – | `{"session_id"}` |
+| Failed login, known account | `login_failed` | user | – | `{"reason": "invalid_password" \| "locked" \| "not_verified" \| "account_inactive" \| "current_password"}` |
+| Account locked | `lockout` | user | – | `{"locked_until"}` |
+| Logout | `logout` | user | – | `{"session_id"}` |
+| Password reset | `password_reset` | user | – | `{}` |
+| Password changed | `password_changed` | user | – | `{"other_sessions_revoked": n}` (when the function returns it) |
+| Session revoked | `session_revoked` | user | Org Admin for ORG-11 | `{"reason": "admin_revoke" \| "token_reuse" \| "org_closed"}` |
+| Email changed | `email_changed` | user | – | `{}` (the addresses are in the audit entry, not here) |
+| Role changed, deactivated, reactivated | `role_changed`, `user_deactivated`, `user_reactivated` | user | Org Admin | written by the organization module (Section 3 USR-API-07 to 09) |
+
+- Failed logins for unknown emails have no organization and are not recorded (Section 2.3.9); they count only in `auth.login_attempts`.
+- Never recorded: passwords, password hashes, tokens, token hashes, TOTP codes, secrets, `Authorization` or `Cookie` headers, IP addresses (OQ-5), email addresses.
+- Retention: 24 months (`sec.apply_log_retention`; AUD-05).
+- **Read access:** no endpoint in v1 (OQ3-5, approved answer).
+
+### 4.11.2 Super Admins: `platform_audit` (FRD PLAT-07)
+
+| Event | `action` | `details` |
+|---|---|---|
+| Login | `login` | `{"session_id"}` |
+| Failed login (password or MFA), known platform user | `login_failed` | `{"reason": "invalid_password" \| "locked" \| "mfa" \| "account_inactive"}` |
+| Logout | `logout` | `{"session_id"}` |
+
+Written through `PlatformLoginPort` as `crm_platform` (append-only, Section 2.3.3); kept 24 months.
+
+### 4.11.3 Application log
+
+Every authentication outcome is also written to the structured log with the correlation ID, route template, outcome code, principal ID when known, and `ip_hash` (never the IP). The redaction filter of HLD 10.4 removes `password`, `current_password`, `new_password`, `token`, `code`, `mfa_token`, `access_token`, `refresh`, `Authorization`, `Cookie`, `X-CSRF-Token` and email values. A unit test feeds each request schema with marker values and asserts that none appears in the log output (T-AUTH-45).
+
+## 4.12 Error Handling and API Response Contracts
+
+The endpoint contracts are those of Section 3.8.1 and 3.8.2 (approved); this section does not change them. Authentication outcomes map to them as follows.
+
+| Situation | Status, code | Endpoints | Notes |
+|---|---|---|---|
+| Unknown email, wrong password, locked account | 401 `invalid_credentials` | AUTH-API-04 | One message for all three |
+| Correct password, email not verified, not locked | 403 `email_not_verified` | AUTH-API-04 | Only after a correct password |
+| Correct password, user or organization not allowed | 403 `account_inactive` | AUTH-API-04, 05 | Only after a correct password (and TOTP for Super Admins) |
+| Wrong, reused or expired TOTP; expired or invalid MFA token | 401 `invalid_mfa` | AUTH-API-05 | |
+| Refresh token unknown, expired, reused, or session revoked | 401 `invalid_refresh` | AUTH-API-06 | Cookies cleared |
+| Refresh valid but user or organization not active | 401 `authentication_required` | AUTH-API-06 | Session revoked; cookies cleared |
+| Missing or wrong CSRF token, or bound to another session | 403 `csrf_failed` | AUTH-API-06, 07 | |
+| Missing, malformed or expired access token; revoked or expired session; inactive user or organization | 401 `authentication_required` | Every non-public route | |
+| Principal kind does not match the route | 403 `permission_denied` | CRM and platform routes | |
+| One-time token unknown, used or expired; invitation cancelled; invited user no longer invited | 422 `invalid_token` | AUTH-API-02, 09, 10, 12 | |
+| Wrong current password on an authenticated request | 422 `validation_failed` / `current_password_incorrect` | ME-API-03, AUTH-API-11, ORG-API-07 | Session stays valid (D3-37) |
+| Password policy | 422 `validation_failed` / `password_*` detail codes (4.3.1) | Signup, reset, accept, change | Detail codes are new (Y-9) |
+| CAPTCHA failed | 422 `captcha_failed` | AUTH-API-01, 03, 08 | |
+| New email registered by someone else between request and confirmation | 409 `conflict` | AUTH-API-12 | |
+| Per-IP or per-endpoint limit; hashing pool full | 429 `rate_limited` + `Retry-After` | All auth routes | |
+| Database or provider failure | 500 `internal_error` / 503 `external_service` | All | `reference_id` only (ERR-02) |
+
+**Response rules specific to authentication:**
+
+- Every auth response carries `Cache-Control: no-store` (Section 3.7).
+- `WWW-Authenticate: Bearer error="invalid_token"` accompanies 401 `authentication_required` on bearer routes (RFC 6750), with no description text.
+- Responses of the enumeration-resistant endpoints (signup, resend, forgot password, change email) have the same status, body, headers and cookie behaviour in every branch (T-AUTH-02, T-AUTH-14).
+- The SPA treats 401 `authentication_required` on a normal route as "refresh once, then retry once"; 401 `invalid_refresh` or a second 401 as "sign in again" (Section 7 dependency).
+
+## 4.13 Concurrency and Revocation Scenarios
+
+| # | Scenario | Outcome | Mechanism | Test |
+|---|---|---|---|---|
+| C-1 | User deactivated while their login transaction holds `FOR SHARE` | Deactivation waits for the login to commit, then revokes all sessions including the new one; the next request is refused | Row locks (AU3); `UserDeactivated` handler | T-DB-29, T-AUTH-30 |
+| C-2 | Organization suspended right after login | Next request 401; next refresh revokes the session | Per-request status read | T-DB-29, T-AUTH-31 |
+| C-3 | Session revoked while a request is in progress | That request completes; the next one is refused | Stage 6 is a point-in-time check | T-AUTH-32 |
+| C-4 | Two refreshes with the same token (two tabs, or a retry after a lost response) | The first rotates; the second is reuse and revokes the session; the user signs in again | `rotate_refresh_token` | T-API-16, T-AUTH-33 |
+| C-5 | Refresh concurrent with logout | Whichever commits first wins; if logout first, refresh gives 401 `invalid_refresh`; if refresh first, logout revokes the session and the new refresh token fails later | Session row state | T-AUTH-34 |
+| C-6 | Password reset while the user has active sessions | All sessions revoked in the reset transaction; open tabs fail on the next request | `reset_password` | T-AUTH-15 |
+| C-7 | Two concurrent consumptions of the same one-time token | Exactly one succeeds; the other gets 422 `invalid_token` | `consume_one_time_token` updates `used_at` only where it is empty (single statement) | T-AUTH-35 |
+| C-8 | Invitation accepted while the Org Admin cancels it | Either the credential is deleted first (accept gives 422) or the token is consumed first (cancel then finds the user active: 409 `invalid_state`) | Credential delete cascades to tokens; user row status | T-AUTH-36 |
+| C-9 | Five concurrent wrong passwords for one account | Counted one at a time; exactly one `lockout` event | Credential row lock in `record_login_attempt` (G4-1) | T-AUTH-09 |
+| C-10 | Two MFA submissions with the same correct code | One session; the second gets 401 `invalid_mfa` | `mark_totp_step` monotonic; attempt consumed once | T-AUTH-21 |
+| C-11 | Two signups with the same new email | One organization; the other request still gets 202 and the notice is sent | `uq_credentials__email`; rollback | T-AUTH-03 |
+| C-12 | Email change confirmed while another account registers the same address | Exactly one holds it; the confirmation gets 409 `conflict` | `uq_credentials__email` | T-AUTH-41 |
+| C-13 | Role change during a bulk action | Covered by D3-43 (409 `context_changed`) | Section 3 | T-API-64 |
+| C-14 | Closure requested while non-admins are signed in | Their sessions revoked in the same transaction; next request 401 | `OrganizationClosureRequested` handler | T-API-12, T-AUTH-37 |
+| C-15 | Same user logs in on two devices | Two independent sessions; logout on one does not affect the other | One session per login | T-AUTH-38 |
+
+## 4.14 Sequence Diagram Index
+
+| Flow | Diagram |
+|---|---|
+| Component view | 4.2.1 |
+| Signup | 4.6.1 |
+| Email verification | 4.6.2 |
+| Organization user login | 4.6.3 (and Section 2.5.4) |
+| Super Admin login and MFA | 4.6.4 |
+| Authenticated request | 4.6.5 |
+| Refresh | 4.6.6 |
+| Session states | 4.5.2 |
+| Forgot and reset password | 4.6.9 |
+| Invitation acceptance | 4.6.10 |
+| Email change | 4.6.11 (steps) |
+
+## 4.15 Security Acceptance Tests
+
+These extend T-DB (Section 2.9), T-ARCH (Section 1.17) and T-API (Section 3.11). They run against the FastAPI app with a database built by the bootstrap script and migrations, a fake email sender, a fake CAPTCHA verifier and a controllable clock. **None has been run; this is the test design.**
+
+| ID | Scenario | Expected | Requirement |
+|---|---|---|---|
+| T-AUTH-01 | Signup, verify, log in | Organization `active` with trial limit; default stages; Org Admin `active`; login succeeds after verification and is refused (403 `email_not_verified`) before it | AUTH-01, AUTH-02 |
+| T-AUTH-02 | Signup with a registered user email, a registered platform email and a new email | Identical status, body, headers and cookies; no organization created for the registered ones; one notice for the registered user email | AUTH-01a; G4-6 |
+| T-AUTH-03 | Two concurrent signups with the same new email | One organization, one credential; both 202 | AUTH-01a; C-11 |
+| T-AUTH-04 | Signup with a failing CAPTCHA; 6th signup from one IP in an hour | 422 `captcha_failed`; 429 | AUTH-01b |
+| T-AUTH-05 | Password policy: 9 characters; no digit; no letter; 257 characters; NFKC-equivalent forms | 422 with the matching detail code; a password set in one normal form logs in with the other | AUTH-03; D4-4 |
+| T-AUTH-06 | Stored hashes | Every `password_hash` starts with `$argon2id$v=19$m=65536,t=3,p=4$`; no password text in the database, logs or jobs | AUTH-03; T-DB-30 |
+| T-AUTH-07 | Login timing: unknown email vs known email with wrong password (1,000 samples each) | Median difference below 10% of the hashing time | AUTH-04 |
+| T-AUTH-08 | Five wrong passwords, then the correct one (within 15 minutes); then after the lock ends | 6th: 401 `invalid_credentials`; after 15 minutes: success | AUTH-05 acceptance |
+| T-AUTH-09 | Five concurrent wrong passwords | Lock set once; exactly one `lockout` event | AUTH-05; C-9; G4-1 |
+| T-AUTH-10 | Attempts during a lock | Lock end unchanged (not extended) | D4-2; G4-1 |
+| T-AUTH-11 | 31 failures for different accounts from one IP within 15 minutes | 31st request: 429 before any password check | AUTH-05; D4-14 |
+| T-AUTH-12 | `X-Forwarded-For` sent by the client | Ignored; throttling uses the peer address | D4-17 |
+| T-AUTH-13 | Access token tampering: changed `sub`, `alg: none`, `alg: RS256`, unknown `kid`, wrong `aud`, `typ: mfa`, expired, MFA token used as access token | 401 for all | AUTH-06; 4.4.2 |
+| T-AUTH-14 | Forgot password for a user email, a platform email and an unknown email | Identical 202; one reset email (user only) | AUTH-08; D4-20 |
+| T-AUTH-15 | Reset with a valid token while two sessions are active; reuse the token; token after 1 hour | 204, both sessions refused on the next request; 422; 422 | AUTH-08 acceptance |
+| T-AUTH-16 | Verification token after 24 hours; resend twice, use the first link | 422; 422 (only the newest works) | AUTH-02 |
+| T-AUTH-17 | Access token issued, then role changed / user deactivated / session revoked | Next request reflects the change or is refused, before the token expires | VIS-11, AUTH-10 |
+| T-AUTH-18 | Refresh: valid; rotated token reused; after the session expired; with an inactive user | New tokens; 401 `invalid_refresh` and session revoked; 401; 401 and session revoked | AUTH-06 |
+| T-AUTH-19 | Refresh and logout without CSRF header; with another session's CSRF value; refresh with a CSRF value bound to another session | 403 `csrf_failed`; the session is revoked in the last case | HLD 10.1; D4-12 |
+| T-AUTH-20 | Super Admin: password only; wrong code; code from two steps ago; correct code | No session; 401 `invalid_mfa`; 401; session with `mfa_verified_at` | AUTH-12 acceptance |
+| T-AUTH-21 | Same correct code submitted twice concurrently; same MFA token reused | One session; 401 | AUTH-12; C-10 |
+| T-AUTH-22 | Five wrong codes, then a correct code with a new MFA token | 401 (locked) | D3-10; G4-2 |
+| T-AUTH-23 | Super Admin password reset through the API | Not possible (202, no email) | OQ-1 |
+| T-AUTH-24 | Super Admin session at 8 hours with refreshes every 10 minutes | Refused after 8 hours; refresh token expiry never beyond the session end | AUTH-12; G4-3 |
+| T-AUTH-25 | Super Admin login, failed login, logout | `platform_audit` entries `login`, `login_failed`, `logout` | PLAT-07 |
+| T-AUTH-26 | Super Admin token on CRM routes; user token on platform routes | 403 | PLAT-06 |
+| T-AUTH-27 | Platform login path | No query by `crm_platform` touches a CRM table (statement log) | PLAT-06; HLD 6.5 |
+| T-AUTH-28 | User and Super Admin logins in the same browser | The later login's cookies replace the earlier ones | 4.8 |
+| T-AUTH-29 | Login of a user of a suspended, closing (non-admin), closed organization; deactivated user | 403 `account_inactive` after a correct password; 401 `invalid_credentials` with a wrong one | AUTH-10, ORG-20 |
+| T-AUTH-30 | Login vs concurrent deactivation (two connections) | As C-1 | C8; T-DB-29 |
+| T-AUTH-31 | Suspension after login | As C-2 | AUTH-10 |
+| T-AUTH-32 | Revocation during a slow request | That request completes; the next is refused | VIS-11 |
+| T-AUTH-33 | Two tabs refresh at once without SPA coordination | Session revoked; documented behaviour | AUTH-06; OQ3-11 |
+| T-AUTH-34 | Refresh and logout concurrently (both orders) | As C-5 | AUTH-07 |
+| T-AUTH-35 | Same one-time token consumed concurrently | One success, one 422 | C-7 |
+| T-AUTH-36 | Accept invitation vs cancel (both orders) | As C-8 | AUTH-09 |
+| T-AUTH-37 | Closure request with a Sales Manager signed in | Manager's next request 401; Org Admin continues | ORG-20 |
+| T-AUTH-38 | Two devices, logout on one | Other device unaffected | AUTH-07 |
+| T-AUTH-39 | Accept invitation: valid; expired (7 days); cancelled; with a weak password | 204 then login works without another verification; 422; 422; 422 | AUTH-09; D3-13 |
+| T-AUTH-40 | Change password: wrong current (5 times), right current | 422 each time, then the account is locked; after the lock, success and other sessions revoked, current session kept | AUTH-11; D4-10 |
+| T-AUTH-41 | Email change: to a new address; to a registered address; confirm; confirm after another account took the address | Identical 202; confirmation to the new address, notice to the registered one; login with the new email; old address notified; 409 | AUTH-13; D3-14; D4-9 |
+| T-AUTH-42 | Org Admin ends a user's sessions | All revoked; `session_revoked` event with actor | ORG-11 |
+| T-AUTH-43 | Security events for each row of 4.11.1 | One event each, with the listed `details` keys and nothing else | AUD-04 |
+| T-AUTH-44 | Security events, audit entries, job payloads and logs scanned for passwords, tokens, token hashes, TOTP codes, IPs and (in payloads) email addresses | None found | AUD-04; 2.3.11; OQ-5 |
+| T-AUTH-45 | Log redaction with marker values in every auth request field | No marker in the log | HLD 10.4 |
+| T-AUTH-46 | Argon2id pool saturation (20 concurrent logins on one process) | At most 4 hashing at once; excess 429 after 2 s; no memory growth beyond the bound | D4-3 |
+| T-AUTH-47 | Public JSON auth endpoints with `text/plain` or form content types | 415 | Login CSRF (4.4.5) |
+| T-AUTH-48 | Every auth response | `Cache-Control: no-store`; refresh cookie attributes exactly as 4.4.1 | Section 3.7, 3.5.1 |
+| T-AUTH-49 | Key rotation: token signed by the previous key within 15 minutes; after removal | Accepted; 401 | 4.4.3 |
+| T-AUTH-50 | Architecture: only `identity.repository.auth_lookup` uses the `auth_engine`; only the platform module implements `PlatformLoginPort`; `for_authentication` called only from the identity router dependency | lint-imports and AST tests pass | C8; R-16, R-18 |
+| T-AUTH-51 | `purge_expired` | Removes rows per Section 2.7.5 only | 2.7.5 |
+| T-AUTH-52 | Access token contents | Only the claims of 4.4.2; no role, team, organization or kind | AU1; VIS-11 |
+
+## 4.16 Traceability
+
+| Source | Requirement | Section 4 element | Tests |
+|---|---|---|---|
+| BRD FR-01 | Signup, invitations, login, logout, reset, hashing, JWT rotation, lockout, no enumeration, Super Admin MFA, deactivated users refused | 4.3 to 4.8 | T-AUTH-01 to 42 |
+| BRD §7 Security | Secure hashing; JWT rotation and revocation; rate limiting; secrets | 4.3, 4.4, 4.5, 4.10 | T-AUTH-06, 13, 18, 46 |
+| BRD §5.1 | Super Admin MFA and audit | 4.6.4, 4.7, 4.8, 4.11.2 | T-AUTH-20 to 28 |
+| FRD AUTH-01, 01a, 01b | Signup, no enumeration, abuse protection | 4.6.1 | T-AUTH-01 to 04 |
+| FRD AUTH-02 | Verification, 24 h, resend | 4.6.2 | T-AUTH-16 |
+| FRD AUTH-03 | Password policy, hashing, never logged | 4.3 | T-AUTH-05, 06, 45 |
+| FRD AUTH-04 | Login, same failure message | 4.6.3, 4.12 | T-AUTH-07, 29 |
+| FRD AUTH-05 | Lockout, per-IP throttling | 4.10 | T-AUTH-08 to 12 |
+| FRD AUTH-06 | 15-min access, 7-day rotated refresh, reuse revokes | 4.4, 4.6.6 | T-AUTH-13, 18, 33 |
+| FRD AUTH-07 | Logout | 4.6.7 | T-AUTH-34, 38 |
+| FRD AUTH-08 | Reset | 4.6.9 | T-AUTH-14, 15 |
+| FRD AUTH-09 | Invitations | 4.6.10 | T-AUTH-36, 39 |
+| FRD AUTH-10, VIS-11 | Status on every request | 4.2.3, 4.6.5, 4.6.12 | T-AUTH-17, 29 to 32 |
+| FRD AUTH-11 | Profile password change ends other sessions | 4.6.8 | T-AUTH-40 |
+| FRD AUTH-12 | Super Admin TOTP, 8 hours | 4.6.4, 4.7 | T-AUTH-20 to 24 |
+| FRD AUTH-13 | Email change | 4.6.11 | T-AUTH-41 |
+| FRD ORG-11 | End all sessions of a user | 4.6.7 | T-AUTH-42 |
+| FRD ORG-20 | Closing: only Org Admins log in | 4.6.3, 4.6.12 | T-AUTH-29, 37 |
+| FRD PLAT-01, PLAT-06, PLAT-07 | CLI accounts; no CRM access; platform audit | 4.7, 4.8, 4.11.2 | T-AUTH-25 to 27 |
+| FRD AUD-04, AUD-05 | Security events, retention | 4.11 | T-AUTH-43, 44 |
+| FRD ERR-01, ERR-02 | Error format | 4.12 | T-API-51 |
+| HLD 4.2, 4.3 | Request pipeline and context | 4.2.3, 4.6.5, 4.9.3 | T-AUTH-17 |
+| HLD 6.2, 6.4, 6.5 | Database roles; pre-auth functions; platform separation | 4.2.2, 4.9 | T-AUTH-27, 50 |
+| HLD 10.1 to 10.4 | Tokens, CSRF, rate limiting, secrets, logging | 4.4, 4.10, 4.11.3 | T-AUTH-19, 45, 47 to 49 |
+| LLD Section 1 (§1.4, §1.5, §1.14 C8, R-1, R-4, R-7, R-8, R-10) | Contexts, request sequence, engines | 4.2, 4.9.3; R-16 to R-19 | T-AUTH-50 |
+| LLD Section 2.3.2, 2.5.4, 2.7.5 | `auth` tables and functions; login sequence; purge | 4.5, 4.6, 4.9, 4.10.3; G4-1 to G4-8 | T-DB-24, 29, 30, 34; T-AUTH-51 |
+| LLD Section 3.4, 3.5, 3.8.1, 3.8.2, 3.10 | Error codes, tokens and cookies, auth endpoints, rate limits | 4.4, 4.12, 4.10 | T-API-13 to 18, 58, 68 |
+
+## 4.17 Decision Register (proposed; none approved)
+
+| # | Decision | Alternative | Reason | Status |
+|---|---|---|---|---|
+| D4-1 | A login attempt is recorded as successful only when the password is correct, the email is verified (user principals) and the account is not locked. | Record password correctness only | `create_session` requires a successful attempt; this makes it unreachable for unverified or locked accounts, independently of the service code. | Proposed |
+| D4-2 | Attempts during a lock do not extend it; a successful login does not reset the failure count. | Extend on every failure; reset on success | AUTH-05 states a fixed 15-minute lock and counts failures in 15 minutes. | Proposed; needs G4-1 |
+| D4-3 | Argon2id `m=64 MiB, t=3, p=4`, 16-byte salt, 32-byte tag, no pepper; at most 4 concurrent hashes per process; 2 s queue, then 429. | OWASP minimum (`m=19 MiB, t=2, p=1`); a pepper | RFC 9106 recommended option; bounded memory and CPU under attack. Tuned in the load test. | Proposed |
+| D4-4 | Passwords are NFKC-normalized; 10–256 characters; at least one Unicode letter and one decimal digit. | No normalization; ASCII-only classes | Same password typed on different devices must match; FRD sets only the minimum rule. | Proposed |
+| D4-5 | Access token: HS256, `kid`, claims of 4.4.2 only, 10 s leeway; MFA token with its own `aud` and `typ`. | Asymmetric signatures | One service signs and verifies (D3-2, approved). | Proposed (refines D3-2) |
+| D4-6 | The signup Org Admin is created `active`; login waits for email verification. | Create `invited` and activate at verification | Verification is a `crm_auth` step with no tenant transaction; one gate (`email_verified_at`) is enough. | Proposed |
+| D4-7 | The "account exists" signup notice is enqueued in the existing account's organization after a `crm_auth` lookup, with a dummy hash for equal work. | Send synchronously | Job payload rule (no addresses); response timing. | Proposed |
+| D4-8 | Invitation acceptance does not check the organization's status. | Refuse for non-active organizations | No contract change needed (Section 3 lists only `invalid_token`); login is still refused (AUTH-10). | Proposed |
+| D4-9 | The old-address notice of an email change reads the old address from the email-change audit entry named in the job payload. | A new column for the previous address | No schema change; payload holds only IDs. | Proposed |
+| D4-10 | A wrong current password on an authenticated request counts as a failed login attempt; a locked account fails current-password checks. | Separate or no counting | A stolen access token must not allow unlimited password guessing. | Proposed |
+| D4-11 | `sessions.last_used_at` is updated on refresh only. | On every request | Avoids a write on every read request. | Proposed |
+| D4-12 | The CSRF token is bound to the session; a refresh whose CSRF token names another session revokes the session. | Double submit only | Detects a cookie mix-up or injection; G4-3 moves the check before rotation. | Proposed |
+| D4-13 | Suspension revokes nothing at once; refresh during suspension revokes the session, so users sign in again after reactivation. | Revoke all sessions at suspension | Matches the approved AUTH-API-06 contract and needs no platform-to-tenant write. | Proposed |
+| D4-14 | Per-IP login throttle 30 failures per 15 minutes (application), plus the Nginx limits of 4.10.1, including 30 per minute on the other public auth routes. | Other numbers | Not set by the FRD; tuned in the load test with D3-35. | Proposed |
+| D4-15 | TOTP: SHA-1, 6 digits, 30 s, ±1 step; 160-bit secret; AES-256-GCM with AAD. | SHA-256 TOTP; wider window | Authenticator compatibility; replay stopped by `mark_totp_step`. | Proposed |
+| D4-16 | Authentication context `ActorKind.AUTHENTICATION` with purpose-limited permissions (R-16). | Use system-job contexts | Pre-authentication writes need an organization and user without a full user context. | Proposed (Section 1 change) |
+| D4-17 | Client IP from Nginx `X-Real-IP` only; IPv6 hashed by /64; HMAC with a separate key. | Trust `X-Forwarded-For` | Spoofed headers would defeat throttling. | Proposed |
+| D4-18 | Identity reaches organization-level user operations through organization's public services, and organization reaches credentials through an `IdentityPort` declared in organization and implemented by identity (R-17). | Move credential work into organization | Keeps the §1.13 layers; same pattern as D3-36 (approved). | Proposed (Section 1 change) |
+| D4-19 | Super Admin login and status reads go through a `PlatformLoginPort` declared in identity and implemented by platform, wired with a `crm_platform` unit of work (R-18). | Identity imports the platform engine | Contract C8 and table ownership (`platform_audit` belongs to platform). | Proposed (Section 1 change) |
+| D4-20 | Forgot password for a platform-user email sends nothing. | Send a notice | OQ-1 (approved): platform passwords are reset only by the CLI. | Proposed |
+| D4-21 | Password reset neither verifies the email nor clears a lock. | Do both | Not specified by AUTH-08 or Section 2; least change. | Proposed |
+| D4-22 | All refusals at per-request authentication are 401 `authentication_required` with one message. | Distinct codes | No state disclosure to a token holder (Section 3.4). | Proposed |
+| D4-23 | Every request makes one `crm_auth` call and one `crm_app` (or `crm_platform`) transaction; no cache of session or status. | Cache session state for a few seconds | VIS-11 requires the next request to see changes. Cost confirmed in the load test (RK4-6). | Proposed |
+| D4-24 | Revoke reason for a session refused at refresh because the organization is suspended: `admin_revoke`. | Add a reason value | No new value without a Section 2 change (Y-6). | Proposed |
+
+## 4.18 Open Questions
+
+| # | Question | Proposed answer | Affects |
+|---|---|---|---|
+| OQ4-1 | Should users be able to end all their other sessions themselves ("log out of all devices")? Neither the FRD nor Section 3 has an endpoint. | Not in v1. A password change ends other sessions (AUTH-11); an Org Admin can end a user's sessions (ORG-11). Adding it needs an FRD and Section 3 change. | 4.6.7 |
+| OQ4-2 | Should new passwords be checked against a breached-password list? | Not in v1; it is not an FRD requirement and an online check would send password-derived data to a third party. A local list could be added later. | 4.3.1 |
+| OQ4-3 | Should organization-user sessions have an absolute maximum life? With sliding 7-day refresh, an active session never ends. | Not in v1 (AUTH-06 sets none). A 30-day absolute limit would need an FRD change. | 4.5.1, RK4-8 |
+| OQ4-4 | Should there be a limit on concurrent sessions per user? | No limit in v1. | 4.5 |
+| OQ4-5 | Super Admin recovery codes? | Not in v1; recovery by CLI (OQ-1). | 4.7 |
+| OQ4-6 | Should repeated reset, verification or email-change emails to one address be throttled per account (email bombing)? Per-IP limits do not stop a distributed attacker. | Yes, at most one email of each purpose per account per 60 seconds; needs G4-7. | 4.10, RK4-2 |
+| OQ4-7 | Should failed logins of unknown emails be visible anywhere? | No (no organization; Section 2.3.9). Aggregates in the health page only if PLAT-08 is extended. | 4.11 |
+| OQ4-8 | Which CAPTCHA and email providers? | Open (HLD 18 item 6); the choice must meet the privacy review (PD-3 dependency). | 4.6.1, 4.20 |
+| OQ4-9 | Should MFA be offered to organization users? | Not in v1 (AUTH-12 covers Super Admins only). | 4.7 |
+| OQ4-10 | Should an Org Admin see a user's active sessions (device, last use)? | Not in v1; no FRD requirement, and it would need IP or user-agent storage (OQ-5). | 4.6.7 |
+
+## 4.19 Gaps and Proposed Refinements to Approved Sections (not applied)
+
+### 4.19.1 Gaps in Section 2 function specifications
+
+Each is a clarification or extension of an approved `auth` function or flow. None removes a control. Each needs a Project Owner decision before revision `0004_identity` is written.
+
+| # | Gap | Effect if not resolved | Proposed minimum change |
+|---|---|---|---|
+| G4-1 | `auth.record_login_attempt` and `auth.ip_attempt_count` are specified only by their outputs. Concurrency (row lock), lock extension, the counting window and whether `ip_attempt_count` counts failures only are not stated. | Concurrent failures may be counted wrongly; locks could be extended indefinitely; offices behind one IP throttled by successful logins. | State the algorithm of 4.10.3; add `newly_locked` to the result; `ip_attempt_count` counts failures only. |
+| G4-2 | During the Super Admin MFA step no function reports or enforces the credential lock: `get_mfa_secret` and `mark_totp_step` do not return `locked_until`, and `create_platform_session` (like `create_session`) does not check it. | A lock set by wrong TOTP codes within the 2-minute window would not stop a later correct code. | `create_platform_session` and `create_session` refuse when the credential is locked; `create_session` also refuses an unverified credential (defence in depth for D4-1); `mark_totp_step` returns `locked_until`. **Required before Super Admin login is implemented.** |
+| G4-3 | `auth.rotate_refresh_token`: (a) on `reused` it does not return the principal and organization needed for the security event; (b) user-session sliding expiry and the platform 8-hour cap are not specified; (c) it cannot check the CSRF session binding before consuming the token. | (a) No `session_revoked` event for token reuse; (b) a Super Admin refresh token could outlive the session, or a user session could expire at 7 days from login; (c) binding is checked only after rotation. | Return principal and organization on `reused`; extend `sessions.expires_at` for user sessions only, cap refresh expiry at session expiry for platform sessions; add `p_expected_session_id` and refuse without consuming on mismatch. |
+| G4-4 | `auth.reset_password` does not return the principal and organization. | No `password_reset` security event (AUD-04). | Return them. |
+| G4-5 | No function replaces a password hash without ending sessions. | Argon2id parameters cannot be raised by rehash-on-login. | Add `auth.upgrade_password_hash(credential_id, old_hash, new_hash)` for `crm_auth` (compare-and-set). Deferred until a parameter change is needed. |
+| G4-6 | The AUTH-01a notice cannot be sent when the registered email belongs to a Super Admin: there is no organization for a tenant job, and only the scheduler may create platform jobs. | AUTH-01a not met for platform emails (no notice is sent). | Either a narrow `sec.enqueue_signup_notice(credential_id)` for `crm_app` that inserts one `platform.signup_notice` job, or accept the deviation for platform emails (Project Owner decision). |
+| G4-7 | No per-account throttle on emailed tokens. | Email bombing of one address (OQ4-6). | `auth.issue_one_time_token` refuses (and the job skips) when a token of the same purpose was issued for the credential less than 60 seconds ago. |
+| G4-8 | Section 2.5.4 does not list which `auth` function the closure password re-entry (ORG-20) and the change-email / change-password current-password checks use. | None functionally (they use `find_login_credential`), but the function's grant to `crm_auth` is the only path, which must stay true. | State it in 2.5.4. |
+
+### 4.19.2 Proposed refinements to Section 1
+
+| # | Section 1 item | Refinement |
+|---|---|---|
+| R-16 | §1.4 contexts, `ContextFactory`; §1.8.3 `AuditService` | `ActorKind.AUTHENTICATION` and `ContextFactory.for_authentication` (4.9.3); `AuditService.record_security_event(ctx, event)`†. |
+| R-17 | §1.3, §1.13 (organization below identity) | `IdentityPort` declared in organization, implemented by identity: `email_is_registered`, `create_credential`, `delete_invited_credential`, `revoke_user_sessions`, `confirm_password` (used by USR-API-04 to 06, USR-API-12 and ORG-API-07). |
+| R-18 | §1.14 C8, R-10, X-6 | `PlatformLoginPort` declared in identity, implemented in platform, built by the composition root with a `crm_platform` unit of work: `read_platform_user_status`, `create_platform_session`, `record_platform_auth_event`. |
+| R-19 | §1.8.3 `UserDirectory` | New methods `create_signup_admin`†, `activate_invited_user`†, `set_email`†, `load_principal_state`† (the R-1 status read, also used by login). |
+
+## 4.20 Risks and Dependencies
+
+### 4.20.1 Risks
+
+| # | Risk | Likelihood / impact | Mitigation |
+|---|---|---|---|
+| RK4-1 | Hashing flood exhausts CPU or memory | Medium / high | Nginx limits, per-IP throttle, 256-character limit, bounded Argon2id pool with 429 (D4-3) |
+| RK4-2 | Email bombing through resend, forgot password, change email | Medium / medium | Per-IP limits, CAPTCHA; per-account throttle needs G4-7 |
+| RK4-3 | Targeted lockout of one account from many IPs | Medium / medium | Inherent in AUTH-05; lock not extended (D4-2); alerts on lockout bursts (Section 8) |
+| RK4-4 | JWT signing key leak | Low / high | Secret store, rotation, immediate removal; every request still needs a live session row |
+| RK4-5 | MFA encryption key leak | Low / high | Separate key, key versions, CLI re-encryption; TOTP still needs the password |
+| RK4-6 | Two database round trips per request affect the 500 ms p95 | Low / medium | Small dedicated `crm_auth` pool; indexed lookups; load test (D4-23) |
+| RK4-7 | Residual timing differences reveal registered emails | Low / low | Equal hashing work in all branches; T-AUTH-07 |
+| RK4-8 | Sliding sessions never end for active users | Medium / low | 15-minute access tokens; status checked per request; OQ4-3 |
+| RK4-9 | A security event is lost when the event transaction fails after a `crm_auth` change (reset, logout, reuse) | Low / low | Logged with correlation ID; change itself is safe |
+| RK4-10 | Two-tab refresh races sign users out | Medium / low | SPA coordination (OQ3-11, Section 7) |
+| RK4-11 | CAPTCHA provider receives client IPs | – / privacy | Provider choice in the privacy review (PD-3, OQ4-8) |
+
+### 4.20.2 Dependencies on unresolved or pending items
+
+| Item | Status | How Section 4 depends on it |
+|---|---|---|
+| PD-3 (erasure scope; data protection laws) | Open; go-live blocker | Retention of organization users' personal data after deactivation (users are not covered by AUD-20); the old email kept in an audit entry (D4-9); CAPTCHA and email providers' processing of IPs and addresses; whether OQ-5 is revisited. Section 4 adds no personal data store. |
+| OQ-5 (IP storage) | Approved: no IP stored | 4.10.2 and 4.11 store only a keyed hash in `login_attempts`, 24 h. |
+| AD-1 (identity split) | Approved; HLD 6.2 text not yet amended | `crm_worker` issues tokens; `crm_app` never does. |
+| OQ-6 (managed PostgreSQL) | Open | Role membership options and `SECURITY DEFINER` ownership needed by every `auth` function. |
+| HLD 18 item 6 (email and CAPTCHA providers) | Open | Signup, resend, forgot password, email change cannot run end-to-end until chosen. |
+| FRD open question 4 (trial AI limit) | Open | Signup sets the placeholder trial limit. |
+| D3-35 rate-limit numbers | Approved as proposals; load test | 4.10.1 numbers. |
+| OQ3-11 (multi-tab refresh) | Approved answer (SPA coordination) | Section 7 must implement it (RK4-10). |
+| G4-1 to G4-8; R-16 to R-19 | Proposed here | Required before identity implementation; G4-2 before Super Admin login. |
+| Section 5 (jobs) | Not started | `email.send` purposes and retry rules. |
+| Section 7 (frontend) | Not started | Token in memory, fragment tokens, refresh coordination, 401 handling. |
+| Section 8 (operations) | Not started | Secrets (A-14, A-15), Nginx config, `X-Real-IP` trust, key rotation procedure, pool sizes. |
+| Backend implementation | Not started for identity | Only health endpoints and organization ORM models exist (commit `e87aa04`); no `auth` schema migration exists. |
+
+## 4.21 Technical Self-Review and Inconsistencies with Approved Sections
+
+### 4.21.1 Self-review checklist
+
+| Check | Result |
+|---|---|
+| No role, team, organization or permission in tokens | Met (4.4.2, AU1) |
+| Authoritative state loaded from the database on every request | Met (4.2.3, 4.6.5) |
+| No `auth` table read by a login role; only the granted functions used, each by its granted identity | Met (4.2.2, 4.9.1); every function named appears in Section 2.5.4 with the identity used here |
+| No RLS bypass; every tenant write with `app.org_id` set | Met (4.9.2 rule 4) |
+| Organization and platform authentication separated | Met (4.8); depends on R-18 |
+| Approved API contracts unchanged | Met, except the four new password detail codes (Y-9), which add details under the existing `validation_failed` code |
+| Open decisions of Sections 2 and 3 left open | Met: PD-1 to PD-7, FC-1 to FC-3, OQ-4, OQ-6, D3-20, D3-24, D3-38 (partial success), OQ3-3, OQ3-4 untouched |
+| No security requirement weakened | Met, with one known shortfall that needs a decision: AUTH-01a for Super Admin emails (G4-6) |
+| No approval claimed | Met: status "Proposed" throughout |
+
+### 4.21.2 Inconsistencies and points to resolve
+
+| # | Where | Inconsistency | Proposed resolution |
+|---|---|---|---|
+| Y-1 | §1.14 C8 and R-10 vs Section 2.5.4 (`create_platform_session` executed by `crm_platform`) and AUTH-API-05 | The identity module must create Super Admin sessions as `crm_platform`, but C8 lets only the platform module use the platform engine, and `platform_audit` belongs to platform. | R-18 `PlatformLoginPort` (D4-19), like X-6. |
+| Y-2 | §1.8.3 `AuditService.record(ctx, …)` and §1.4 contexts vs pre-authentication writes | Login failures, signup and token completions write security events and audit entries before any `RequestContext` exists. | R-16 authentication context (D4-16). |
+| Y-3 | §1.13 layers vs Section 3 USR-API-04 to 06, ORG-API-07 | Organization (below identity) must create and delete credentials, check registration and confirm passwords, which are identity's `auth` functions. | R-17 `IdentityPort` (D4-18). |
+| Y-4 | Section 2.5.4 `record_login_attempt`, `ip_attempt_count` | Algorithm and concurrency unspecified. | G4-1. |
+| Y-5 | Section 2.5.4 session functions vs AUTH-05 and D3-10 | Locks are not enforced at session creation; the MFA step cannot read the lock. | G4-2. |
+| Y-6 | Section 2.3.2 `revoke_reason` values vs suspension at refresh (Section 3 AUTH-API-06) | No reason value fits "organization suspended". | Use `admin_revoke` (D4-24), or add `org_suspended` in a Section 2 change. |
+| Y-7 | Section 2.5.4 `rotate_refresh_token` vs Section 2.3.2 `sessions.expires_at` ("7 days from the last refresh"; "8 hours from login") | Which call extends the session, and the platform cap, are not specified. | G4-3. |
+| Y-8 | FRD AUTH-01a vs Section 2.3.11 (platform jobs only from the scheduler; payloads without addresses) | No permitted way to email the "account exists" notice to a Super Admin address. | G4-6 (decision). |
+| Y-9 | Section 3.4 detail-code list vs 4.3.1 | Password policy failures need detail codes not listed in 3.4. | Add `password_too_short`, `password_too_long`, `password_needs_letter`, `password_needs_digit` to the 3.4 list (additive, under `validation_failed`). |
+| Y-10 | HLD 6.2 (`crm_app` used by API and worker; `crm_auth` "login and token lookups") vs Section 2 / this section (worker uses `crm_worker`; sessions created by `crm_app`) | Known (AD-1, AD-2, approved); the HLD 6.2 text is not yet amended. | Amend HLD 6.2 (outstanding document update). |
+| Y-11 | §1.5 diagram (`load_principal` via `crm_auth` returns role and team) vs R-1 and this section | Known; R-1 (approved) takes precedence. | Fold R-1 into Section 1. |
+| Y-12 | Section 2.5.4 vs the email-change old-address notice (AUTH-13) | After confirmation, no column holds the previous address, and payloads may not carry it. | D4-9 (audit entry), no schema change; or a Section 2 column if the Project Owner prefers. |
+
+None of these inconsistencies is resolved by this draft. Each is listed for the Project Owner's decision.
+
+## 4.22 Approval
+
+**Section:** 4 – Authentication and Session Design (v0.1, draft)  
+**Status:** **Proposed – pending review by the Project Owner** (sole approving authority). Not approved. No decision in Section 4.17, gap in 4.19.1, refinement in 4.19.2 or resolution in 4.21.2 is in force until the Project Owner decides it.
+
+| Role | Name | Decision | Date |
+|---|---|---|---|
+| Project Owner (sole approving authority) | – | Pending | – |
