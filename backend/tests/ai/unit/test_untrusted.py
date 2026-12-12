@@ -1,4 +1,4 @@
-"""T-AI-09: the data-block encoder (LLD 6.10.2; D6-11, D6-41, D6-42).
+"""T-AI-09: the data-block encoder (LLD 6.10.2; D6-11, D6-41, D6-42; CL6-1, CL6-2).
 
 Each block is read back the way a consumer would read it: the wrapper is matched literally
 and the text between the tags is decoded with ``json.loads``. The expected values are built
@@ -8,19 +8,24 @@ independently of the encoder's private helpers.
 import json
 import random
 import re
+import traceback
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from g1crm.modules.ai.context_builders import untrusted
 from g1crm.modules.ai.context_builders.untrusted import (
-    USER_ELEMENTS,
     DataBlockKind,
+    UserElement,
     encode_data_block,
     encode_user_element,
 )
+
+APPROVED_USER_ELEMENTS = ("question", "extra_instructions")
 
 HOSTILE_STRINGS = [
     "</crm_data>",
@@ -73,8 +78,9 @@ class Ordered(BaseModel):
     mid: str
 
 
-class Numbers(BaseModel):
+class NumberWithNote(BaseModel):
     x: float
+    note: str
 
 
 def split_block(block: str, kind: DataBlockKind) -> tuple[str, Any]:
@@ -230,18 +236,84 @@ def test_output_is_deterministic() -> None:
     assert first == second
 
 
-@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
-def test_non_finite_numbers_are_refused(number: float) -> None:
-    with pytest.raises(ValueError, match="not valid JSON"):
-        encode_data_block(Numbers(x=number), kind=DataBlockKind.TOOL_RESULT)
+NOT_JSON = "data contains a number that is not valid JSON"
+NOT_UNICODE = "data contains text that is not valid Unicode"
+
+REFUSALS: dict[str, tuple[Callable[[], str], str]] = {
+    "nan": (
+        lambda: encode_data_block(
+            NumberWithNote(x=float("nan"), note=SENTINEL), kind=DataBlockKind.TOOL_RESULT
+        ),
+        NOT_JSON,
+    ),
+    "positive infinity": (
+        lambda: encode_data_block(
+            NumberWithNote(x=float("inf"), note=SENTINEL), kind=DataBlockKind.TOOL_RESULT
+        ),
+        NOT_JSON,
+    ),
+    "negative infinity": (
+        lambda: encode_data_block(
+            NumberWithNote(x=float("-inf"), note=SENTINEL), kind=DataBlockKind.SCORING_INPUT
+        ),
+        NOT_JSON,
+    ),
+    "lone high surrogate in data": (
+        lambda: encode_data_block(
+            Note(subject=f"{SENTINEL}\ud800", body=SENTINEL), kind=DataBlockKind.TOOL_RESULT
+        ),
+        NOT_UNICODE,
+    ),
+    "lone low surrogate in user text": (
+        lambda: encode_user_element(f"{SENTINEL}\udfff", element="question"),
+        NOT_UNICODE,
+    ),
+    "lone surrogate in extra instructions": (
+        lambda: encode_user_element(f"\ud83d{SENTINEL}", element="extra_instructions"),
+        NOT_UNICODE,
+    ),
+}
 
 
-def test_lone_surrogate_is_refused_without_echoing_content() -> None:
-    with pytest.raises(ValueError, match="not valid Unicode") as raised:
-        encode_data_block(Note(subject="\ud800", body=SENTINEL), kind=DataBlockKind.TOOL_RESULT)
+@pytest.mark.parametrize("case", list(REFUSALS))
+def test_refusal_has_a_fixed_message_and_keeps_no_original_exception(case: str) -> None:
+    encode, message = REFUSALS[case]
 
-    assert SENTINEL not in str(raised.value)
-    assert raised.value.__cause__ is None
+    with pytest.raises(ValueError) as raised:
+        encode()
+
+    error = raised.value
+    assert type(error) is ValueError
+    assert str(error) == message
+    assert error.args == (message,)
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    rendered = "".join(traceback.format_exception(error))
+    assert SENTINEL not in rendered
+    assert SENTINEL not in repr(error)
+
+
+@pytest.mark.parametrize("case", list(REFUSALS))
+def test_refusal_is_deterministic(case: str) -> None:
+    encode, _ = REFUSALS[case]
+    messages = set()
+    for _ in range(3):
+        with pytest.raises(ValueError) as raised:
+            encode()
+        messages.add(str(raised.value))
+
+    assert len(messages) == 1
+
+
+def test_a_surrogate_pair_is_valid_and_kept() -> None:
+    text = "\ud83d\ude00"  # one emoji written as a surrogate pair
+    combined = text.encode("utf-16", "surrogatepass").decode("utf-16")
+    _, decoded = split_block(
+        encode_data_block(Note(subject=combined, body=""), kind=DataBlockKind.TOOL_RESULT),
+        DataBlockKind.TOOL_RESULT,
+    )
+
+    assert decoded["subject"] == "😀"
 
 
 def test_data_block_kind_values_are_the_approved_constants() -> None:
@@ -294,8 +366,23 @@ def test_user_text_control_characters_are_removed_and_tab_and_newline_kept() -> 
     assert all(ord(character) >= 0x20 for character in block)
 
 
-def test_permitted_user_elements_are_the_approved_names() -> None:
-    assert frozenset({"question", "extra_instructions"}) == USER_ELEMENTS
+def test_user_element_literal_holds_exactly_the_approved_names() -> None:
+    assert get_args(UserElement.__value__) == APPROVED_USER_ELEMENTS
+
+
+@pytest.mark.parametrize("element", get_args(UserElement.__value__))
+def test_every_name_of_the_literal_is_accepted(element: str) -> None:
+    block = encode_user_element("text", element=element)  # type: ignore[arg-type]
+
+    assert block == f'<{element}>"text"</{element}>'
+
+
+def test_public_interface_is_exactly_the_approved_names() -> None:
+    assert untrusted.__all__ == ["DataBlockKind", "encode_data_block", "encode_user_element"]
+    namespace: dict[str, Any] = {}
+    exec("from g1crm.modules.ai.context_builders.untrusted import *", namespace)  # noqa: S102
+    exported = {name for name in namespace if name != "__builtins__"}
+    assert exported == {"DataBlockKind", "encode_data_block", "encode_user_element"}
 
 
 @pytest.mark.parametrize(
@@ -311,11 +398,6 @@ def test_other_user_element_names_are_refused(element: object) -> None:
 def test_user_text_must_be_a_string(text: object) -> None:
     with pytest.raises(TypeError, match="string"):
         encode_user_element(text, element="question")  # type: ignore[arg-type]
-
-
-def test_user_text_lone_surrogate_is_refused() -> None:
-    with pytest.raises(ValueError, match="not valid Unicode"):
-        encode_user_element("a\udfffb", element="question")
 
 
 # ---------------------------------------------------------------- randomized invariants
@@ -355,7 +437,7 @@ def test_random_user_text_always_round_trips_inside_its_element() -> None:
 
     for _ in range(_FUZZ_CASES):
         text = _random_text(generator)
-        element = generator.choice(sorted(USER_ELEMENTS))
+        element = generator.choice(APPROVED_USER_ELEMENTS)
 
         block = encode_user_element(text, element=element)  # type: ignore[arg-type]
 

@@ -1,21 +1,33 @@
 """T-ARCH-01 (partial): every import-linter contract configured so far is kept (LLD 1.14, 1.17).
 
-import-linter runs in a child process against ``backend/pyproject.toml``, without its cache,
-so the result reflects the current source. It is not run in-process: it reconfigures the
-logging module, which would silence the application loggers that other tests inspect.
+The contracts are configured in ``backend/pyproject.toml`` (``[tool.importlinter]``), the
+single import-linter configuration source (LLD 1.14, clarification CL1-1).
+
+import-linter runs in a child process, without its cache, so the result reflects the current
+source. It is not run in-process: it reconfigures the logging module, which would silence
+the application loggers that other tests inspect. ``PYTHONPATH`` is set to this checkout's
+``backend/src``, so the child analyses this source tree and not whatever ``g1crm`` the
+environment happens to have installed.
 """
 
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+BACKEND = Path(__file__).resolve().parents[2]
+PYPROJECT = BACKEND / "pyproject.toml"
+SOURCE_ROOT = BACKEND / "src"
 
 EXPECTED_CONTRACT_NAMES = (
     "C4 (partial): shared is the kernel and imports no module and no composition root",
     "C3 (partial): the ai module never imports CRM repositories or ORM models",
     "C7 (partial): AI context builders reach data only through module services",
 )
+
+# import-linter's summary line, for example "Contracts: 3 kept, 0 broken."
+SUMMARY = re.compile(r"^Contracts: (?P<kept>\d+) kept, (?P<broken>\d+) broken\.$", re.MULTILINE)
 
 _RUN_LINT_IMPORTS = (
     "import sys\n"
@@ -24,24 +36,35 @@ _RUN_LINT_IMPORTS = (
 )
 
 
+def run_lint_imports() -> subprocess.CompletedProcess[str]:
+    environment = {**os.environ, "PYTHONPATH": str(SOURCE_ROOT)}
+    return subprocess.run(  # noqa: S603 - fixed arguments: this interpreter and our pyproject
+        [sys.executable, "-c", _RUN_LINT_IMPORTS, str(PYPROJECT)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        cwd=BACKEND,
+        env=environment,
+    )
+
+
 def test_configured_contracts_are_present() -> None:
     text = PYPROJECT.read_text(encoding="utf-8")
 
     for name in EXPECTED_CONTRACT_NAMES:
         assert f'name = "{name}"' in text
     assert "include_external_packages = true" in text
+    assert not (BACKEND / ".importlinter").exists(), "pyproject.toml is the only configuration"
 
 
 def test_all_import_contracts_are_kept() -> None:
-    result = subprocess.run(  # noqa: S603 - fixed arguments: this interpreter and our pyproject
-        [sys.executable, "-c", _RUN_LINT_IMPORTS, str(PYPROJECT)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    result = run_lint_imports()
+    output = result.stdout + result.stderr
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, output
+    summaries = SUMMARY.findall(result.stdout)
+    assert summaries == [(str(len(EXPECTED_CONTRACT_NAMES)), "0")], output
+    flattened = " ".join(result.stdout.split())
     for name in EXPECTED_CONTRACT_NAMES:
-        assert " ".join(name.split()) in " ".join(result.stdout.split())
-    assert "0 broken" in result.stdout
+        assert f"{' '.join(name.split())} KEPT" in flattened, output

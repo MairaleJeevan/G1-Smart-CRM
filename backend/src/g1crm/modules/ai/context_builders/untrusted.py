@@ -10,8 +10,6 @@ Encoding (``encode_data_block``, in the order of LLD 6.10.2)
 1. ``payload.model_dump(mode="json")``: the DTO's fields only, in declaration order.
 2. C0 control characters other than ``\\n`` and ``\\t`` are removed from every string value.
 3. ``json.dumps`` with ``ensure_ascii=False`` and compact separators, keys not sorted.
-   ``allow_nan=False``: NaN and infinity are not JSON, and Pydantic's JSON mode passes
-   them through, so they are refused instead of producing an invalid document.
 4. ``<``, ``>`` and ``&`` in the JSON text are replaced by the JSON escapes ``\\u003c``,
    ``\\u003e`` and ``\\u0026``. They can occur only inside JSON strings, so the text is
    still valid JSON with the same decoded value, and it contains no character that could
@@ -28,17 +26,33 @@ User text (``encode_user_element``)
 -----------------------------------
 The text gets the same treatment as a data string (steps 2 to 4): it is encoded as one JSON
 string literal, so it is quoted and escaped exactly like a value inside a data block, and
-placed in its own ``<question>`` or ``<extra_instructions>`` element. No other element name
-is accepted.
+placed in its own ``<question>`` or ``<extra_instructions>`` element (LLD 6.10.2,
+clarification CL6-1). No other element name is accepted; the permitted names are defined
+once, by the ``UserElement`` literal.
 
-Errors never contain the encoded content (AIP12).
+Refusals (LLD 6.10.2, clarification CL6-2)
+------------------------------------------
+Both functions raise ``ValueError`` instead of returning a document that is not valid:
+
+- **NaN and infinity** (positive or negative) anywhere in the data: they are not JSON, and
+  Pydantic's JSON mode passes them through. Message: "data contains a number that is not
+  valid JSON".
+- **A lone surrogate** (U+D800 to U+DFFF not part of a pair) in any string: it cannot be
+  encoded as UTF-8, so the request could not be sent. Message: "data contains text that is
+  not valid Unicode".
+
+The messages are fixed and never contain the input (AIP12). The error is raised outside the
+handler of the original exception, so neither ``__cause__`` nor ``__context__`` keeps the
+original exception, whose attributes would hold the input text.
 """
 
 import json
 from enum import StrEnum
-from typing import Final, Literal
+from typing import Final, Literal, get_args
 
 from pydantic import BaseModel
+
+__all__ = ["DataBlockKind", "encode_data_block", "encode_user_element"]
 
 
 class DataBlockKind(StrEnum):
@@ -49,12 +63,12 @@ class DataBlockKind(StrEnum):
     TOOL_RESULT = "tool_result"
 
 
-# Elements that may hold the user's own text (D6-42).
+# Elements that may hold the user's own text (D6-42). The only definition of the names.
 type UserElement = Literal["question", "extra_instructions"]
-USER_ELEMENTS: Final[frozenset[str]] = frozenset({"question", "extra_instructions"})
+_USER_ELEMENTS: Final[frozenset[str]] = frozenset(get_args(UserElement.__value__))
 
 # JSON value as produced by ``model_dump(mode="json")`` and accepted by ``json.dumps``.
-type JsonValue = str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
+type _JsonValue = str | int | float | bool | list[_JsonValue] | dict[str, _JsonValue] | None
 
 # C0 control characters (U+0000 to U+001F) except tab (U+0009) and line feed (U+000A).
 _C0_REMOVAL: Final[dict[int, None]] = {
@@ -71,7 +85,7 @@ def encode_data_block(payload: BaseModel, *, kind: DataBlockKind) -> str:
         raise TypeError("payload must be a Pydantic model")
     if not isinstance(kind, DataBlockKind):
         raise TypeError("kind must be a DataBlockKind")
-    value: JsonValue = payload.model_dump(mode="json")
+    value: _JsonValue = payload.model_dump(mode="json")
     json_text = _encode_json(_remove_control_characters(value))
     return f'<crm_data kind="{kind.value}">{json_text}</crm_data>'
 
@@ -80,13 +94,13 @@ def encode_user_element(text: str, *, element: UserElement) -> str:
     """Encode the user's own text as one JSON string in its own element (D6-42)."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    if not isinstance(element, str) or element not in USER_ELEMENTS:
+    if not isinstance(element, str) or element not in _USER_ELEMENTS:
         raise ValueError("element must be 'question' or 'extra_instructions'")
     json_text = _encode_json(_remove_control_characters(text))
     return f"<{element}>{json_text}</{element}>"
 
 
-def _remove_control_characters(value: JsonValue) -> JsonValue:
+def _remove_control_characters(value: _JsonValue) -> _JsonValue:
     """Remove C0 control characters other than ``\\n`` and ``\\t`` from string values."""
     if isinstance(value, str):
         return value.translate(_C0_REMOVAL)
@@ -97,7 +111,11 @@ def _remove_control_characters(value: JsonValue) -> JsonValue:
     return value
 
 
-def _encode_json(value: JsonValue) -> str:
+def _encode_json(value: _JsonValue) -> str:
+    """Compact JSON text with the tag characters escaped; see "Refusals" above."""
+    # Each refusal is raised after its ``except`` block has ended, so the new error carries no
+    # ``__context__``: the original exception (which holds the input) is not kept.
+    json_text: str | None
     try:
         json_text = json.dumps(
             value,
@@ -107,10 +125,17 @@ def _encode_json(value: JsonValue) -> str:
             allow_nan=False,
         )
     except ValueError:
-        raise ValueError("data contains a number that is not valid JSON") from None
+        json_text = None
+    if json_text is None:
+        raise ValueError("data contains a number that is not valid JSON")
+
     try:
         json_text.encode("utf-8")
     except UnicodeEncodeError:
-        # A lone surrogate cannot be sent as UTF-8; refuse it here rather than at the transport.
-        raise ValueError("data contains text that is not valid Unicode") from None
+        is_valid_unicode = False
+    else:
+        is_valid_unicode = True
+    if not is_valid_unicode:
+        raise ValueError("data contains text that is not valid Unicode")
+
     return json_text.translate(_TAG_CHARACTER_ESCAPES)
