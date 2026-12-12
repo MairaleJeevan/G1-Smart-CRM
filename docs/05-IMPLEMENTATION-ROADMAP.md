@@ -1,9 +1,9 @@
 # G1 SMART CRM
 # FOUNDATION IMPLEMENTATION ROADMAP (F1–F7)
 
-**Document Version:** 0.1 (proposed)
+**Document Version:** 0.2 (proposed)
 **Date:** 2026-12-12
-**Status:** Proposed for Project Owner review. **Not approved.** This document plans work. It changes no design decision, and it authorizes no implementation.
+**Status:** Proposed for Project Owner review. **Not approved.** This document plans work. It changes no design decision, and it authorizes no implementation. v0.2 applies the Project Owner's review comments on v0.1 (revision history in Section 12).
 **Governing design:** `docs/04-LLD.md` v1.10. Where this roadmap and the LLD differ, the LLD wins.
 **Reference documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1), 04-LLD.md (v1.10)
 **Approving authority:** the Project Owner (LLD "Approval Authority (v1.0)")
@@ -54,6 +54,7 @@ The roadmap never chooses an answer to an open decision. Where the LLD states an
    - **F2b and F3:**
      - authorization to create and use a local, disposable, bootstrapped PostgreSQL database (RB-01);
      - interim settings for the per-role database credentials, because Section 8 is unwritten (RB-02).
+     - **Until the Project Owner explicitly authorizes both RB-01 and RB-02, no phase connects to PostgreSQL, executes SQL, runs the bootstrap script or runs Alembic against a database** (Section 8.0).
    - **F3:**
      - a decision on how revision `0004_identity` relates to the Section 4 draft's function gaps G4-1 to G4-8 (RB-04);
      - decisions on the queue-function gaps G5-1, G5-4, G5-6 and G5-7 before the queue part of revision `0012` (RB-05).
@@ -75,7 +76,9 @@ The roadmap never chooses an answer to an open decision. Where the LLD states an
 6. **Recommended immediate next step (Section 10).** Implement **F1** as one reviewable change. Its scope:
    - contexts, `ContextFactory`, permission map, visibility, `@read_only`, events, clock, UUIDv7, logging redaction, pagination;
    - the R-12 error subclasses;
-   - the R-8 import contract.
+   - the R-8 import contract and AST test, which are mandatory.
+
+   F1 can start without RB-03. The one undecided Viewer/task visibility case is isolated (Section 4.1.10): F1 implements neither interpretation of it.
 
    F1 must preserve AI-1 and every existing test.
 
@@ -161,9 +164,9 @@ These must stay unchanged and passing through every foundation phase:
 
 | Phase | Can proceed now | Waits for Section 4 [DRAFT] | Waits for Section 5 [DRAFT] | Waits for Section 8 [UNWRITTEN] | Waits for another decision |
 |---|---|---|---|---|---|
-| F1 | **All** | – (do **not** add `ActorKind.AUTHENTICATION`, R-16) | – (do not add job-payload versioning) | – | RB-03 (one visibility case, PD-7) |
-| F2 | F2a (unit level) | – | Multi-UoW handlers (R-20) are **not** built | Final names of the per-role credential settings | RB-01, RB-02 for F2b |
-| F3 | 0001–0003, 0005–0010 and 0011 as approved in Section 2 | `0004_identity`: G4-1 to G4-8 change approved functions (RB-04) | Queue part of 0012 (G5-4, G5-6, G5-7) and the `ck_jobs__platform_type` gap (G5-1) (RB-05) | Migration-role setting (2.8.4); non-local bootstrap (OQ-6) | RB-01, RB-02 |
+| F1 | **All except one isolated case** | – (do **not** add `ActorKind.AUTHENTICATION`, R-16) | – (do not add job-payload versioning) | – | RB-03: the Viewer/task case is isolated and implemented in neither form (4.1.10) |
+| F2 | F2a (unit level, no database) | – | Multi-UoW handlers (R-20) are **not** built | Final names of the per-role credential settings | **F2b: no database connection until RB-01 and RB-02 are explicitly authorized** |
+| F3 | Writing revision code and static tests for 0001–0003, 0005–0010 and 0011, as approved in Section 2. **Running them waits for RB-01 and RB-02.** | `0004_identity`: G4-1 to G4-8 change approved functions (RB-04) | Queue part of 0012 (G5-4, G5-6, G5-7) and the `ck_jobs__platform_type` gap (G5-1) (RB-05) | Migration-role setting (2.8.4); non-local bootstrap (OQ-6) | **No database connection, SQL, bootstrap or Alembic run until RB-01 and RB-02 are explicitly authorized** |
 | F4 | F4a: everything except authentication dependencies | `get_request_context` and `get_platform_context` token handling (F4b, delivered with F5) | – | Nginx limits and headers at the proxy (3.10.1, 3.10.2) | – |
 | F5 | **Nothing to implement** | **All** of login, tokens, CSRF, MFA, sessions and the identity ports | `email.send` job lifecycle | Signing-key and secret storage | OQ4-8 providers; new dependencies (RB-08) |
 | F6 | Services, repositories, domain rules and integration tests through the test-only `ContextFactory` (1.16) | Authenticated HTTP routes (they need F5) | `dataio.import`/`export` jobs; `maintenance.*` handlers | File storage (A-2 versus HLD volume, G5-10) | D3-20, D3-24, D3-38 partial success, OQ3-3 (RB-06) |
@@ -200,15 +203,15 @@ All file paths are relative to `backend/` unless they start with `ops/` or `docs
 | `Role`, `ViewerScope`, `ActorKind` (USER, SYSTEM), `Permission`, `Actor`, `OrgSettingsSnapshot`, `RequestContext`, `PlatformContext` | LLD 1.4 |
 | Remove `locale` from `RequestContext` (and from `Principal`, since `users` has no locale column, 2.3.1) | X-4 (approved, 3.13.1) |
 | `Principal`, `ContextFactory.for_user`, `for_system_job`, `for_platform`; refusal of deactivated users and of suspended, closing or closed organizations (AUTH-10) | LLD 1.4, 1.5 |
-| Guard token is not a security boundary; only `g1crm.api.deps` and `g1crm.worker.runner` may import `ContextFactory` (import-linter contract plus AST test) | R-8 (2.15) |
+| Only `g1crm.api.deps` and `g1crm.worker.runner` (and test factories) may import or call `ContextFactory`. This is enforced by an import-linter contract **and** an AST test, both **mandatory architecture controls**. The private guard token only stops accidental construction; it is **not a security boundary**. | R-8 (2.15), T-ARCH-09 (1.17) |
 | Least-privilege System job permissions declared per job type | R-7 (2.15). Only the permission names are needed in F1; the registry itself is F7. |
 | Role → permission map | FRD §4.1, LLD 1.2 (`permissions.py`) |
 | `VisibilityScope`, `OrgScope`, `OrgScopePurpose`, `ScopeRule`, `VisibilityPolicy`; three visibility paths for tasks and activities | LLD 1.6, R-3 (2.15), FRD §4.2 (VIS-02 to VIS-06) |
 | `@read_only` marker | LLD 1.8.1 |
 | `DomainEvent`, `EventBus.subscribe`/`dispatch` interface | LLD 1.9 |
 | R-12 error subclasses marked "(new)" in 3.4 | R-12 (3.15), LLD 3.4 |
-| UUIDv7 rules (version, variant, time order, randomness) on application-generated IDs | LLD 2.1.3, T-DB-19 (application part) |
-| Logging fields and redaction (no bodies; no `Authorization`, `Cookie` or `X-CSRF-Token` headers; no query string) | LLD 3.10.4 |
+| UUIDv7 layout (RFC 9562 §5.7: version, variant, time order, randomness). The database default is `util.uuid_v7()`; IDs the application generates "must follow the same layout and pass the same test". | LLD 2.1.3, 2.5.2, T-DB-19 (application part in F1; database part in F3) |
+| Logging fields and redaction: the log records method, route template, status, duration, correlation ID, organization ID and user ID; no bodies; no `Authorization`, `Cookie` or `X-CSRF-Token` headers; no query string | LLD 3.10.4, HLD 10.4 |
 | `PageRequest`, `Page[T]`, `SortSpec` | LLD 1.2, 3.6 |
 
 **Not to be implemented in F1:**
@@ -230,38 +233,47 @@ All file paths are relative to `backend/` unless they start with `ops/` or `docs
 | `src/g1crm/shared/context.py` | Modify (extend) | Add `ActorKind`, `Permission` (full FRD §4.1 list plus the R-7 System permissions), `Actor`, `OrgSettingsSnapshot`, `RequestContext` (no `locale`), `PlatformContext`. Keep the four existing enums unchanged: the organization models and their tests import them. |
 | `src/g1crm/shared/context_factory.py` | Create | `Principal` (no `locale`), `ContextFactory`, private guard token |
 | `src/g1crm/shared/permissions.py` | Create | Role → `frozenset[Permission]` map; viewer-scope handling |
-| `src/g1crm/shared/visibility.py` | Create | `VisibilityScope`, `OrgScope`, `OrgScopePurpose` (`DUPLICATE_CHECK`, `SYSTEM_JOB`, and the others 1.6 lists), `ScopeRule`, `VisibilityPolicy` (pure; produces scopes from a context) |
+| `src/g1crm/shared/visibility.py` | Create | `VisibilityScope`, `OrgScope`, `OrgScopePurpose` (`DUPLICATE_CHECK`, `SYSTEM_JOB`, and the others 1.6 lists), `ScopeRule`, `VisibilityPolicy` (pure; produces scopes from a context). The RB-03 case is isolated as described in 4.1.10. |
 | `src/g1crm/shared/readonly.py` | Create | `@read_only` decorator and introspection helper |
 | `src/g1crm/shared/events.py` | Create | `DomainEvent`, `EventHandler`, `EventBus` (subscription registry and ordered dispatch). The transactional loop of R-5 is in F2. |
 | `src/g1crm/shared/clock.py` | Create | `Clock` protocol, system clock |
-| `src/g1crm/shared/ids.py` | Create | UUIDv7 generator used by the application, consistent with `uuid_v7_default` in `db/base.py` |
-| `src/g1crm/shared/logging.py` | Create | Structured logging configuration (standard library only, no new dependency) and the redaction filter |
+| `src/g1crm/shared/ids.py` | Create | Application UUIDv7 generator (standard library only), following LLD 2.1.3 bit for bit. **Not** a replacement for the database default. |
+| `src/g1crm/shared/logging.py` | Create | Structured logging configuration (standard library only, no new dependency): field allow-list, redaction filter, safe exception rendering (4.1.7.1) |
 | `src/g1crm/shared/pagination.py` | Create | `PageRequest`, `Page[T]`, `SortSpec` with the bounds of 3.6 and 3.10.3 |
 | `src/g1crm/shared/errors.py` | Modify | Add the R-12 subclasses under their parents; existing classes unchanged |
-| `src/g1crm/shared/db/base.py` | Modify only if needed | Reuse `shared/ids.py` so one UUIDv7 implementation exists. Behaviour and existing tests unchanged. |
-| `pyproject.toml` `[tool.importlinter]` | Modify | Add the R-8 contract: no package other than `g1crm.api.deps` and `g1crm.worker.runner` imports `g1crm.shared.context_factory`. Extend C4 towards the full form of 1.14 where the packages exist. |
-| `tests/architecture/test_import_contracts.py` | Modify | Expected contract list and count extended. The three existing assertions are kept. |
-| `tests/unit/shared/` (new) | Create | `test_context.py`, `test_context_factory.py`, `test_permissions.py`, `test_visibility.py`, `test_readonly.py`, `test_events.py`, `test_ids.py`, `test_logging_redaction.py`, `test_pagination.py`, `test_errors_r12.py` |
-| `tests/architecture/test_context_construction.py` | Create | T-ARCH-09, AST part |
+| `src/g1crm/shared/db/base.py` | **Not modified** | It holds no Python generator. `uuid_v7_default()` is the server-side text clause `util.uuid_v7()` (verified), and it stays exactly as it is. v0.1 wrongly said `base.py` could reuse `shared/ids.py`. |
+| `pyproject.toml` `[tool.importlinter]` | Modify | **Mandatory R-8 contract:** within `g1crm`, `g1crm.shared.context_factory` may be imported only by `g1crm.api.deps` and `g1crm.worker.runner`. Neither exists yet, so in F1 no production module may import it. If import-linter 2.x cannot express the exact module-level allow-list, the contract enforces it at package level (no `g1crm.modules.*` or `g1crm.shared.*` other than the factory itself; no `g1crm.scheduler` or `g1crm.cli`), and the AST test enforces the exact allow-list. The three AI-1 contracts are unchanged. Extend C4 towards the full form of 1.14 where the packages exist. |
+| `tests/architecture/test_import_contracts.py` | Modify | Expected contract list and count extended. The three existing assertions are kept unchanged, as is the check that `backend/.importlinter` does not exist. |
+| `tests/unit/shared/` (new) | Create | `test_context.py`, `test_context_factory.py`, `test_permissions.py`, `test_visibility.py`, `test_readonly.py`, `test_events.py`, `test_ids.py`, `test_logging_redaction.py`, `test_logging_exceptions.py`, `test_pagination.py`, `test_errors_r12.py` |
+| `tests/architecture/test_context_construction.py` | Create | **Mandatory** T-ARCH-09 AST test: in `src/g1crm`, (a) `RequestContext(` and `PlatformContext(` are called only inside `shared/context_factory.py`; (b) `ContextFactory` and the module `context_factory` are referenced only in `shared/context_factory.py`, `api/deps.py` and `worker/runner.py`. Covers imports, aliased imports, attribute access and `importlib` strings. The test-only route in `tests/factories/` is outside `src` and outside this scan. |
+| `tests/architecture/test_logging_calls.py` | Create | AST test on `src/g1crm` (4.1.7.1, LOG-T-12) |
+| `tests/architecture/test_uuid_defaults.py` | Create | Static UUIDv7 default test over all registered models (4.1.7.2, UUID-T-05) |
 | `tests/factories/` (new) | Create | The test-only route to `ContextFactory` that LLD 1.16 allows; used by later phases |
 
 #### 4.1.5 Ordered tasks
 
 1. Extend `shared/context.py` with the 1.4 types. Leave out `locale` (X-4).
 2. Write `shared/permissions.py` from FRD §4.1. Add a test that compares every role's set with a table copied from FRD §4.1.
-3. Write `shared/context_factory.py` with the guard and the refusals of AUTH-10.
-4. Add the R-8 import contract and the AST test (T-ARCH-09, unit part). Update `test_import_contracts.py`.
-5. Write `shared/visibility.py` with the three R-3 paths. Test each FRD VIS rule per role. Where PD-7 is concerned, follow RB-03.
-6. Write `shared/readonly.py`, `events.py`, `clock.py`, `ids.py`, `pagination.py`.
-7. Write `shared/logging.py` with the redaction filter. Test that each forbidden header, the query string and the bodies never reach a log record.
-8. Add the R-12 error subclasses.
-9. Create `tests/factories/`, with test-only context construction.
-10. Run the full quality gate (Section 8.1). Confirm that AI-1's tests are unchanged and pass.
+3. Write `shared/context_factory.py` with the refusals of AUTH-10 and the private guard token (accident safeguard only).
+4. Add the **mandatory** R-8 import contract and the **mandatory** T-ARCH-09 AST test in the same change as step 3. Update `test_import_contracts.py`. F1 is not complete without both.
+5. Write `shared/visibility.py` with the three R-3 paths. Test each FRD VIS rule per role. Isolate the RB-03 case exactly as in 4.1.10, with its refusal test.
+6. Write `shared/readonly.py`, `events.py`, `clock.py`, `pagination.py`.
+7. Write `shared/ids.py` and the UUIDv7 tests of 4.1.7.2: the application generator, and the static checks on the existing database default.
+8. Write `shared/logging.py`: field allow-list, redaction filter and safe exception rendering. Add the tests of 4.1.7.1, including the AST test on log calls.
+9. Add the R-12 error subclasses.
+10. Create `tests/factories/`, with test-only context construction.
+11. Run the full quality gate (Section 8.1). Confirm that AI-1's files, tests and contracts are unchanged and pass. No database connection is made at any step of F1.
 
 #### 4.1.6 Security requirements and architecture boundaries
 
 - Contexts are frozen and use slots.
-- A context built without the guard raises (R-8: this prevents accidents, not deliberate misuse). The import contract is the real control.
+- **ContextFactory boundary (R-8).** The architecture controls are:
+  1. the import-linter contract;
+  2. the T-ARCH-09 AST test.
+
+  Both are **mandatory**, run in every quality gate (8.1), and fail the build. Behind them, identity comes only from a verified token or a job row, with permissions reloaded from the database (VIS-11), and RLS isolates organizations in the database.
+
+  The private guard token is an **additional misuse safeguard only**. A context built without it raises, which catches accidents, but any code in the process can import the token. **It is not a security boundary**, and no acceptance criterion relies on it alone.
 - Contexts are built only from database-loaded data. F1 provides no constructor that takes request input.
 - `RequestContext.user_id` raises for SYSTEM actors.
 - `PlatformContext` cannot be passed where a `RequestContext` is expected. Static typing enforces this, plus a runtime type check in `require`/`has` consumers where 1.4 requires it.
@@ -273,21 +285,97 @@ All file paths are relative to `backend/` unless they start with `ops/` or `docs
 
 | Kind | Tests |
 |---|---|
-| Unit | Permission matrix per role against FRD §4.1. `ContextFactory` refusals: deactivated user; suspended, closing or closed organization. Guard refusal. `user_id` on SYSTEM raises. Visibility per role, with each R-3 path. Standalone task: visible to Org Admin, to organization-scope Viewer and to the assignee; not to the Manager while FC-1 is undecided (T-ISO-05, unit form). Activities never visible through assignment (T-ISO-06, unit form). Tasks on unassigned leads visible to Managers and Executives (T-ISO-07, unit form). UUIDv7 checks of T-DB-19, application part. Event-bus ordering. Logging redaction. Pagination bounds. R-12 subclass parents and codes against 3.4. |
+| Unit | Permission matrix per role against FRD §4.1. `ContextFactory` refusals: deactivated user; suspended, closing or closed organization. Guard refusal (safeguard test, not a boundary test). `user_id` on SYSTEM raises. Visibility per role, with each R-3 path. Standalone task: visible to Org Admin, to organization-scope Viewer and to the assignee; not to the Manager while FC-1 is undecided (T-ISO-05, unit form). Activities never visible through assignment (T-ISO-06, unit form). Tasks on unassigned leads visible to Managers and Executives (T-ISO-07, unit form). RB-03 case refused (4.1.10). UUIDv7 (4.1.7.2). Event-bus ordering. Pagination bounds. R-12 subclass parents and codes against 3.4. |
 | Integration | None: no database. |
-| Security | Log-redaction tests. Guard tests. Deny-by-default tests for every permission. |
-| Architecture | T-ARCH-09 (AST: no `ContextFactory` use outside `api.deps`, `worker.runner` and `tests/factories`). R-8 import contract. C4 (extended). The AI-1 contracts and T-AI-49 still pass. |
+| Security | Logging leak prevention (4.1.7.1). Deny-by-default tests for every permission. |
+| Architecture | **Mandatory:** T-ARCH-09 AST test and the R-8 import contract. C4 (extended). LOG-T-12 (log-call AST test). UUID-T-05 (static default test). The AI-1 contracts and T-AI-49 still pass. |
+
+##### 4.1.7.1 Logging leak-prevention tests
+
+**Goal (LLD 3.10.4, HLD 10.4).** Nothing below may reach a formatted log line or a log record field:
+
+- CRM data: names, emails, phones, notes, requirements, activity bodies, AI text;
+- request and response bodies;
+- credentials: passwords, password hashes, database passwords;
+- tokens: access, refresh, one-time, CSRF, API keys;
+- the sensitive headers `Authorization`, `Cookie`, `Set-Cookie`, `X-CSRF-Token`;
+- query strings.
+
+**Proposed approach (implementation of approved requirements, not a new design decision; A-R7):**
+
+- Structured fields pass an allow-list: the 3.10.4 fields, plus logger name, level, timestamp and `reference_id`. Any other field is dropped.
+- Application log calls use constant message templates and structured fields.
+- Exceptions are rendered as:
+  - the exception class name;
+  - the traceback frames (file, line, function);
+  - the class names of chained exceptions (`__cause__`, `__context__`).
+
+  Exception **message text, arguments and frame locals are not rendered**. The only exception-specific text that is logged is the fixed public `code` of a `G1Error` subclass.
+- The redaction filter is a second line of defence: it masks known sensitive keys and header names in anything that still arrives.
+
+| ID | Test | Expected |
+|---|---|---|
+| LOG-T-01 | Log a record whose `extra` contains each 3.10.4 field plus fields named `email`, `phone`, `notes`, `body`, `password`, `token` | Only the allow-listed fields appear in the formatted output |
+| LOG-T-02 | Log a mapping of request headers including `Authorization`, `Cookie`, `Set-Cookie`, `X-CSRF-Token`, in mixed case | None of their values appear; the header names appear at most with a redaction marker |
+| LOG-T-03 | Log a request description containing a URL with a query string (`?q=jane@example.com`) | Neither the query string nor the email appears; the route template does |
+| LOG-T-04 | Log a request or response body (JSON with personal data) through any field | No body content appears |
+| LOG-T-05 | `logger.exception` on an exception whose **message** contains an email, a phone number, a token and a password | None of the four values appears; the exception class name and `reference_id` do |
+| LOG-T-06 | Same as LOG-T-05 with the sensitive exception as `__cause__` and as `__context__` of another exception (chained, and `raise … from`) | No message text from any link of the chain appears |
+| LOG-T-07 | Exception raised in a function whose **local variables** hold a secret and CRM data | No local value appears; frames show file, line and function only |
+| LOG-T-08 | Exception whose `args` hold a dict of CRM fields (the shape of a database-driver error with parameters) | No value from `args` appears |
+| LOG-T-09 | `G1Error` subclass with personal data in `details` | Only `code` and `reference_id` are logged; `details` is not |
+| LOG-T-10 | Log a `Settings` object and a `SecretStr` database password | The password never appears (existing `SecretStr` behaviour, checked in the log path) |
+| LOG-T-11 | Values that look like secrets under any key name (`api_key`, `secret`, `access_token`, `refresh_token`, `csrf`, `x-api-key`), at any nesting depth inside an allow-listed field | Masked |
+| LOG-T-12 | AST test on `src/g1crm`: every `logging`/`logger` call uses a constant string message; no f-string, `%`-formatted or concatenated message; no `stack_info=True` | No violation |
+| LOG-T-13 | `stack_info` and `exc_info` passed as tuples or as `True` | Same rendering rules as LOG-T-05 to LOG-T-07 |
+| LOG-T-14 | Formatter given a record that fails to format (bad template arguments) | Fails safe: emits the template name and `reference_id`, never the arguments |
+
+**Coverage that belongs to later phases.** These are planned now so nothing is forgotten:
+
+- **F2:** engines are created with SQLAlchemy `hide_parameters=True` and `echo=False`, so driver and SQLAlchemy exceptions carry no bound values. Test: an `IntegrityError` raised through the engine and logged contains no parameter values. This uses an existing SQLAlchemy option, not a new dependency. The real-database part runs only after RB-01 and RB-02.
+- **F4:** the server access log does not record the query string, and request and response logging follows LOG-T-01 to LOG-T-04 through the real ASGI application. Tests use the test client; no database is involved.
+
+##### 4.1.7.2 UUIDv7 compatibility tests
+
+LLD 2.1.3 requires application IDs to "follow the same layout and pass the same test" as the database default `util.uuid_v7()`. One validator, defined once in the test suite (for example `tests/support/uuid7.py`), checks:
+
+- the RFC 9562 layout;
+- the version and variant;
+- the timestamp window;
+- uniqueness, order and randomness.
+
+The same validator is used for both sources.
+
+| ID | Test | Source | Phase | Needs database? |
+|---|---|---|---|---|
+| UUID-T-01 | 10,000 application IDs with the clock recorded before and after. For each: `version == 7`; variant bits `10`; first 48 bits (big-endian) between the recorded times in milliseconds | `shared/ids.py` | F1 | No |
+| UUID-T-02 | Across those IDs: all unique; IDs from a later millisecond sort after earlier ones (both as `UUID` and as 16-byte big-endian values, which is PostgreSQL's `uuid` order); at least 9,990 distinct `rand_b` values; `rand_a` not constant | `shared/ids.py` | F1 | No |
+| UUID-T-03 | The validator itself rejects UUIDv4, the nil UUID, a wrong variant and a timestamp outside the window (so it cannot pass vacuously) | validator | F1 | No |
+| UUID-T-04 | Application IDs round-trip unchanged through SQLAlchemy's `Uuid` type bind and result processors for the PostgreSQL dialect (compiled with literal binds; no connection) | `shared/ids.py` + `Uuid` | F1 | No |
+| UUID-T-05 | **Existing database default, static:** every primary-key `id` column of every registered model has the server default `util.uuid_v7()` and type `Uuid`. The rendered DDL shows `DEFAULT util.uuid_v7()`. Extends the two existing checks in `test_organization_models.py` to all models. | `db/base.py` `uuid_v7_default()` | F1 (re-run as F3 adds models) | No |
+| UUID-T-06 | **Existing database default, executed:** T-DB-19 on 10,000 `util.uuid_v7()` values, using the same validator as UUID-T-01 to UUID-T-03 | `util.uuid_v7()` (revision 0001) | F3 | **Yes. Only after RB-01 and RB-02 are explicitly authorized.** |
+| UUID-T-07 | **Cross-compatibility, executed:** application IDs and `util.uuid_v7()` IDs generated in interleaved order are inserted into a test table. `ORDER BY id` in PostgreSQL matches millisecond order across both sources, and both pass the validator. | both | F3 | **Yes. Only after RB-01 and RB-02 are explicitly authorized.** |
+
+If UUID-T-06 or UUID-T-07 fails, the LLD's stated fallback (UUIDv4 through `gen_random_uuid()`, 2.1.3) is a Project Owner decision. The roadmap does not apply it.
 
 #### 4.1.8 Acceptance criteria (objectively verifiable)
 
 1. `pytest -q` passes. The count is 398 plus the new tests; the skips are only the gated database tests.
 2. `ruff check .` and `ruff format --check .` are clean. `mypy src` (strict) and `mypy` on the new test packages report no issues.
-3. `lint-imports` reports every contract kept and 0 broken. `test_import_contracts.py` lists the new contracts and still asserts the original three.
-4. `RequestContext` and `Principal` have no `locale` field (an introspection test).
-5. For each role, the permission set equals the FRD §4.1 table (a parametrized test with one row per role and permission).
-6. Every unit test named in 4.1.7 exists and passes.
-7. `git diff --stat` shows no change to `untrusted.py`, `test_untrusted.py` or `test_crm_data_wrapper.py`.
-8. No new runtime or development dependency in `pyproject.toml`.
+3. `lint-imports` reports every contract kept and 0 broken, **including the R-8 ContextFactory contract**. `test_import_contracts.py` lists the new contracts and still asserts the original three unchanged.
+4. **The T-ARCH-09 AST test exists, passes, and fails on a planted violation.** The planted violations are:
+   - a module outside the allow-list importing `ContextFactory`;
+   - a direct `RequestContext(...)` call.
+
+   They are demonstrated once in the F1 evidence on a copy of the tree, then removed. The R-8 contract is demonstrated the same way.
+5. `RequestContext` and `Principal` have no `locale` field (an introspection test).
+6. For each role, the permission set equals the FRD §4.1 table (a parametrized test with one row per role and permission).
+7. LOG-T-01 to LOG-T-14 pass. In each, the sensitive input value is asserted absent from both the formatted output and every record field.
+8. UUID-T-01 to UUID-T-05 pass. UUID-T-06 and UUID-T-07 are written in F3 and are **not** part of F1 acceptance.
+9. The RB-03 case raises the dedicated refusal, and a test proves it (4.1.10). No test asserts either interpretation.
+10. Every unit test named in 4.1.7 exists and passes.
+11. `git diff --stat` shows no change to `untrusted.py`, `test_untrusted.py`, `test_crm_data_wrapper.py` or `shared/db/base.py`.
+12. No new runtime or development dependency in `pyproject.toml`. No database connection was made.
 
 #### 4.1.9 Database impact
 
@@ -295,11 +383,41 @@ None.
 
 #### 4.1.10 Open questions and approval blockers
 
-- **RB-03 [BLOCKER, narrow].**
-  - R-3 (2.15) says a Viewer with scope `NONE` sees tasks assigned to them "only if PD-7 confirms it".
-  - PD-7's recorded interim (2.11.3) is "VIS-06 assignment path applies: they see tasks assigned to them".
-  - The two texts point in opposite directions. The Project Owner must say which one F1 implements until PD-7 is decided.
-  - Only this one visibility case and its test wait. The rest of F1 does not.
+- **RB-03 [OPEN; isolated; does not block F1].**
+
+  **The conflicting LLD statements, quoted exactly:**
+
+  | Source | Text |
+  |---|---|
+  | LLD 2.15, R-3, bullet 3 (approved refinement) | "A Viewer with scope `NONE` sees tasks assigned to them only if PD-7 confirms it." |
+  | LLD 2.11.3, PD-7, question | "A Viewer with team scope but no team "sees nothing" (VIS-05). Does that include a task assigned to them (VIS-06)?" |
+  | LLD 2.11.3, PD-7, current design | "VIS-06 assignment path applies: they see tasks assigned to them." |
+  | LLD 2.14.1, PD-1 to PD-7 status | "**Open** decision requests", interim "Current design (FRD-literal)" |
+
+  Read literally:
+  - R-3 makes visibility wait for PD-7's confirmation (not visible until then).
+  - PD-7's "current design", which 2.14.1 names as the interim, makes the tasks visible.
+
+  The roadmap does not choose between them, and it does not decide PD-7.
+
+  **The isolated case.** All three conditions hold together:
+  - the actor is a Viewer;
+  - their visibility scope resolves to no visible records (team scope with no team, VIS-05; R-3's "scope `NONE`");
+  - the record is a task whose `assignee_id` is the Viewer, reached through R-3 path 2.
+
+  Every other combination is unaffected and is implemented normally. That includes other Viewers, other roles, the Viewer's own empty result for leads, customers, contacts and opportunities (VIS-05), and activities (never through assignment).
+
+  **How F1 isolates it without choosing:**
+  - `VisibilityPolicy` raises a dedicated internal error for this exact combination, for example `UndecidedVisibilityRule("RB-03/PD-7")`. It neither grants access nor returns a "not visible" answer; the caller gets no result at all.
+  - The error is not a `G1Error` that maps to a user response.
+  - Nothing can reach it in F1, because there are no services or routes.
+  - A unit test asserts the refusal. A test also asserts that the condition matches no other combination.
+  - The same refusal is carried into F2's scope application in `shared/db/scoped.py`. It is never hidden behind a default.
+  - The code and the test name cite RB-03 and PD-7.
+
+  This is a fail-closed marker for a pending decision, **not an interpretation**. The Project Owner may instead direct that F1 omit the task path for Viewers entirely until RB-03 is decided.
+
+  **What is needed before the F6 `work` module goes into service:** the Project Owner's decision on RB-03 (and PD-7). The isolation is then replaced by the decided rule, and its tests by tests of that rule.
 - **FC-1, PD-5 [OPEN].** The LLD interim is clear: no team-wide visibility of standalone tasks; no visibility for a creator who is neither the assignee nor someone who sees the related record. F1 implements that interim.
 - **G6-4, G5-5, G6-6 [OPEN].** Extra permissions for the scoring job and for threshold notifications are not added.
 - **[ASSUMPTION A-R1]** The R-7 permission strings (for example `leads.read_scoring_input`) become `Permission` members with exactly those string values, beside the FRD §4.1 values (for example `record.create`). The LLD gives no other naming rule.
@@ -310,8 +428,11 @@ None.
 |---|---|
 | Permission map drifts from the FRD | A table-driven test copied from FRD §4.1. Any change shows as a test diff. |
 | Visibility rule implemented differently from R-3 | One test per VIS rule and per R-3 path. The same fixture is reused by T-ISO-04 in F6. |
-| A context constructed outside the factory | R-8 import contract plus the AST test. Factories confined to `tests/factories/`. |
+| A context constructed outside the factory | Mandatory R-8 import contract plus the mandatory T-ARCH-09 AST test, each shown to fail on a planted violation. The guard token is not relied on. Factories confined to `tests/factories/`. |
 | Removing `locale` breaks a consumer | Nothing in `src` uses it today (verified). Introspection test. |
+| Personal data or secrets leak into logs through exception text, chained exceptions, frame locals or driver errors | Allow-list formatter; exception messages, arguments and locals never rendered; LOG-T-01 to LOG-T-14; `hide_parameters=True` in F2 |
+| Application and database UUIDv7 generators diverge | One shared validator for both sources (UUID-T-01 to UUID-T-07); the static default test (UUID-T-05) now, the executed tests in F3 after RB-01 and RB-02 |
+| The RB-03 case silently takes one interpretation | Fail-closed refusal with its own test; no test asserts either interpretation; F6 `work` cannot go into service before RB-03 is decided |
 | Breaking AI-1 contracts | The contracts test is extended, never relaxed. The full suite runs in every change. |
 
 #### 4.1.12 Complexity
@@ -360,8 +481,9 @@ None.
 #### 4.2.3 Dependencies on earlier phases
 
 - **F1:** contexts, scopes, events, clock, ids.
-- **F2b (integration) also needs:**
+- **F2b (integration) also needs** the following. **F2b does not connect to PostgreSQL, execute SQL or run the bootstrap script until the Project Owner has explicitly authorized both RB-01 and RB-02 (Section 8.0).**
   - a bootstrapped local database (RB-01);
+  - the approved settings for the per-role credentials (RB-02);
   - F3 revision `0001_foundation` for the `util` helpers;
   - `0002_organization` for a tenant table to test against.
 
@@ -371,7 +493,7 @@ None.
 |---|---|---|
 | `src/g1crm/shared/db/uow.py` | Create | `UnitOfWork` per 1.9, R-4, R-5 |
 | `src/g1crm/shared/db/scoped.py` | Create | `ScopedRepository`, `OrgRepository`, scope application from `ScopeRule` |
-| `src/g1crm/shared/db/engine.py` | Modify | The API's `crm_app` engine; keep the administrative-account refusal; `application_name` per identity |
+| `src/g1crm/shared/db/engine.py` | Modify | The API's `crm_app` engine; keep the administrative-account refusal; `application_name` per identity; `hide_parameters=True` and `echo=False` on every engine (4.1.7.1) |
 | `src/g1crm/shared/db/auth_engine.py` | Create | `crm_auth` engine. Engine construction only: no `auth` function wrapper (F5). |
 | `src/g1crm/shared/db/platform_engine.py` | Create | `crm_platform` engine |
 | `src/g1crm/shared/db/session.py` | Replace or retire | Today's `DbSession`/`session_scope` must not remain a route-level path that skips `SET LOCAL`. `/health/db` keeps its behaviour through an explicit, non-tenant ping on the `crm_app` engine (F4 wires it). |
@@ -387,13 +509,13 @@ None.
 #### 4.2.5 Ordered tasks
 
 **F2a: no database.**
-1. `shared/db/scoped.py`, with scope application from `ScopeRule` (R-3 paths for tasks and activities).
+1. `shared/db/scoped.py`, with scope application from `ScopeRule` (R-3 paths for tasks and activities). The RB-03 combination raises the same refusal as in F1 (4.1.10).
 2. `shared/db/uow.py` per 1.9, R-4, R-5. Values are set with `set_config(..., true)`, which is transaction-local, and bound parameters. Never session-level `SET`.
 3. `shared/jobs/` insert path (2.3.11 columns only).
 4. Engines per identity. Settings per RB-02.
-5. C8 contract. T-ARCH-07 and T-ARCH-13.
+5. C8 contract. T-ARCH-07 and T-ARCH-13. Static test that every engine is built with `hide_parameters=True` and `echo=False`.
 
-**F2b: needs RB-01 and F3 revisions 0001–0002.**
+**F2b: starts only after the Project Owner explicitly authorizes RB-01 and RB-02, and after F3 revisions 0001–0002 exist. Before that authorization: no PostgreSQL connection, no SQL, no bootstrap script.**
 
 6. Integration tests against the bootstrapped local database (4.2.7).
 7. Retire `session.py`'s route-level path; F4 rewires `/health/db`.
@@ -421,17 +543,18 @@ None.
 
 1. The F2a unit and architecture tests pass. The full suite passes, with AI-1 unchanged.
 2. `lint-imports`: every contract kept, including C8. `test_import_contracts.py` is updated.
-3. **F2b:** with `G1CRM_RUN_DB_TESTS=1` against the bootstrapped local database, the integration tests listed above pass, and `current_setting('app.org_id', true)` is empty at the start of every transaction (T-DB-05).
+3. **F2b** (only after RB-01 and RB-02 are explicitly authorized): with `G1CRM_RUN_DB_TESTS=1` against the bootstrapped local database, the integration tests listed above pass, and `current_setting('app.org_id', true)` is empty at the start of every transaction (T-DB-05). A logged `IntegrityError` contains no bound values.
 4. No route uses a session that bypassed `UnitOfWork.begin` (an AST or route-dependency test, completed in F4).
 
 #### 4.2.9 Database impact
 
 - No schema change.
-- At run time: connections as `crm_app`, `crm_auth` and `crm_platform` in F2b tests, on a local bootstrapped database only (RB-01).
+- F2a: none (no connection).
+- F2b: connections as `crm_app`, `crm_auth` and `crm_platform` in tests, on a local bootstrapped database only, and only after RB-01 and RB-02 are explicitly authorized.
 
 #### 4.2.10 Open questions and approval blockers
 
-- **RB-01 [BLOCKER for F2b].** Authorization to run `ops/db/bootstrap_roles.sql` against a local, disposable PostgreSQL 16 instance and to connect to it for tests. The standing instruction in this engagement is not to connect to PostgreSQL or execute SQL. OQ-6 still blocks any non-local use.
+- **RB-01 [BLOCKER for F2b].** Authorization to run `ops/db/bootstrap_roles.sql` against a local, disposable PostgreSQL 16 instance and to connect to it for tests. The standing instruction in this engagement is not to connect to PostgreSQL or execute SQL, and it stays in force until the Project Owner explicitly lifts it for RB-01. Writing code and static tests does not need RB-01; connecting does. OQ-6 still blocks any non-local use.
 - **RB-02 [BLOCKER for F2b and F3].**
   - Section 8 defines the configuration, and Section 8 has not been started.
   - 2.8.4 says the migration-role setting "is defined in Section 8".
@@ -491,6 +614,13 @@ None.
 - **F1:** shared enums, `ids.py`.
 - **F2a:** `jobs/models.py`. F2b is verified on F3's revisions 0001 and 0002, so F3a and F2b interleave (Section 6).
 - Bootstrapped local database (RB-01) and migration settings (RB-02).
+- **Gate.** Until the Project Owner explicitly authorizes both RB-01 and RB-02, F3 work is limited to writing revision files, models and static tests that make no connection:
+  - **No PostgreSQL connection.**
+  - **No SQL execution.**
+  - **No bootstrap script run.**
+  - **No `alembic upgrade`, `downgrade`, `current` or `--autogenerate` against a database.**
+
+  Offline SQL rendering (`alembic upgrade --sql`, which never connects) is allowed for review.
 
 #### 4.3.4 Files to create or modify
 
@@ -509,10 +639,10 @@ None.
 
 #### 4.3.5 Ordered tasks
 
-**F3a: approved and unblocked once RB-01 and RB-02 are decided.**
-1. Implement `env.py` steps 2 and 4, with static tests.
-2. Bootstrap a local disposable database (RB-01). Record the run as evidence. Never on the development database of the backend README.
-3. `0001_foundation`. Run T-DB-01, T-DB-06, T-DB-19, T-DB-22, T-DB-32 and the version-table part of T-DB-33.
+**F3a: steps 1 and the writing of revision files need no database. Every step that connects starts only after the Project Owner explicitly authorizes RB-01 and RB-02.**
+1. Implement `env.py` steps 2 and 4, with static tests (no connection).
+2. *After RB-01 and RB-02 authorization:* bootstrap a local disposable database. Record the run as evidence. Never on the development database of the backend README.
+3. `0001_foundation`. Run T-DB-01, T-DB-06, T-DB-19 with UUID-T-06 and UUID-T-07 (4.1.7.2), T-DB-22, T-DB-32 and the version-table part of T-DB-33.
 4. `0002_organization`, aligning with the existing models (T-DB-11 must show no difference). Then run F2b.
 5. `0003_platform`. The `platform_settings` seed row uses the values Section 2.3.3 gives (FRD open question 4 open; placeholder values are already recorded in the LLD).
 6. `0005_customers`, `0006_leads_sales`, `0007_work`, `0008_dataio_notifications`, `0009_audit`, `0010_ai`, `0011_jobs`, in the order of 2.8.2. Run T-DB-01 after each revision.
@@ -548,7 +678,7 @@ None.
 | Kind | Tests |
 |---|---|
 | Unit or static | Model name and constraint tests per module (like `test_organization_models.py`). Static `env.py` tests for steps 2 and 4. T-DB-10 (each `StrEnum` equals its CHECK list), static part. |
-| Integration (real PostgreSQL) | **T-DB-01 to T-DB-34** (2.9). T-ISO-01, T-ISO-02. T-DB-01 after each revision. T-DB-33 with the owner policy removed in a disposable database (step 4 stops the migration). |
+| Integration (real PostgreSQL; only after RB-01 and RB-02 are explicitly authorized) | **T-DB-01 to T-DB-34** (2.9). UUID-T-06 and UUID-T-07: the database default and its compatibility with application IDs, with the F1 validator. T-ISO-01, T-ISO-02. T-DB-01 after each revision. T-DB-33 with the owner policy removed in a disposable database (step 4 stops the migration). UUID-T-05 re-run with every new model. |
 | Security | T-DB-02, -03, -04, -06, -07, -08, -09, -20, -21, -22, -23, -24, -26, -27, -29, -30, -31, -32, -33 are security tests by nature. The checklist of 2.13 is walked item by item and recorded. |
 | Architecture | T-ARCH-02, T-ARCH-03, T-ARCH-12; T-DB-11 (names and autogenerate). |
 
@@ -564,12 +694,12 @@ None.
 #### 4.3.9 Database impact
 
 - **High.** Creates the whole release-1 schema: 5 schemas, every table, every policy, every grant and every function.
-- Only on local disposable databases until OQ-6 is decided and Section 8 defines environments.
+- Only on local disposable databases, only after RB-01 and RB-02 are explicitly authorized, and only there until OQ-6 is decided and Section 8 defines environments.
 - Before the first production deployment, revisions 0001–0012 may be squashed. After it, they are never edited (2.8.2).
 
 #### 4.3.10 Open questions and approval blockers
 
-- **RB-01, RB-02.** As in F2.
+- **RB-01, RB-02.** As in F2. **No connection, SQL, bootstrap or Alembic run against a database until both are explicitly authorized.**
 - **RB-04 [BLOCKER for 0004 and, through dependency, 0012].**
   - Section 4 (draft) proposes changes to approved `auth` functions: G4-1 to G4-8, for example the return values of `rotate_refresh_token` and `reset_password`, a new `upgrade_password_hash`, and a 60-second token throttle.
   - Option (a): implement 0004 now, exactly as approved in 2.5.4. Accept that approved G4 changes will later need an edit before the first production deployment, which 2.8.2 permits until then.
@@ -693,7 +823,7 @@ The HTTP composition root:
 |---|---|
 | Unit | Error mapping per class; correlation-ID validation |
 | Integration | `/health/db` against the bootstrapped database (gated) |
-| Security | Headers present on success and error responses; no CORS headers; 500 response contains no exception text; oversize body → 413 in ERR-01 |
+| Security | Headers present on success and error responses; no CORS headers; 500 response contains no exception text; oversize body → 413 in ERR-01. Through the real ASGI application: no query string in the server access log or application request log; LOG-T-01 to LOG-T-05 repeated end to end for a request carrying personal data in the body, the query string and the sensitive headers, and for a handler that raises with personal data in the exception message. |
 | Architecture | T-ARCH-09 (deps side), T-ARCH-10, T-ARCH-11; contracts for `g1crm.api` as listed in 1.14 |
 | API | The cross-cutting rows of the 3.11 matrix that need no authentication |
 
@@ -1140,12 +1270,12 @@ Read the rows: the phase in the row needs the phase or decision in the column.
 
 | Order | Step | Start condition | Output | Needs Project Owner approval to start? |
 |---|---|---|---|---|
-| 1 | **F1** shared kernel | Now. RB-03 is needed only for one visibility case | Section 4.1 deliverables | No (approved design); RB-03 for one case |
+| 1 | **F1** shared kernel | Now. RB-03 is not needed: its case is isolated (4.1.10) | Section 4.1 deliverables | No (approved design); acceptance of this roadmap |
 | 2 | **F2a** UoW and repositories, unit level | F1 accepted | Section 4.2 F2a deliverables | No |
 | 3 | **F4a** composition root without authentication | F2a accepted | Section 4.4 F4a deliverables | No |
-| 4 | **F3a** env.py steps 2 and 4; revisions 0001–0003, 0005–0011 | RB-01, RB-02 decided | Revisions plus T-DB tests for the tables present | **Yes** (RB-01, RB-02) |
-| 5 | **F2b** UoW integration | F3a 0001 and 0002 applied | T-DB-05, T-ISO-01 | Covered by RB-01 |
-| 6 | **F6 services, part 1:** organization, audit, customers, leads, sales, work, notifications, reporting (services, repositories, integration tests; no authenticated routes) | F2b and F3a | Section 4.6 tasks 1–8 | No for approved scope; RB-06b recommended per module |
+| 4 | **F3a** env.py steps 2 and 4; revisions 0001–0003, 0005–0011 | Writing code and static tests: after F2a. **Any connection, SQL, bootstrap or Alembic run: only after RB-01 and RB-02 are explicitly authorized** | Revisions plus T-DB tests for the tables present | **Yes** (RB-01, RB-02) |
+| 5 | **F2b** UoW integration | RB-01 and RB-02 explicitly authorized; F3a 0001 and 0002 applied | T-DB-05, T-ISO-01 | **Yes** (RB-01, RB-02) |
+| 6 | **F6 services, part 1:** organization, audit, customers, leads, sales, work, notifications, reporting (services, repositories, integration tests; no authenticated routes) | F2b and F3a | Section 4.6 tasks 1–8 | No for approved scope; RB-06b recommended per module; RB-03 decided before `work` goes into service |
 | 7 | **Section 4 review → RB-04, RB-06a, RB-08** | Project Owner | Approved Section 4 | **Yes** |
 | 8 | **F3b** 0004_identity | RB-04 decided | Revision 0004; T-DB-24, -29, -30, -34 | **Yes** (RB-04) |
 | 9 | **Section 5 review → RB-05, RB-06c, RB-07** | Project Owner | Approved Section 5 | **Yes** |
@@ -1165,9 +1295,9 @@ Every phase ends with a Project Owner acceptance review of its evidence (Section
 
 | ID | Item | Affects | Type | What the Project Owner is asked to decide | Source in LLD | Status |
 |---|---|---|---|---|---|---|
-| RB-01 | Local disposable bootstrapped database | F2b, F3, F5–F7 integration tests | Authorization | Allow running `ops/db/bootstrap_roles.sql` (superuser required) and connecting to a **local, disposable** PostgreSQL 16 instance for T-DB, T-ISO and integration tests. Not the development database; not outside local development. | 2.8.1, 2.9, ops/db/README.md; standing instruction "do not connect to PostgreSQL or execute SQL" | **[BLOCKER]** |
-| RB-02 | Settings for per-role credentials and the migration role | F2b, F3, F7 | Configuration (Section 8 unwritten) | Approve interim setting names for `crm_app`, `crm_auth`, `crm_platform`, `crm_worker`, `crm_scheduler` and `crm_migrate`, or write Section 8 first | 2.8.4 ("the setting is defined in Section 8"), R-10 | **[BLOCKER]** |
-| RB-03 | Viewer with no visible scope and tasks assigned to them | F1 (one case), F6 work | Clarification | Which text F1 follows until PD-7 is decided: R-3 ("only if PD-7 confirms") or PD-7's interim ("they see tasks assigned to them") | 2.15 R-3; 2.11.3 PD-7 | **[BLOCKER, narrow]** |
+| RB-01 | Local disposable bootstrapped database | F2b, F3, F5–F7 integration tests | Explicit authorization | Allow running `ops/db/bootstrap_roles.sql` (superuser required) and connecting to a **local, disposable** PostgreSQL 16 instance for T-DB, T-ISO and integration tests. Not the development database; not outside local development. **Until it is given explicitly, together with RB-02, nothing connects, executes SQL or runs the script.** | 2.8.1, 2.9, ops/db/README.md; standing instruction "do not connect to PostgreSQL or execute SQL" | **[BLOCKER]** |
+| RB-02 | Settings for per-role credentials and the migration role | F2b, F3, F7 | Explicit authorization (Section 8 unwritten) | Approve interim setting names for `crm_app`, `crm_auth`, `crm_platform`, `crm_worker`, `crm_scheduler` and `crm_migrate`, or write Section 8 first. Required with RB-01 before any database connection. | 2.8.4 ("the setting is defined in Section 8"), R-10 | **[BLOCKER]** |
+| RB-03 | Viewer whose scope shows nothing (VIS-05; R-3 "scope `NONE`") and tasks assigned to that Viewer | F6 `work` going into service; the isolated case in F1 and F2 | Clarification of conflicting LLD texts (4.1.10, quoted there) | Which rule applies until PD-7 is decided: R-3 bullet 3 ("only if PD-7 confirms it") or PD-7's current design ("they see tasks assigned to them"); or decide PD-7 itself | 2.15 R-3; 2.11.3 PD-7; 2.14.1 | [OPEN]. **Does not block F1** (case isolated, fail-closed, neither interpretation implemented). Blocks the F6 `work` module going into service. |
 | RB-04 | `0004_identity` versus G4-1 to G4-8 | F3b, F3c, F5 | Sequencing | (a) build 0004 per approved 2.5.4 now, or (b) wait for the Section 4 G4 decisions | 2.5.4, 2.8.2; 4.x G4-1 to G4-8 [DRAFT] | **[BLOCKER]** |
 | RB-05 | Queue-function gaps | F3c, F7 | Design gap | Decide G5-1, G5-4, G5-6, G5-7 (and G5-8, G5-12, G5-16), by approving Section 5 or by targeted decisions | 2.3.11, 2.5.6; 5.x [DRAFT] | **[BLOCKER]** |
 | RB-06a | Section 4 approval | F5, F4b | Section approval | Approve or revise Section 4 (D4-1 to D4-24, R-16 to R-19, OQ4-1 to OQ4-10) | Section 4 [DRAFT] | **[BLOCKER]** |
@@ -1191,13 +1321,33 @@ Every phase ends with a Project Owner acceptance review of its evidence (Section
 - F7 (RB-06c, RB-09);
 - F6 dataio (RB-06c, RB-09).
 
-F1, F2a and F4a need no approval to start beyond acceptance of this roadmap. F6 services need none beyond RB-01 and RB-02 (shared with F3).
+F1, F2a and F4a need no approval to start beyond acceptance of this roadmap. F1 does not need RB-03. F6 services need none beyond RB-01 and RB-02 (shared with F3). The F6 `work` module also needs RB-03 before it goes into service.
 
 **Every phase needs the Project Owner's acceptance of its evidence before it is considered complete.**
 
 ---
 
 ## 8. Testing and Quality Gates
+
+### 8.0 Database authorization gate (all phases)
+
+Until the Project Owner explicitly authorizes **both** RB-01 and RB-02, no phase may:
+
+- connect to any PostgreSQL instance;
+- execute SQL;
+- run `ops/db/bootstrap_roles.sql`;
+- run Alembic against a database (`upgrade`, `downgrade`, `current`, `stamp`, `--autogenerate`);
+- set `G1CRM_RUN_DB_TESTS=1`.
+
+This includes the local development database.
+
+Allowed before authorization:
+
+- writing revision files, models and tests;
+- static tests;
+- offline SQL rendering (`alembic upgrade --sql`, which never connects).
+
+Test results that needed a database are never reported as passing before the authorization. They are reported as "not run (RB-01/RB-02)".
 
 ### 8.1 Gate for every change (all phases)
 
@@ -1208,13 +1358,17 @@ Run from `backend/` with the project environment:
 3. `ruff format --check .`: clean.
 4. `mypy src` (strict): clean. New test packages are also clean under mypy strict, like the AI and architecture tests today.
 5. `lint-imports` with `PYTHONPATH=src`: every contract kept, 0 broken. `test_import_contracts.py` lists exactly the configured contracts.
-6. AI-1 preservation: `untrusted.py`, `test_untrusted.py` and `test_crm_data_wrapper.py` unchanged unless a separately approved AI change says otherwise. T-AI-49 passes.
+6. AI-1 preservation:
+   - `untrusted.py`, `test_untrusted.py` and `test_crm_data_wrapper.py` unchanged, unless a separately approved AI change says otherwise;
+   - the three AI-1 import-linter contracts (C4 partial, C3 partial, C7 partial) present and unchanged;
+   - `test_import_contracts.py` only extended, never relaxed;
+   - T-AI-49 passes.
 7. No new dependency without Project Owner approval. No change to `.env`. No secrets in code, tests or logs.
 8. No authentication bypass, mock-only security evidence or temporary security relaxation.
 
 ### 8.2 Gate for phases that touch the database (F2b, F3, F5, F6 integration, F7)
 
-These run against a local, disposable database created by the bootstrap script (RB-01), with `G1CRM_RUN_DB_TESTS=1`:
+These run only after the 8.0 authorization, against a local, disposable database created by the bootstrap script (RB-01), with `G1CRM_RUN_DB_TESTS=1`:
 
 1. Revisions apply through the migration path (`crm_migrate` → `SET ROLE crm_owner`), one at a time with T-DB-01 after each, then from scratch to head.
 2. Every T-DB test relevant to the phase passes. At F3 completion, all T-DB-01 to T-DB-34 pass.
@@ -1283,18 +1437,43 @@ The AI steps that need no foundation (AI-2 to AI-5, AI-13) can run in parallel w
 
 Why F1 first:
 
-- It is fully covered by approved design (Section 1.4–1.9, 1.12, R-3, R-7, R-8, R-12, X-4).
-- It needs no database, no new dependency and no unapproved decision. The one exception is the single visibility case in RB-03, which can wait without delaying the rest.
+- It is fully covered by approved design (Section 1.4–1.9, 1.12, 2.1.3, 3.10.4, R-3, R-7, R-8, R-12, X-4).
+- It needs no database, no new dependency and no unapproved decision.
+- RB-03 does not hold it up: the one undecided Viewer/task case is isolated and implemented in neither form (4.1.10).
 - Every later phase and AI-6 onward depend on it.
 - Its acceptance criteria (4.1.8) can be checked with local commands only.
+
+**F1 scope that can safely proceed:**
+
+1. `shared/context.py` extended with `ActorKind` (USER, SYSTEM only), `Permission`, `Actor`, `OrgSettingsSnapshot`, `RequestContext` and `PlatformContext`, with no `locale`.
+2. `shared/context_factory.py` (`Principal` with no `locale`; `for_user`, `for_system_job`, `for_platform`; AUTH-10 refusals), plus the private guard token as a misuse safeguard only.
+3. The **mandatory** R-8 import-linter contract and the **mandatory** T-ARCH-09 AST test.
+4. `shared/permissions.py` (FRD §4.1 and the R-7 System permissions; nothing from G5-5, G6-4 or G6-6).
+5. `shared/visibility.py` with every R-3 path, with the RB-03 case isolated by a fail-closed refusal.
+6. `shared/readonly.py`, `events.py`, `clock.py`, `pagination.py`.
+7. `shared/ids.py`, with UUID-T-01 to UUID-T-05.
+8. `shared/logging.py`, with LOG-T-01 to LOG-T-14.
+9. R-12 error subclasses in `shared/errors.py`.
+10. `tests/factories/`.
+11. `test_import_contracts.py` extended.
+
+**Out of F1:**
+
+- any database connection, SQL, bootstrap or Alembic run;
+- `shared/db/base.py` changes;
+- `ActorKind.AUTHENTICATION`;
+- new dependencies;
+- changes to AI-1 files;
+- anything in F2–F7.
 
 Before F1 starts, the Project Owner is asked to:
 
 1. accept this roadmap, or correct it;
-2. optionally decide RB-03 so F1 can include that visibility case, otherwise it is left out and listed in the F1 evidence;
-3. note that F1 will extend `tests/architecture/test_import_contracts.py` to the new contract count, keeping the three AI-1 contracts unchanged.
+2. confirm the RB-03 isolation method of 4.1.10 (fail-closed refusal), or direct that F1 omit the Viewer task path entirely;
+3. accept the logging approach A-R7;
+4. note that F1 will extend `tests/architecture/test_import_contracts.py` to the new contract count, keeping the three AI-1 contracts unchanged.
 
-In parallel with F1, and with no implementation, the Project Owner can decide RB-01 and RB-02. That way F3a and F2b can follow F2a and F4a without a pause, and the Section 4 and Section 5 reviews (RB-06a, RB-06c) can begin.
+In parallel with F1, and with no implementation, the Project Owner can decide RB-01 and RB-02. That way F3a and F2b can follow F2a and F4a without a pause, and the Section 4 and Section 5 reviews (RB-06a, RB-06c) can begin. Nothing connects to a database before that explicit authorization.
 
 ---
 
@@ -1308,6 +1487,8 @@ In parallel with F1, and with no implementation, the Project Owner can decide RB
 | A-R4 | Structured logging uses the standard library (no new dependency) | F1 | A dependency request would be raised instead |
 | A-R5 | `/health/db` remains an unauthenticated, non-tenant check on the `crm_app` engine | F2, F4 | Route changes; security review of 3.5.3 |
 | A-R6 | Before production, revisions 0001–0012 may be edited to fold in approved G4 and G5 changes (2.8.2 permits squashing before the first production deployment) | F3, RB-04, RB-05 | New revisions instead of edits |
+| A-R7 | Logging is implemented with: a structured-field allow-list; constant message templates; exceptions rendered as class name and frames only (no message text, arguments or locals); a redaction filter as a second line of defence; `hide_parameters=True` on SQLAlchemy engines. This implements LLD 3.10.4 and HLD 10.4; it is not a new design decision. | F1, F2, F4 | Another mechanism is chosen; LOG-T-01 to LOG-T-14 stay as the acceptance tests |
+| A-R8 | The RB-03 case is isolated by a dedicated fail-closed refusal that grants nothing and maps to no user response | F1, F2 | The Project Owner directs a different isolation (for example omitting the Viewer task path); the tests change accordingly |
 
 ---
 
@@ -1316,3 +1497,4 @@ In parallel with F1, and with no implementation, the Project Owner can decide RB
 | Version | Date | Change | Approved |
 |---|---|---|---|
 | 0.1 | 2026-12-12 | First proposal | Not approved |
+| 0.2 | 2026-12-12 | Project Owner review comments applied: <br>(1) RB-03 shows the conflicting LLD texts verbatim and isolates the Viewer/task case (fail-closed, neither interpretation); RB-03 no longer blocks F1. <br>(2) F1 logging plan strengthened: LOG-T-01 to LOG-T-14 for exception messages, chained exceptions, tracebacks and locals, structured fields, sensitive values and headers, plus follow-on tests in F2 and F4. <br>(3) ContextFactory boundary: the import-linter contract and the AST test are mandatory controls; the guard token is only a misuse safeguard. <br>(4) UUIDv7 compatibility tests UUID-T-01 to UUID-T-07 for application IDs and the existing `util.uuid_v7()` default; corrects the v0.1 statement that `db/base.py` would reuse `shared/ids.py`. <br>(5) New gate 8.0: no PostgreSQL connection, SQL, bootstrap or Alembic run until RB-01 and RB-02 are explicitly authorized. <br>(6) AI-1 preservation stated in 8.1. <br>No LLD decision changed, no open decision resolved, no dependency added, no code changed. | Not approved |
