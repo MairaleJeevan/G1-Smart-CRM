@@ -39,11 +39,14 @@ _RUN_LINT_IMPORTS = (
 
 
 def run_lint_imports() -> subprocess.CompletedProcess[str]:
-    environment = {**os.environ, "PYTHONPATH": str(SOURCE_ROOT)}
+    # The child writes UTF-8 and the parent decodes UTF-8, whatever the shell's code page or
+    # PYTHONIOENCODING (import-linter prints a Unicode banner in some terminals).
+    environment = {**os.environ, "PYTHONPATH": str(SOURCE_ROOT), "PYTHONIOENCODING": "utf-8"}
     return subprocess.run(  # noqa: S603 - fixed arguments: this interpreter and our pyproject
         [sys.executable, "-c", _RUN_LINT_IMPORTS, str(PYPROJECT)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
         check=False,
         cwd=BACKEND,
