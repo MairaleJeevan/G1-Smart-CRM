@@ -1,13 +1,18 @@
 """The ``public.jobs`` table (LLD 2.3.11; indexes 2.6.2; exceptions 2.6.1).
 
-ORM metadata only: the table is created by an F3 migration, and this module is added to
-``migrations/env.py`` ``MODEL_MODULES`` then. ``jobs`` is not a tenant table in the
-``TenantMixin`` sense: its key is ``id`` alone and ``organization_id`` is empty for
-platform-wide jobs (2.6.1 exception).
+ORM metadata only: the table is created by an F3 migration. The module is listed in
+``migrations/env.py`` ``MODEL_MODULES`` (LLD 1.2: env.py imports every models module).
+``jobs`` is not a tenant table in the ``TenantMixin`` sense: its key is ``id`` alone and
+``organization_id`` is empty for platform-wide jobs (2.6.1 exception).
 
-Unstated in 2.3.11 and settled here: ``finished_at`` is nullable (a job that has not finished
-has no finish time, and ``ix_jobs__finished`` filters on finished statuses);
 ``created_at`` follows LLD 2.1.5 (``NOT NULL DEFAULT now()``).
+
+OPEN PROJECT OWNER DECISION — ``finished_at``. The 2.3.11 table lists it NOT NULL with no
+default, and this model follows the table exactly. The rest of the LLD treats it as empty
+until a job finishes: ``ix_jobs__finished`` (2.6.2) filters on finished statuses, the 5.6.2
+transitions set it only on ``succeeded``/``dead``/``cancelled`` and set it back to NULL on
+requeue, and the RLS insert (5.6.2 row 1) supplies no value. As written, an enqueue cannot
+satisfy the table. No rule is invented here; the column changes only on a PO decision.
 
 No ``text(``: this package is outside the places T-ARCH-13 allows it. Defaults are plain
 values, and the partial-index conditions are column expressions rendered as literals.
@@ -70,7 +75,8 @@ class Job(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     dedupe_key: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # NOT NULL per the 2.3.11 table; see the open decision in the module docstring.
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         ForeignKeyConstraint(

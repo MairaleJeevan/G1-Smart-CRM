@@ -39,8 +39,11 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, dict[str, Any]]
 
 def test_identities_and_application_names() -> None:
     assert {i.value for i in DbIdentity} == {"crm_app", "crm_auth", "crm_platform"}
-    assert APPLICATION_NAMES[DbIdentity.APP] == "g1crm-api"  # unchanged
-    assert len(set(APPLICATION_NAMES.values())) == 3
+    assert APPLICATION_NAMES == {
+        DbIdentity.APP: "g1crm-api",  # unchanged from F1
+        DbIdentity.AUTH: "g1crm-api-auth",
+        DbIdentity.PLATFORM: "g1crm-api-platform",
+    }
 
 
 @pytest.mark.parametrize(
@@ -102,10 +105,21 @@ def test_credentials_repr_hides_the_password() -> None:
 
 
 @pytest.mark.asyncio
-async def test_auth_engine_is_created_without_connecting() -> None:
-    engine = create_auth_engine(make_settings(**FAKE_DB_SETTINGS), credentials("crm_auth"))
+@pytest.mark.parametrize(
+    ("build", "user"),
+    [
+        (lambda s: create_engine(s), FAKE_DB_SETTINGS["db_user"]),
+        (lambda s: create_auth_engine(s, credentials("crm_auth")), "crm_auth"),
+        (lambda s: create_platform_engine(s, credentials("crm_platform")), "crm_platform"),
+    ],
+)
+async def test_real_engines_are_created_without_connecting(build: Any, user: str) -> None:
+    """application_name is checked on the captured arguments above (not readable here)."""
+    engine = build(make_settings(**FAKE_DB_SETTINGS))
     try:
         assert engine.sync_engine.hide_parameters is True
         assert engine.sync_engine.echo is False
+        assert engine.pool.checkedout() == 0  # nothing was connected
+        assert engine.url.username == user
     finally:
         await engine.dispose()

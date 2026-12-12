@@ -23,7 +23,8 @@ from g1crm.shared.db.scoped import (
     ScopeViolation,
     visibility_condition,
 )
-from g1crm.shared.errors import PermissionDenied
+from g1crm.shared.errors import G1Error, PermissionDenied
+from g1crm.shared.logging import render_exception
 from g1crm.shared.visibility import (
     OrgScope,
     OrgScopePurpose,
@@ -318,6 +319,28 @@ async def test_add_refuses_an_entity_of_another_organization() -> None:
     with pytest.raises(ScopeViolation):
         await repo(LeadRepository, session).add(EXECUTIVE, Lead(organization_id=None))
     assert session.added == []
+
+
+@pytest.mark.asyncio
+async def test_a_cross_organization_add_reveals_no_entity_data() -> None:
+    """Refused before ``session.add``; the error and its log form carry no record data."""
+    session = FakeSession()
+    other_org, owner = uuid4(), uuid4()
+    lead = Lead(organization_id=other_org, owner_id=owner)
+
+    with pytest.raises(ScopeViolation) as raised:
+        await repo(LeadRepository, session).add(EXECUTIVE, lead)
+
+    assert session.added == []
+    error = raised.value
+    assert not isinstance(error, G1Error)  # unexpected error: generic 500, no message to client
+    assert error.args == ("The entity belongs to another organization.",)
+    rendered = render_exception(error)
+    assert rendered is not None
+    as_text = repr(rendered.as_dict()) + str(error)
+    for value in (other_org, owner, ORG, ME):
+        assert str(value) not in as_text
+    assert rendered.type == "ScopeViolation" and rendered.code is None
 
 
 @pytest.mark.asyncio

@@ -344,27 +344,218 @@ async def test_commit_without_events_needs_no_context() -> None:
 @pytest.mark.asyncio
 async def test_bind_refuses_a_context_of_another_organization_or_user() -> None:
     ctx = user_context()
-    uow, _, _ = make_uow()
-    await uow.begin(ctx.organization_id, ctx.user_id)
-
-    with pytest.raises(UnitOfWorkStateError):
-        uow.bind(user_context(), CONTAINER)  # another organization
-    with pytest.raises(UnitOfWorkStateError):
-        uow.bind(user_context(organization_id=ctx.organization_id), CONTAINER)  # another user
-    with pytest.raises(UnitOfWorkStateError):
-        uow.bind(system_context(organization_id=ctx.organization_id), CONTAINER)  # user unset
-
-    uow.bind(ctx, CONTAINER)
-    with pytest.raises(UnitOfWorkStateError):
-        uow.bind(ctx, CONTAINER)
+    wrong = (
+        user_context(),  # another organization
+        user_context(organization_id=ctx.organization_id),  # another user
+        system_context(organization_id=ctx.organization_id),  # user unset
+    )
+    for other in wrong:
+        uow, log, _ = make_uow()
+        await uow.begin(ctx.organization_id, ctx.user_id)
+        with pytest.raises(UnitOfWorkStateError):
+            uow.bind(other, CONTAINER)
+        # A refused bind poisons the transaction: the right context can no longer be bound,
+        # and commit rolls back instead of committing.
+        with pytest.raises(UnitOfWorkStateError):
+            uow.bind(ctx, CONTAINER)
+        with pytest.raises(UnitOfWorkStateError):
+            await uow.commit()
+        assert "commit" not in log
+        assert log[-2:] == ["rollback", "close"]
 
 
 @pytest.mark.asyncio
-async def test_bind_before_begin_is_refused() -> None:
-    uow, _, _ = make_uow()
+async def test_a_system_context_binds_to_a_transaction_without_a_user() -> None:
+    ctx = system_context()
+    uow, log, _ = make_uow()
+    await uow.begin(ctx.organization_id, None)
+
+    uow.bind(ctx, CONTAINER)
+    await uow.commit()
+
+    assert log[-2:] == ["commit", "close"]
+
+
+@pytest.mark.asyncio
+async def test_bind_refuses_a_missing_container_or_a_non_context() -> None:
+    ctx = user_context()
+    for bad_ctx, bad_container in ((ctx, None), (object(), CONTAINER)):
+        uow, log, _ = make_uow()
+        await uow.begin(ctx.organization_id, ctx.user_id)
+        with pytest.raises(UnitOfWorkStateError):
+            uow.bind(cast(Any, bad_ctx), cast(Any, bad_container))
+        with pytest.raises(UnitOfWorkStateError):
+            await uow.commit()
+        assert "commit" not in log
+
+
+@pytest.mark.asyncio
+async def test_a_bound_context_cannot_be_replaced() -> None:
+    ctx = user_context()
+    received: list[tuple[RequestContext, ServiceContainerProtocol]] = []
+    bus = EventBus()
+
+    async def handler(c: RequestContext, container: ServiceContainerProtocol, e: Happened) -> None:
+        received.append((c, container))
+
+    bus.subscribe(Happened, handler)
+    uow, log, _ = await begun(ctx, bus)
 
     with pytest.raises(UnitOfWorkStateError):
+        uow.bind(ctx, _Container())  # even the same context: bound once
+    uow.publish(event(ctx.organization_id, 1))
+    with pytest.raises(UnitOfWorkStateError):
+        await uow.commit()
+
+    assert received == []
+    assert "commit" not in log
+
+
+@pytest.mark.asyncio
+async def test_handlers_receive_exactly_the_bound_context_and_container() -> None:
+    ctx = user_context()
+    received: list[tuple[RequestContext, ServiceContainerProtocol]] = []
+    bus = EventBus()
+
+    async def handler(c: RequestContext, container: ServiceContainerProtocol, e: Happened) -> None:
+        received.append((c, container))
+        if e.n < 3:
+            uow.publish(event(c.organization_id, e.n + 1))
+
+    bus.subscribe(Happened, handler)
+    uow, _, _ = await begun(ctx, bus)
+    uow.publish(event(ctx.organization_id, 1))
+    await uow.commit()
+
+    assert len(received) == 3
+    assert all(c is ctx and container is CONTAINER for c, container in received)
+
+
+@pytest.mark.asyncio
+async def test_bind_before_begin_or_after_the_end_is_refused() -> None:
+    uow, _, _ = make_uow()
+    with pytest.raises(UnitOfWorkStateError):
         uow.bind(user_context(), CONTAINER)
+
+    ctx = user_context()
+    for end in ("commit", "rollback"):
+        uow, _, _ = make_uow()
+        await uow.begin(ctx.organization_id, ctx.user_id)
+        await getattr(uow, end)()
+        with pytest.raises(UnitOfWorkStateError):
+            uow.bind(ctx, CONTAINER)
+
+
+@pytest.mark.asyncio
+async def test_a_unit_of_work_is_never_reused() -> None:
+    ctx = user_context()
+    for end in ("commit", "rollback"):
+        uow, _, _ = await begun(ctx)
+        await getattr(uow, end)()
+        with pytest.raises(UnitOfWorkStateError):
+            await uow.begin(ctx.organization_id, ctx.user_id)
+        with pytest.raises(UnitOfWorkStateError):
+            _ = uow.session
+
+
+@pytest.mark.asyncio
+async def test_handlers_cannot_bind_commit_or_roll_back() -> None:
+    ctx = user_context()
+    for action in ("bind", "commit", "rollback"):
+        bus = EventBus()
+        holder: list[UnitOfWork] = []
+
+        async def handler(
+            c: RequestContext,
+            container: ServiceContainerProtocol,
+            e: Happened,
+            action: str = action,
+            holder: list[UnitOfWork] = holder,
+        ) -> None:
+            if action == "bind":
+                holder[0].bind(c, container)
+            elif action == "commit":
+                await holder[0].commit()
+            else:
+                await holder[0].rollback()
+
+        bus.subscribe(Happened, handler)
+        uow, log, _ = await begun(ctx, bus)
+        holder.append(uow)
+        uow.publish(event(ctx.organization_id, 1))
+        with pytest.raises(UnitOfWorkStateError):
+            await uow.commit()
+        assert "commit" not in log, action
+        assert log.count("rollback") == 1, action
+        assert log[-2:] == ["rollback", "close"], action
+
+
+@pytest.mark.asyncio
+async def test_handlers_can_query_and_publish_during_commit() -> None:
+    ctx = user_context()
+    bus = EventBus()
+    seen: list[UUID] = []
+
+    async def handler(c: RequestContext, container: ServiceContainerProtocol, e: Happened) -> None:
+        await uow.session.execute(SET_TENANT_CONTEXT, {})  # any statement: session is usable
+        seen.append(uow.organization_id)
+
+    bus.subscribe(Happened, handler)
+    uow, log, _ = await begun(ctx, bus)
+    uow.publish(event(ctx.organization_id, 1))
+    await uow.commit()
+
+    assert seen == [ctx.organization_id]
+    assert log[-2:] == ["commit", "close"]
+
+
+@pytest.mark.asyncio
+async def test_every_failure_path_rolls_back_and_closes_once() -> None:
+    ctx = user_context()
+
+    async def failing(c: RequestContext, container: ServiceContainerProtocol, e: Happened) -> None:
+        raise ValueError("handler failed")
+
+    async def cycling(c: RequestContext, container: ServiceContainerProtocol, e: Happened) -> None:
+        uow.publish(event(c.organization_id, e.n + 1))
+
+    for case in ("flush", "commit", "handler", "rounds", "unbound", "poisoned"):
+        bus = EventBus()
+        if case == "handler":
+            bus.subscribe(Happened, failing)
+        if case == "rounds":
+            bus.subscribe(Happened, cycling)
+        uow, log, _ = make_uow(bus, fail_on=case if case in ("flush", "commit") else None)
+        await uow.begin(ctx.organization_id, ctx.user_id)
+        if case == "poisoned":
+            with pytest.raises(UnitOfWorkStateError):
+                uow.bind(user_context(), CONTAINER)
+        elif case != "unbound":
+            uow.bind(ctx, CONTAINER)
+        uow.publish(event(ctx.organization_id, 1))
+
+        with pytest.raises((RuntimeError, ValueError)):
+            await uow.commit()
+
+        assert log.count("commit") == (1 if case == "commit" else 0), case
+        assert log.count("rollback") == 1, case
+        assert log.count("close") == 1, case
+        assert log[-2:] == ["rollback", "close"], case
+        await uow.rollback()  # idempotent after the failure
+        assert log.count("rollback") == 1, case
+
+
+@pytest.mark.asyncio
+async def test_a_failing_rollback_still_closes_the_session() -> None:
+    ctx = user_context()
+    uow, log, _ = await begun(ctx, fail_on="rollback")
+
+    with pytest.raises(RuntimeError):
+        await uow.rollback()
+
+    assert log[-2:] == ["rollback", "close"]
+    with pytest.raises(UnitOfWorkStateError):
+        _ = uow.session
 
 
 def test_unit_of_work_has_the_lld_interface() -> None:

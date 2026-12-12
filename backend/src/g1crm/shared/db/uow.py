@@ -16,8 +16,17 @@ LLD 1.9, 2.5.2; refinements R-4 and R-5.
 
 Dispatch needs the request context and the service container. Both are built after
 ``begin`` (LLD 1.5: team members and settings are read under RLS first), so the composition
-root attaches them with ``bind(ctx, container)``. The context must match the transaction's
-organization and user. Repositories and services never commit.
+root attaches them with ``bind(ctx, container)``:
+
+- once, while the transaction is open and before ``commit``; never replaced;
+- the context must be a ``RequestContext`` of the transaction's organization and acting user;
+- a refused ``bind`` is a wiring error: the unit of work is poisoned, and ``commit`` then rolls
+  back and raises instead of committing.
+
+While ``commit`` runs the event loop, handlers may query and publish, but cannot ``bind``,
+``commit`` or ``rollback``; the attempt raises and the whole transaction rolls back. Each unit
+of work is begun once and never reused, so handlers only ever receive this transaction's
+context. Repositories and services never commit.
 """
 
 from collections.abc import Callable
@@ -58,6 +67,7 @@ class EventRoundLimitExceeded(RuntimeError):
 class _State(Enum):
     NEW = auto()
     ACTIVE = auto()
+    COMMITTING = auto()  # the R-5 event loop is running
     COMMITTED = auto()
     ROLLED_BACK = auto()
 
@@ -85,30 +95,38 @@ class UnitOfWork:
         self._ctx: RequestContext | None = None
         self._container: ServiceContainerProtocol | None = None
         self._pending: list[DomainEvent] = []
+        self._poisoned = False
 
     # ------------------------------------------------------------------ state
 
-    def _require_active(self) -> None:
-        if self._state is not _State.ACTIVE:
+    def _require_open(self) -> None:
+        """Open: begun and not ended. Includes the event loop inside ``commit``."""
+        if self._state not in (_State.ACTIVE, _State.COMMITTING):
             raise UnitOfWorkStateError("The unit of work has no open transaction.")
+
+    def _require_active(self) -> None:
+        """Open and not committing: needed to bind, commit or roll back."""
+        if self._state is _State.COMMITTING:
+            raise UnitOfWorkStateError("The transaction is being committed.")
+        self._require_open()
 
     @property
     def session(self) -> AsyncSession:
-        self._require_active()
+        self._require_open()
         if self._session is None:
             raise UnitOfWorkStateError("The unit of work has no open transaction.")
         return self._session
 
     @property
     def organization_id(self) -> UUID:
-        self._require_active()
+        self._require_open()
         if self._organization_id is None:
             raise UnitOfWorkStateError("The unit of work has no open transaction.")
         return self._organization_id
 
     @property
     def user_id(self) -> UUID | None:
-        self._require_active()
+        self._require_open()
         return self._user_id
 
     @property
@@ -148,20 +166,29 @@ class UnitOfWork:
         self._state = _State.ACTIVE
 
     def bind(self, ctx: RequestContext, container: ServiceContainerProtocol) -> None:
-        """Attach the context and container that event handlers receive."""
+        """Attach the context and container that event handlers receive. Once, never replaced.
+
+        A refusal while the transaction is open poisons it: ``commit`` will roll back.
+        """
         self._require_active()
-        if self._ctx is not None:
-            raise UnitOfWorkStateError("A context is bound once.")
-        if not isinstance(ctx, RequestContext):
-            raise UnitOfWorkStateError("Only a RequestContext can be bound.")
-        if ctx.organization_id != self._organization_id or ctx.actor.user_id != self._user_id:
-            raise UnitOfWorkStateError("The context does not match the transaction.")
+        problem: str | None = None
+        if self._ctx is not None or self._poisoned:
+            problem = "A context is bound once."
+        elif not isinstance(ctx, RequestContext):
+            problem = "Only a RequestContext can be bound."
+        elif container is None:
+            problem = "A service container is required."
+        elif ctx.organization_id != self._organization_id or ctx.actor.user_id != self._user_id:
+            problem = "The context does not match the transaction."
+        if problem is not None:
+            self._poisoned = True
+            raise UnitOfWorkStateError(problem)
         self._ctx = ctx
         self._container = container
 
     def publish(self, event: DomainEvent) -> None:
-        """Collect an event; it is dispatched before commit."""
-        self._require_active()
+        """Collect an event; it is dispatched before commit. Handlers may publish too."""
+        self._require_open()
         if not isinstance(event, DomainEvent):
             raise TypeError("Only DomainEvent instances can be published.")
         if event.organization_id != self._organization_id:
@@ -172,7 +199,10 @@ class UnitOfWork:
         """flush → dispatch → flush, at most 5 rounds → COMMIT (R-5). Errors roll back."""
         self._require_active()
         session = self.session
+        self._state = _State.COMMITTING
         try:
+            if self._poisoned:
+                raise UnitOfWorkStateError("A refused bind left the transaction unusable.")
             await session.flush()
             rounds = 0
             while self._pending:
@@ -193,7 +223,13 @@ class UnitOfWork:
         await session.close()
 
     async def rollback(self) -> None:
-        """Roll back an open transaction. Does nothing once the transaction has ended."""
+        """Roll back an open transaction. Does nothing once the transaction has ended.
+
+        Refused inside the event loop: a handler cannot end the transaction; its error makes
+        ``commit`` roll back instead.
+        """
+        if self._state is _State.COMMITTING:
+            raise UnitOfWorkStateError("A handler cannot end the transaction.")
         if self._state is _State.ACTIVE:
             await self._abort()
         elif self._state is _State.NEW:
