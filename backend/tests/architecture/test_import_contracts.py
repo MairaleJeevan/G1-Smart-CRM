@@ -24,6 +24,8 @@ EXPECTED_CONTRACT_NAMES = (
     "C4 (partial): shared is the kernel and imports no module and no composition root",
     "C3 (partial): the ai module never imports CRM repositories or ORM models",
     "C7 (partial): AI context builders reach data only through module services",
+    # F1 (R-8, mandatory): the ContextFactory boundary.
+    "R-8: only api.deps and worker.runner import the ContextFactory module",
 )
 
 # import-linter's summary line, for example "Contracts: 3 kept, 0 broken."

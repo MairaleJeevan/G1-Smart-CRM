@@ -70,6 +70,126 @@ class DuplicateName(Conflict):
     code = "duplicate_name"
 
 
+# R-12 (LLD 2.15 / 3.15): the codes marked "(new)" in LLD 3.4, each under its parent.
+# Class names follow the existing convention (code in CamelCase).
+
+
+class InvalidToken(ValidationFailed):
+    """Verification, reset, invitation or email-change token unknown, used or expired."""
+
+    code = "invalid_token"
+
+
+class CaptchaFailed(ValidationFailed):
+    """CAPTCHA check failed (AUTH-01b)."""
+
+    code = "captcha_failed"
+
+
+class InvalidCredentials(AuthenticationRequired):
+    """Login failed: one code for unknown email, wrong password, locked account (D3-9)."""
+
+    code = "invalid_credentials"
+
+
+class InvalidMFA(AuthenticationRequired):
+    """Wrong or reused TOTP code, or expired MFA challenge."""
+
+    code = "invalid_mfa"
+
+
+class InvalidRefresh(AuthenticationRequired):
+    """Refresh token unknown, expired, or reused (AUTH-06)."""
+
+    code = "invalid_refresh"
+
+
+class EmailNotVerified(PermissionDenied):
+    """Correct password but email not verified (AUTH-02)."""
+
+    code = "email_not_verified"
+
+
+class AccountInactive(PermissionDenied):
+    """Correct password, but the user or organization may not log in (AUTH-10, ORG-20)."""
+
+    code = "account_inactive"
+
+
+class CSRFFailed(PermissionDenied):
+    """Missing or wrong CSRF token on refresh or logout (HLD 10.1)."""
+
+    code = "csrf_failed"
+
+
+class RecordReadOnly(Conflict):
+    """Converted lead (LEAD-14)."""
+
+    code = "record_read_only"
+
+
+class RecordArchived(Conflict):
+    code = "record_archived"
+
+
+class LastOrgAdmin(Conflict):
+    """ORG-03."""
+
+    code = "last_org_admin"
+
+
+class CannotInvite(Conflict):
+    """AUTH-09."""
+
+    code = "cannot_invite"
+
+
+class OpenOpportunities(Conflict):
+    """AUD-11."""
+
+    code = "open_opportunities"
+
+
+class ProtectedStage(Conflict):
+    """OPP-02."""
+
+    code = "protected_stage"
+
+
+class TeamNotEmpty(Conflict):
+    """ORG-05."""
+
+    code = "team_not_empty"
+
+
+class ManagesTeam(Conflict):
+    code = "manages_team"
+
+
+class CurrencyLocked(Conflict):
+    code = "currency_locked"
+
+
+class InvalidState(Conflict):
+    """Import, export or closure in the wrong status."""
+
+    code = "invalid_state"
+
+
+class AnswerInProgress(Conflict):
+    code = "answer_in_progress"
+
+
+class OutcomeAlreadyRecorded(Conflict):
+    code = "outcome_already_recorded"
+
+
+class ContextChanged(Conflict):
+    """The caller's role, status or team changed while a bulk action was prepared (D3-43)."""
+
+    code = "context_changed"
+
+
 class RateLimited(G1Error):
     code = "rate_limited"
     http_status = 429

@@ -97,3 +97,15 @@ name = "C7 (partial): AI context builders reach data only through module service
 type = "forbidden"
 source_modules = ["g1crm.modules.ai.context_builders"]
 forbidden_modules = ["sqlalchemy", "asyncpg", "g1crm.shared.db"]
+
+# R-8 (LLD 2.15) / T-ARCH-09: only g1crm.api.deps and g1crm.worker.runner may import the
+# ContextFactory module. Neither exists yet, and import-linter refuses an allowed importer
+# that is not in the graph, so in F1 the allow-list is empty: no production module may import
+# it. Add each composition root here in the phase that creates it (F4: api.deps; F7:
+# worker.runner). tests/architecture/test_context_construction.py enforces the same
+# allow-list by AST.
+[[tool.importlinter.contracts]]
+name = "R-8: only api.deps and worker.runner import the ContextFactory module"
+type = "protected"
+protected_modules = ["g1crm.shared.context_factory"]
+allowed_importers = []
