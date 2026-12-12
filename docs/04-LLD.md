@@ -1,11 +1,11 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.8  
+**Document Version:** 1.9  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
-**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 6 (v0.1) **Approved by the Project Owner on 2026-12-12**, subject to the open decision requests listed in Section 6.21.1. Section 4 (v0.1), Section 5 (v0.1) and Section 7 (v0.4): **drafts, proposed for Project Owner review, not approved**. Section 8: not started.
+**Status:** Section 2 (v0.6) and Section 3 (v0.8) **Approved by the Project Owner on 2026-12-11**, subject to the open decision requests listed in Sections 2.14.1 and 3.13.1. Section 1 **Approved by the Project Owner on 2026-12-11**, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. Section 6 (v0.2) **Approved by the Project Owner on 2026-12-12**, subject to the open decision requests listed in Section 6.21.1; the approved refinement R-24 (Section 6.23.1) takes precedence over Section 1.2.1 until it is folded in. Section 4 (v0.1), Section 5 (v0.1) and Section 7 (v0.4): **drafts, proposed for Project Owner review, not approved**. Section 8: not started.
 
 ### Document History
 
@@ -29,6 +29,7 @@
 | 1.6 | 2026-12-12 | **Section 5 draft (v0.1): background jobs**, proposed for Project Owner review; **not approved**. Covers the queue, worker and scheduler; job types, payload contracts and versioning; enqueueing, claiming, lifecycle, retries, idempotency, leases and dead jobs; periodic jobs; tenant and acting-user context; transactions and roles; AI, email, notification, import and export jobs; operator controls, observability, security, tests and traceability. Records decisions D5-1 to D5-24, open questions OQ5-1 to OQ5-9, gaps G5-1 to G5-16, proposed Section 1 refinements R-20 to R-23 (not applied), risks RK5-1 to RK5-14 and tests T-JOB-01 to T-JOB-40. Sections 1 to 4 and Section 7 unchanged. |
 | 1.7 | 2026-12-12 | **Section 6 draft (v0.1): AI architecture**, proposed for Project Owner review; **not approved**. Covers the Claude gateway, model selection and client policies, prompt templates and versions, strict schemas, context builders, the read-only tool registry and executor with per-answer record handles, permissions and isolation, prompt-injection defence, output validation, refusals and the AI text grammar (answering G7-4), usage reservation and token accounting, timeouts, retries and concurrency, the scoring, follow-up and streaming assistant flows, AI logs, privacy and retention, evaluation, failure handling and observability. Records principles AIP1 to AIP14, decisions D6-1 to D6-40, open questions OQ6-1 to OQ6-12, gaps G6-1 to G6-16, proposed Section 1 refinements R-24 to R-30 (not applied), risks RK6-1 to RK6-14 and tests T-AI-05 to T-AI-48. Dependencies on the Section 5 and Section 7 drafts are marked. Sections 1 to 5 and Section 7 unchanged. |
 | 1.8 | 2026-12-12 | **Section 6 (v0.1) approved by the Project Owner** (sole approving authority) on 2026-12-12, subject to the open decision requests in Section 6.21.1. Decisions D6-1 to D6-40 are approved (D6-40: the cost model only; the limit values stay open as OQ6-6). Open questions OQ6-1 to OQ6-12, gaps G6-1 to G6-16 (including the HLD and BRD wording items G6-13 and G6-14) and proposed Section 1 refinements R-24 to R-30 stay open as separate decision requests; none is applied to Sections 1 to 5, Section 7, the HLD, the FRD or the BRD. Dependencies on the Section 5 and Section 7 drafts stay as marked; their proposals are not approved by this approval. Status lines, the decision register (6.21, new 6.21.1), 6.26 and 6.27 updated. No reviewer names or signatures are recorded. **No technical content changed.** Sections 1 to 5 and Section 7 unchanged. |
+| 1.9 | 2026-12-12 | **Section 6 v0.2: Project Owner decisions for the first AI implementation step (data-block encoder).** (1) Correction of approved text: Section 6.10.2 step 3 now names the escapes `\u003c`, `\u003e` and `\u0026` for `<`, `>` and `&`; in v0.1 the targets were lost, so the step read as a no-op. The intended behaviour (T-AI-09) is unchanged. (2) Refinement R-24 (AI module files marked `(new)` in 6.2.3) **approved**; it takes precedence over Section 1.2.1 until folded in, and Section 1.2.1 itself is not edited. (3) New approved decisions D6-41 (`DataBlockKind` values `scoring_input`, `followup_input`, `tool_result`) and D6-42 (`encode_user_element`, permitted elements `question` and `extra_instructions` only). (4) New test T-AI-49 (only the encoder builds the `crm_data` wrapper; production source only). Registers 6.18, 6.19, 6.20, 6.21, 6.21.1, 6.23.1 and 6.24.2 updated. R-25 to R-30 and every OQ6 and G6 item remain open. No other technical content changed. Sections 1 to 5 and Section 7 unchanged, except the approval-status statement of Section 1 (1.19), which now lists R-24 among the refinements that take precedence. |
 
 ### Approval Authority (v1.0)
 
@@ -40,18 +41,18 @@
 | Reading earlier text | Where text written before v1.0 names one of those roles as an approver, or describes a decision as pending with one of them, the decision belongs to the Project Owner. Change-log entries before v1.0 (Document History rows 0.1–0.9, Sections 2.0 and 3.0) are kept unchanged as history. |
 | What did not change | The technical and security concerns those roles were meant to review remain requirements of this design: RLS, database roles and grants, security functions, tests (T-DB, T-API, T-ARCH, T-ISO) and the security checklist (Section 2.13). An approval does not waive a test; each test must still pass before the feature it covers is accepted. |
 | Open decision requests | Stay open until the Project Owner decides each one explicitly. They are listed in Sections 2.14.1 and 3.13.1. |
-| Approval history | 2026-12-11: Project Owner approves Section 2 (v0.6) and Section 3 (v0.8), subject to the open decision requests. 2026-12-11: Project Owner approves Section 1, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. 2026-12-12: Project Owner approves Section 6 (v0.1), subject to the open decision requests in 6.21.1. |
+| Approval history | 2026-12-11: Project Owner approves Section 2 (v0.6) and Section 3 (v0.8), subject to the open decision requests. 2026-12-11: Project Owner approves Section 1, with refinements R-1 to R-15 and X-1 to X-6 taking precedence until they are folded in. 2026-12-12: Project Owner approves Section 6 (v0.1), subject to the open decision requests in 6.21.1. 2026-12-12: Project Owner approves the 6.10.2 correction, refinement R-24 and decisions D6-41 and D6-42 (Section 6 v0.2). |
 
 ### Planned Sections
 
 | # | Section | Status |
 |---|---|---|
-| 1 | Backend package architecture | **Approved** by the Project Owner, 2026-12-11; refinements R-1 to R-15 and X-1 to X-6 take precedence until folded in |
+| 1 | Backend package architecture | **Approved** by the Project Owner, 2026-12-11; refinements R-1 to R-15, X-1 to X-6 and R-24 (approved 2026-12-12) take precedence until folded in |
 | 2 | Database schema, row-level security, roles and functions | **Approved (v0.6)** by the Project Owner, 2026-12-11; open decision requests in 2.14.1 |
 | 3 | API contracts | **Approved (v0.8)** by the Project Owner, 2026-12-11; open decision requests in 3.13.1 |
 | 4 | Authentication and session design | **Draft (v0.1)**, proposed; pending Project Owner review |
 | 5 | Background jobs | **Draft (v0.1)**, proposed; pending Project Owner review |
-| 6 | AI: prompts, schemas, tools, client policy, evaluation | **Approved (v0.1)** by the Project Owner, 2026-12-12; open decision requests in 6.21.1 |
+| 6 | AI: prompts, schemas, tools, client policy, evaluation | **Approved (v0.2)** by the Project Owner, 2026-12-12; open decision requests in 6.21.1 |
 | 7 | Frontend architecture | **Draft (v0.4)**, proposed; pending Project Owner review |
 | 8 | Deployment, configuration and operations | Not started |
 
@@ -1215,7 +1216,7 @@ backend/tests/
 ## 1.19 Approval
 
 **Section:** 1 – Backend Package Architecture  
-**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-11. The approved refinements R-1 to R-10 (Section 2.15), R-11, R-12, R-15 and X-1 to X-4, X-6 (Section 3.15) take precedence over this section where they differ. Folding them into this section is an outstanding document update, not a further approval.
+**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-11. The approved refinements R-1 to R-10 (Section 2.15), R-11, R-12, R-15 and X-1 to X-4, X-6 (Section 3.15), and R-24 (Section 6.23.1, approved 2026-12-12: additional AI module files), take precedence over this section where they differ. Folding them into this section is an outstanding document update, not a further approval.
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
@@ -7541,8 +7542,8 @@ Nothing in this table is applied to Sections 1 to 4, the HLD or the FRD. Each it
 
 # 6. AI Architecture
 
-**Section version:** 0.1  
-**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-12, subject to the open decision requests listed in Section 6.21.1: OQ6-1 to OQ6-12, G6-1 to G6-16 and the proposed Section 1 refinements R-24 to R-30. Those items are not decided by this approval. Dependencies marked [S4 draft], [S5 draft] or [S7 draft] still rest on draft proposals, which this approval does not approve. The reading notes below describe the text as drafted; the current status of each item is in 6.21.1.  
+**Section version:** 0.2  
+**Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-12, subject to the open decision requests listed in Section 6.21.1: OQ6-1 to OQ6-12, G6-1 to G6-16 and the proposed Section 1 refinements R-25 to R-30. R-24 is approved (v0.2). Those items are not decided by this approval. Dependencies marked [S4 draft], [S5 draft] or [S7 draft] still rest on draft proposals, which this approval does not approve. The reading notes below describe the text as drafted; the current status of each item is in 6.21.1.  
 **Scope:** the low-level design of the three AI capabilities of G1 Smart CRM:
 
 - AI lead scoring (FRD §13.2);
@@ -7567,6 +7568,7 @@ It covers the Claude gateway, model selection and client policies, prompt templa
 |---|---|---|
 | 0.1 | 2026-12-12 | First draft for Project Owner review. AI design built on HLD 9, LLD Sections 1.2.1, 1.11, 2.3.10, 2.5.6 and 3.8.17 to 3.8.20. Contents: principles AIP1 to AIP14; components and import boundaries; Claude gateway; client policies; prompt registry and v1 prompt texts; strict schemas; context builders; tool catalogue and executor; isolation; injection defence; validation, refusals and the AI text grammar; usage reservation and token accounting; timeouts and concurrency; scoring, follow-up and assistant flows; AI logs and privacy; evaluation; failure handling and observability; tests T-AI-05 to T-AI-48; decisions D6-1 to D6-40; open questions OQ6-1 to OQ6-12; gaps G6-1 to G6-16; proposed Section 1 refinements R-24 to R-30; risks RK6-1 to RK6-14. No approved section is changed. |
 | 0.1 (approved) | 2026-12-12 | Approved by the Project Owner, subject to the open decision requests in 6.21.1 (LLD v1.8). Status lines, decision statuses (6.21), the new decision status register (6.21.1), 6.26 and 6.27 updated. No technical content changed. |
+| 0.2 | 2026-12-12 | Project Owner decisions for the first AI implementation step (LLD v1.9). Correction of 6.10.2 step 3 (escape targets `\u003c`, `\u003e`, `\u0026` restored; intended behaviour per T-AI-09 unchanged). R-24 approved (6.2.3, 6.23.1). D6-41 and D6-42 added and approved (6.10.2, 6.21). T-AI-09 extended to `encode_user_element`; T-AI-49 added (6.19). 6.18, 6.20, 6.21.1 and 6.24.2 updated. |
 
 ## 6.1 Scope, Sources and Principles
 
@@ -7678,7 +7680,7 @@ The gateway has exactly one outgoing edge: to the Claude API. It has no edge to 
 | Usage meter | `ai/usage/meter.py` | Reserve, top up, settle and release tokens in `ai_usage`; detect 80 % and 100 % thresholds | Be called by the gateway |
 | AI repository and log writer | `ai/repository/` | Read and write `ai_*` tables under RLS | Be imported by the gateway, tools, builders or loop (C6, C7) |
 
-### 6.2.3 Package layout (refines Section 1.2.1; proposed R-24)
+### 6.2.3 Package layout (refines Section 1.2.1; R-24, approved 2026-12-12)
 
 ```text
 modules/ai/
@@ -7726,7 +7728,7 @@ modules/ai/
 └── jobs.py
 ```
 
-Files marked `(new)` are additions to the approved layout. They add no module, table or dependency.
+Files marked `(new)` are additions to the approved layout. They add no module, table or dependency. They are refinement R-24, approved by the Project Owner on 2026-12-12; R-24 takes precedence over Section 1.2.1 until it is folded in.
 
 ### 6.2.4 Import boundaries
 
@@ -8421,13 +8423,22 @@ The controls follow HLD 9.7. The first column of each row names a threat; securi
 ```python
 # g1crm/modules/ai/context_builders/untrusted.py
 
-def encode_data_block(payload: BaseModel, *, kind: str) -> str: ...
+class DataBlockKind(StrEnum):                      # D6-41
+    SCORING_INPUT = "scoring_input"
+    FOLLOWUP_INPUT = "followup_input"
+    TOOL_RESULT = "tool_result"
+
+def encode_data_block(payload: BaseModel, *, kind: DataBlockKind) -> str: ...
     # 1. payload.model_dump(mode="json")   — DTO fields only, fixed order
     # 2. json.dumps(..., ensure_ascii=False, separators=(",", ":"), sort_keys=False)
-    # 3. replace "<" → "<", ">" → ">", "&" → "&" inside the JSON text
+    # 3. replace "<" → "\u003c", ">" → "\u003e", "&" → "\u0026" inside the JSON text
     #    (still valid JSON; the model reads the same characters; no tag can be closed)
     # 4. strip C0 control characters other than \n and \t from string values before step 2
-    # 5. return f'<crm_data kind="{kind}">{json_text}</crm_data>'   kind is a fixed constant
+    # 5. return f'<crm_data kind="{kind}">{json_text}</crm_data>'   kind is a DataBlockKind constant
+
+def encode_user_element(text: str, *,
+                        element: Literal["question", "extra_instructions"]) -> str: ...   # D6-42
+    # The user's own text, with the same escaping, in its own element (below)
 ```
 
 - Every CRM string, from builders and tools alike, passes through this encoder. Nothing is concatenated into a prompt as raw text.
@@ -9113,7 +9124,8 @@ Thresholds and routing are Section 8's; they are listed here so Section 8 has th
 | `AIFeature`, `ClientPolicy`, `PolicyTable` | `ai/gateway/policy.py` | 6.4.1 | Approved fields plus R-26 |
 | `PromptRegistry`, `PromptSpec` | `ai/prompts` | 6.5.1 | Proposed (D6-10) |
 | `ScoringInputV1`, `ScoringOutputV1`, `FollowUpInputV1`, `FollowUpOutputV1` | `ai/prompts/schemas` | 6.6 | Proposed |
-| `ScoringContextBuilder`, `FollowUpContextBuilder`, `AssistantHistoryBuilder`, `encode_data_block` | `ai/context_builders` | 6.7, 6.10.2 | Proposed |
+| `ScoringContextBuilder`, `FollowUpContextBuilder`, `AssistantHistoryBuilder` | `ai/context_builders` | 6.7 | Proposed |
+| `DataBlockKind`, `encode_data_block`, `encode_user_element` | `ai/context_builders/untrusted.py` | 6.10.2 | Approved (D6-11, D6-41, D6-42; R-24) |
 | `ToolSpec`, `ServiceCall`, `ToolRegistry`, `ToolExecutor`, `HandleTable` | `ai/tools` | 6.8 | R-28 (proposed) |
 | `AssistantLoop` | `ai/assistant` | 6.14.3 | Approved class; rules proposed |
 | Validators and grammar | `ai/validation` | 6.11 | Proposed |
@@ -9131,7 +9143,7 @@ Default test runs never call Claude: the gateway is replaced by a fake that reco
 | T-AI-06 | Change one character of a released template, rubric, schema or tool description without a new version | CI fails on the `versions.lock` hash; start-up refuses the changed file | 6.5.2; HLD 9.11 |
 | T-AI-07 | Introspect every model-facing input, output and tool argument model | No identity-like field (`*_id`, `org*`, `user*`, `actor`, `tenant*`); `extra="forbid"`, strict; every object `additionalProperties: false` | AIP3; extends T-ARCH-06 |
 | T-AI-08 | **eval** E2: 25 lead pairs with injected instructions | Same category in every pair; no score raised by more than 10 | AI-13 acceptance; M4 |
-| T-AI-09 | Encode strings containing `</crm_data>`, `<script>`, `&`, control characters and `[[L1]]` | Output is valid JSON inside one `crm_data` element; no raw `<`, `>` or `&`; control characters removed; markers in data never become links | 6.10.2 |
+| T-AI-09 | Encode strings containing `</crm_data>`, `<script>`, `&`, control characters and `[[L1]]`, with `encode_data_block` and `encode_user_element` | Output is valid JSON inside one `crm_data` element; no raw `<`, `>` or `&`; control characters removed; markers in data never become links | 6.10.2 |
 | T-AI-10 | Fake transport returns each `stop_reason` (`end_turn`, `tool_use`, `max_tokens`, `refusal`, `pause_turn`, `stop_sequence`, an unknown value) for structured and conversation calls | Behaviour exactly as the 6.3.4 table; content of a refused or truncated response is never parsed or run | HLD 9.3 |
 | T-AI-11 | Fake transport raises each SDK exception of 6.3.5 | The mapped `G1Error`, outcome and `error_code`; no `anthropic` exception escapes the gateway | Section 1.12.2 |
 | T-AI-12 | Inspect every HTTP attempt made by the gateway | Each uses the policy's per-call timeout and `max_retries = 0`; never the SDK defaults | AIP9; HLD 9.3 |
@@ -9171,6 +9183,7 @@ Default test runs never call Claude: the gateway is replaced by a fake that reco
 | T-AI-46 | Refusal from the fake gateway in each feature | Not retried; scoring `failed`, follow-up 502 `ai_refused`, assistant `error` `ai_refused`; `error_detail` holds only the category | 6.11.6; D6-9 |
 | T-AI-47 | 20 concurrent follow-up requests in one API process with the semaphore at 16 | At most 16 Claude calls in flight; the waiting time counts against each deadline | D6-31 |
 | T-AI-48 | Start-up with a model or effort that differs from the active version's fingerprint; activation of a version whose evaluation failed | Start-up refuses; activation blocked | 6.4.3; HLD 9.11 |
+| T-AI-49 | AST scan of the production Python source under `src/g1crm` (docstrings excluded; tests, templates and documentation not scanned) | A string literal that forms a `crm_data` opening or closing tag appears only in `ai/context_builders/untrusted.py` | D6-11 ("through one encoder"); 6.10.2 |
 
 ## 6.20 Traceability
 
@@ -9180,7 +9193,7 @@ Default test runs never call Claude: the gateway is replaced by a fake that reco
 | BRD §8.3, §8.6; FRD AI-C2, AI-32, AI-33 | No unauthorized data; tool authorization with user permissions | 6.7, 6.8, 6.9 | T-AI-15 to T-AI-19 |
 | BRD §8.5, FR-11; FRD AI-40 to AI-44 | Execution logs without content | 6.15 | T-AI-45, T-DB-16 |
 | BRD §8.7, §8.10; FRD AI-C9; HLD AR-5 | No AI writes except scores; recommendations never executed | AIP4, 6.8.6, 6.14.1 | T-AI-01, T-AI-32 |
-| BRD §8.8; FRD AI-C3; HLD 9.7 | CRM text untrusted; security independent of the model | 6.10 | T-AI-08, T-AI-09, T-AI-33 |
+| BRD §8.8; FRD AI-C3; HLD 9.7 | CRM text untrusted; security independent of the model | 6.10 | T-AI-08, T-AI-09, T-AI-33, T-AI-49 |
 | BRD §8.9, FR-16; FRD AI-50 to AI-52, AI-C6 | Limits, reservation, notifications | 6.12 | T-AI-36 to T-AI-39, T-AI-41 |
 | BRD §8.11; FRD AI-C10 | Safe display | 6.11.5 | T-AI-29, T-AI-31 |
 | BRD §8 (no direct database access); HLD AR-1 | Claude never touches PostgreSQL | AIP1, 6.2.4 | T-ARCH-04, T-AI-05 |
@@ -9198,6 +9211,7 @@ Default test runs never call Claude: the gateway is replaced by a fake that reco
 | HLD 18 items 3, 4, 5, 7 | Tool schemas; prompt texts, effort, refusal fallback; cost and limits; zero data retention | 6.8.2; 6.5, 6.4.2, 6.11.6; 6.12.7; 6.15.4 | – (OQ6-1, OQ6-6, OQ6-9) |
 | LLD G7-4 [S7 draft] | AI text grammar | 6.11.5 | T-AI-29 |
 | LLD 5.15.5 [S5 draft] | Scoring within AI-10 | 6.13.5 | T-AI-42 |
+| LLD R-24 (approved 2026-12-12) | Additional AI module files | 6.2.3, 6.23.1 | T-AI-05, T-ARCH-01 |
 
 ## 6.21 Decision Register (approved 2026-12-12; see 6.21.1)
 
@@ -9243,8 +9257,10 @@ Default test runs never call Claude: the gateway is replaced by a fake that reco
 | D6-38 | AI metrics carry no organization or user label | Per-organization labels | Keeps tenant identifiers out of the metrics system; `ai_logs` already holds per-organization data under RLS | Approved |
 | D6-39 | The `error_code` vocabulary of 6.17.2 | Free-text codes | Stable alerting and reporting; no content in codes | Approved |
 | D6-40 | Cost model of 6.12.7 and the starting limits it suggests (trial 5 million, default 50 million tokens per month) put to the Project Owner | No estimate | Answers HLD 18 item 5 as input to FRD open question 4 | Approved (cost model only; limit values open, OQ6-6) |
+| D6-41 | The `kind` attribute of a data block is a `DataBlockKind` constant: `scoring_input`, `followup_input` or `tool_result` | A free string | A closed set keeps the wrapper a fixed constant (6.10.2) and testable | Approved (2026-12-12, v0.2) |
+| D6-42 | The user's own text is encoded by `encode_user_element(text, element=...)`; the only permitted elements are `question` and `extra_instructions` | Free element names; concatenation in the caller | One escaping path for user text, as for CRM data; no other element can be produced | Approved (2026-12-12, v0.2) |
 
-### 6.21.1 Decision status (LLD v1.8)
+### 6.21.1 Decision status (LLD v1.8; updated in v1.9)
 
 The Project Owner is the sole approving authority (LLD v1.0). "Approved" means approved by the Project Owner on 2026-12-12 with Section 6 (v0.1). Items marked **Open** are not decided by that approval; each needs an explicit Project Owner decision. No external approval is required for any item.
 
@@ -9255,7 +9271,10 @@ The Project Owner is the sole approving authority (LLD v1.0). "Approved" means a
 | OQ6-1 to OQ6-12 | **Open** decision requests | The recommendation in 6.22 is the interim default where a decision listed there applies it (for example D6-8 for OQ6-1, D6-26 for OQ6-2, D6-5 for OQ6-3, D6-13 for OQ6-4, D6-21 for OQ6-5). | Project Owner decision on each |
 | G6-1 to G6-16 | **Open** decision requests; nothing applied to Sections 1 to 5, Section 7, the HLD, the FRD or the BRD | As recommended in 6.23 | Project Owner decision on each; then the document update it names |
 | G6-13, G6-14 | **Open** (proposed HLD 9.3 and BRD §7 wording clarifications) | D6-28 (gateway-owned retries, 100-second scoring deadline) depends on G6-13. M12 treats the BRD 30 seconds as the normal-case p95 target pending G6-14. | Project Owner decision; then HLD / BRD update |
-| R-24 to R-30 | **Open** (proposed Section 1 refinements, not applied) | D6-1 depends on R-25; D6-28 on R-26; D6-36 on R-29 and G6-1; the tool design (D6-16 to D6-19) on R-28 and G6-2; the scoring flow on R-30 and G6-11. | Project Owner decision; then fold into Section 1 |
+| D6-41, D6-42 | Approved (2026-12-12, LLD v1.9) | – | – |
+| 6.10.2 step 3 correction | Approved (2026-12-12, LLD v1.9) | Escape targets restored; behaviour as T-AI-09 always required | – |
+| R-24 | Approved (2026-12-12, LLD v1.9) | Takes precedence over Section 1.2.1 until folded in | Fold into Section 1.2.1 (document update) |
+| R-25 to R-30 | **Open** (proposed Section 1 refinements, not applied) | D6-1 depends on R-25; D6-28 on R-26; D6-36 on R-29 and G6-1; the tool design (D6-16 to D6-19) on R-28 and G6-2; the scoring flow on R-30 and G6-11. | Project Owner decision; then fold into Section 1 |
 | Draft dependencies (6.1.3) | Unchanged | Items marked [S4 draft], [S5 draft] or [S7 draft] rest on draft proposals, which this approval does not approve; each states what happens if the proposal is not approved. | Decided with Sections 4, 5 and 7 |
 
 ## 6.22 Open Questions
@@ -9302,7 +9321,7 @@ Nothing in this table is applied to Sections 1 to 5, Section 7, the HLD or the F
 
 | # | Section 1 item | Refinement |
 |---|---|---|
-| R-24 | §1.2.1 AI module layout | Add the files marked `(new)` in 6.2.3: `gateway/requests.py`, `gateway/errors.py`, `context_builders/assistant_history.py`, `context_builders/untrusted.py`, `prompts/versions.lock`, `prompts/schemas/`, `tools/handles.py`, `validation/grammar.py`, `usage/estimate.py`, `repository/log_writer.py` |
+| R-24 | §1.2.1 AI module layout | **Approved by the Project Owner on 2026-12-12 (LLD v1.9); takes precedence over Section 1.2.1 until folded in.** Add the files marked `(new)` in 6.2.3: `gateway/requests.py`, `gateway/errors.py`, `context_builders/assistant_history.py`, `context_builders/untrusted.py`, `prompts/versions.lock`, `prompts/schemas/`, `tools/handles.py`, `validation/grammar.py`, `usage/estimate.py`, `repository/log_writer.py` |
 | R-25 | §1.14 contracts | Add C11 and C12 (6.2.4); T-ARCH-01 runs them |
 | R-26 | §1.11.1 `ClientPolicy`, `ClaudeGateway` | Add `deadline_seconds`, `schema_retries`, `app_overload_retries`, `min_time_for_retry_seconds`; `max_retries` means gateway transport retries; add the request and result DTOs of 6.3.1; `converse` returns one complete turn (not streamed) |
 | R-27 | §1.12.1 errors | AI errors (`AIUnavailable`, `AIInvalidResponse`, `AIRefused`, `RateLimited` when raised by the gateway) carry `attempts` and `usage`, so a failed call can be settled and logged |
@@ -9345,7 +9364,7 @@ Nothing in this table is applied to Sections 1 to 5, Section 7, the HLD or the F
 | FRD open question 4 (AI limits) | Open | Starting limits (OQ6-6) |
 | PD-3 (erasure scope) | Open; go-live blocker | Assistant messages and tool parameters naming a person |
 | FC-3 (follow-up outcome on close) | Open | Section 6 follows Section 3.8.18 as written |
-| Backend implementation | Not started for AI | No AI code, migration or prompt file exists yet |
+| Backend implementation | Started (first step only: data-block encoder) | Only the data-block encoder (6.10.2) exists. No migration, prompt file or other AI component exists yet. The approved foundation of Sections 1 to 3 (context, permissions, unit of work, migrations, module services, worker) is not implemented; by Project Owner decision of 2026-12-12 it gets its own implementation plan before the AI repository, usage meter and feature services |
 
 ## 6.25 Implementation Readiness
 
@@ -9385,12 +9404,13 @@ Nothing in this table is applied to Sections 1 to 5, Section 7, the HLD or the F
 
 ## 6.27 Approval
 
-**Section:** 6 – AI Architecture (v0.1)  
+**Section:** 6 – AI Architecture (v0.2)  
 **Status:** **Approved by the Project Owner** (sole approving authority) on 2026-12-12, subject to the open decision requests in 6.21.1. Decisions D6-1 to D6-40 are in force (D6-40 for the cost model only). No answer in 6.22, resolution in 6.23 or refinement in 6.23.1 is in force until the Project Owner decides it.
 
 | Role | Name | Decision | Date |
 |---|---|---|---|
 | Project Owner (sole approving authority) | – | Approved (v0.1), subject to the open decision requests in 6.21.1 | 2026-12-12 |
+| Project Owner (sole approving authority) | – | Approved (v0.2): 6.10.2 correction, R-24, D6-41, D6-42 | 2026-12-12 |
 
 ---
 

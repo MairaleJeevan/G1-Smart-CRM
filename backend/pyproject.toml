@@ -75,9 +75,25 @@ plugins = ["pydantic.mypy"]
 # The full set (LLD Section 1.14, C1-C10) is added as modules are created.
 [tool.importlinter]
 root_package = "g1crm"
+# LLD Section 1.14: external packages are part of the graph, so contracts can forbid them.
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "C4 (partial): shared is the kernel and imports no module and no composition root"
 type = "forbidden"
 source_modules = ["g1crm.shared"]
 forbidden_modules = ["g1crm.modules", "g1crm.api"]
+
+# C3 lists every CRM repository; only the organization repository exists so far.
+[[tool.importlinter.contracts]]
+name = "C3 (partial): the ai module never imports CRM repositories or ORM models"
+type = "forbidden"
+source_modules = ["g1crm.modules.ai"]
+forbidden_modules = ["g1crm.modules.organization.repository"]
+
+# C7 also covers ai.tools and ai.assistant and forbids ai.repository; added when they exist.
+[[tool.importlinter.contracts]]
+name = "C7 (partial): AI context builders reach data only through module services"
+type = "forbidden"
+source_modules = ["g1crm.modules.ai.context_builders"]
+forbidden_modules = ["sqlalchemy", "asyncpg", "g1crm.shared.db"]
