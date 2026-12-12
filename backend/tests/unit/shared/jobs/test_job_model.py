@@ -36,7 +36,7 @@ def ddl() -> str:
         "last_error TEXT,",
         "dedupe_key TEXT,",
         "created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL",
-        "finished_at TIMESTAMP WITH TIME ZONE NOT NULL,",  # 2.3.11 table; PO decision open
+        "finished_at TIMESTAMP WITH TIME ZONE,",  # nullable (2.3.11, PO decision)
         "CONSTRAINT pk_jobs PRIMARY KEY (id)",
         "CONSTRAINT fk_jobs__organization_id FOREIGN KEY(organization_id) "
         "REFERENCES organizations (id) ON DELETE CASCADE",

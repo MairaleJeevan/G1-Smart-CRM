@@ -535,7 +535,7 @@ None.
 | Kind | Tests |
 |---|---|
 | Unit | R-5 ordering; a 6th round raises; a handler error leads to rollback; `publish` after `commit` refused. `ScopedRepository` compiled predicates per `ScopeRule`. `add` with the wrong organization refused. Read-only scope refused. `JobQueue` refuses `maintenance.*` and `platform.*` types from tenant code. |
-| Integration (F2b) | T-DB-05 (new transaction starts with empty `app.org_id` and `app.user_id`). T-ISO-01 for the tables that exist. `SET LOCAL` does not survive `COMMIT` or `ROLLBACK`. Handler-enqueued job exists only if the transaction commits (R-5). Each engine's `current_user` equals its configured role. |
+| Integration (F2b) | T-DB-05 (new transaction starts with empty `app.org_id` and `app.user_id`). T-ISO-01 for the tables that exist. `SET LOCAL` does not survive `COMMIT` or `ROLLBACK`. Handler-enqueued job exists only if the transaction commits (R-5). Each engine's `current_user` equals its configured role. An entity whose `organization_id` is changed after `add()` is rejected by PostgreSQL RLS (`WITH CHECK`) at flush (Project Owner decision, F2a review). |
 | Security | Connecting as an administrative account is refused (existing tests kept). No session-level `SET` appears in `shared/db` (AST test). |
 | Architecture | T-ARCH-07, T-ARCH-13, C8, and every earlier contract. |
 

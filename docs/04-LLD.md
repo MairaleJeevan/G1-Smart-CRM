@@ -2117,8 +2117,10 @@ RETURNING u.tokens_used, u.tokens_reserved;          -- no row: limit reached (A
 | lease_expires_at | timestamptz | N | | A running job whose lease expired is claimable again |
 | last_error | text | N | | ≤ 2,000. Error class and code only. |
 | dedupe_key | text | N | | `uq_jobs__type_dedupe (type, dedupe_key) WHERE dedupe_key IS NOT NULL`. `ck_jobs__dedupe_scoped`: `dedupe_key IS NULL OR organization_id IS NULL OR starts_with(dedupe_key, organization_id::text || ':')`. An organization's key therefore can never collide with, or reveal, another organization's key (C7). |
-| created_at, finished_at | timestamptz | | | |
+| created_at | timestamptz | | `now()` | Common column (2.1.5) |
+| finished_at | timestamptz | N | | Empty until the job finishes |
 
+- **Decision (Project Owner, F2a review): `finished_at` is nullable.** The table previously listed it NOT NULL with no default, which contradicted Section 5.6.2: a new job has no finish time, and `sec.requeue_dead_job` sets `finished_at = NULL`. `finished_at` is set when a job becomes `succeeded`, `dead` or `cancelled` (5.6.2); `ix_jobs__finished` (2.6.2) filters on those statuses. No other lifecycle rule changes.
 - `ck_jobs__platform_type`: `(organization_id IS NULL) = starts_with(type, 'platform.')`. A platform job always has an empty organization, and the reverse.
 - RLS for `crm_tenant`:
   - `SELECT` where `organization_id = util.current_org_id()`.

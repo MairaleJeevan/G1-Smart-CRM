@@ -7,12 +7,9 @@ ORM metadata only: the table is created by an F3 migration. The module is listed
 
 ``created_at`` follows LLD 2.1.5 (``NOT NULL DEFAULT now()``).
 
-OPEN PROJECT OWNER DECISION — ``finished_at``. The 2.3.11 table lists it NOT NULL with no
-default, and this model follows the table exactly. The rest of the LLD treats it as empty
-until a job finishes: ``ix_jobs__finished`` (2.6.2) filters on finished statuses, the 5.6.2
-transitions set it only on ``succeeded``/``dead``/``cancelled`` and set it back to NULL on
-requeue, and the RLS insert (5.6.2 row 1) supplies no value. As written, an enqueue cannot
-satisfy the table. No rule is invented here; the column changes only on a PO decision.
+``finished_at`` is nullable (LLD 2.3.11, Project Owner decision in the F2a review): a new
+job has no finish time, it is set on ``succeeded``/``dead``/``cancelled``, and requeueing a
+dead job sets it back to NULL (5.6.2).
 
 No ``text(``: this package is outside the places T-ARCH-13 allows it. Defaults are plain
 values, and the partial-index conditions are column expressions rendered as literals.
@@ -75,8 +72,7 @@ class Job(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     dedupe_key: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # NOT NULL per the 2.3.11 table; see the open decision in the module docstring.
-    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 2.3.11: N
 
     __table_args__ = (
         ForeignKeyConstraint(
