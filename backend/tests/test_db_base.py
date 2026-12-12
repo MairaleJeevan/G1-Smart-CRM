@@ -13,6 +13,7 @@ scratch ``MetaData`` objects, so ``Base.metadata`` stays free of test tables. Th
 tables are not models: they only carry names copied from LLD Sections 2.3 and 2.6.2.
 """
 
+import importlib
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -249,8 +250,18 @@ def test_base_metadata_has_no_default_schema() -> None:
 
 
 def test_only_the_organization_tables_are_registered() -> None:
-    """Step 3C: the organization module only. Update this test when other modules arrive."""
-    assert set(Base.metadata.tables) == {"organizations", "users", "teams", "pipeline_stages"}
+    """Step 3C: the organization module; F2a: ``public.jobs`` (LLD 2.3.11). Update this test
+    when other modules arrive. Both models modules are imported, so the result does not
+    depend on test order."""
+    importlib.import_module("g1crm.modules.organization.repository.models")
+    importlib.import_module("g1crm.shared.jobs.models")
+    assert set(Base.metadata.tables) == {
+        "organizations",
+        "users",
+        "teams",
+        "pipeline_stages",
+        "jobs",
+    }
 
 
 # ------------------------------------------------- generated names (the fallback)

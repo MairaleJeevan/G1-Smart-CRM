@@ -3,7 +3,7 @@
 Every primary-key ``id`` column of every registered model has type ``Uuid`` and the server
 default ``util.uuid_v7()`` (``g1crm.shared.db.base.uuid_v7_default``), and the PostgreSQL DDL
 renders ``DEFAULT util.uuid_v7()``. Compiled only; nothing connects to a database. Re-run as
-F3 adds models: every ``models.py`` under ``g1crm.modules`` is imported first.
+F3 adds models: every ``models.py`` under ``src/g1crm`` is imported first.
 """
 
 import importlib
@@ -23,7 +23,7 @@ EXPECTED_DEFAULT = str(uuid_v7_default())
 
 def _import_all_models() -> list[str]:
     imported: list[str] = []
-    for path in sorted((PRODUCTION_ROOT / "modules").rglob("models.py")):
+    for path in sorted(PRODUCTION_ROOT.rglob("models.py")):
         relative = path.relative_to(PRODUCTION_ROOT.parent).with_suffix("")
         name = ".".join(relative.parts)
         importlib.import_module(name)
@@ -45,7 +45,8 @@ def test_the_scan_finds_the_known_models() -> None:
     names = {table.name for table in _tables_with_id_key()}
 
     assert "g1crm.modules.organization.repository.models" in imported
-    assert {"organizations", "users", "teams", "pipeline_stages"} <= names
+    assert "g1crm.shared.jobs.models" in imported
+    assert {"organizations", "users", "teams", "pipeline_stages", "jobs"} <= names
 
 
 def test_every_primary_key_id_has_the_uuid_v7_server_default() -> None:

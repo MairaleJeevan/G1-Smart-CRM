@@ -1,19 +1,28 @@
-"""Async SQLAlchemy engine, session factory and connection pool.
+"""Async SQLAlchemy engines, session factory and connection pool (LLD 1.2; R-10).
 
 One ``Database`` object exists per API process. It is created in the application
 lifespan and disposed at shutdown, which closes every pooled connection.
 
-Creating the engine does not connect: the first connection is opened on first use,
+Creating an engine does not connect: the first connection is opened on first use,
 so the API starts even when PostgreSQL is down (``/health/db`` then reports it).
 
-Not in this step (pending LLD Section 2 approval): the separate database identities
-(``crm_app``, ``crm_auth``, ``crm_platform``, ...), the tenant context
-(``app.org_id``) and row-level security.
+Database identities (R-10): this module builds the API's ``crm_app`` engine. The
+``crm_auth`` and ``crm_platform`` engines are built in ``auth_engine.py`` and
+``platform_engine.py``, which only the identity and platform modules may import (C8).
+Every engine is built by ``create_identity_engine``: ``hide_parameters=True`` and
+``echo=False`` always (roadmap 4.1.7.1), and an ``application_name`` per identity.
+
+The settings that hold each identity's credentials are not defined yet (RB-02). The
+``crm_auth`` and ``crm_platform`` builders therefore take ``DatabaseCredentials`` from
+their caller; the composition root supplies them once RB-02 names the settings.
 """
 
 import asyncio
-from typing import Self
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final, Self
 
+from pydantic import SecretStr
 from sqlalchemy import URL, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -23,9 +32,23 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from g1crm.shared.errors import ExternalServiceError
-from g1crm.shared.settings import Settings
+from g1crm.shared.settings import Settings, is_administrative_db_user
 
-APPLICATION_NAME = "g1crm-api"
+
+class DbIdentity(StrEnum):
+    """Login roles of the API process (LLD 2.5.1; R-10)."""
+
+    APP = "crm_app"
+    AUTH = "crm_auth"
+    PLATFORM = "crm_platform"
+
+
+APPLICATION_NAMES: Final = {
+    DbIdentity.APP: "g1crm-api",
+    DbIdentity.AUTH: "g1crm-api-auth",
+    DbIdentity.PLATFORM: "g1crm-api-platform",
+}
+APPLICATION_NAME = APPLICATION_NAMES[DbIdentity.APP]
 
 
 class DatabaseNotConfiguredError(ExternalServiceError):
@@ -57,20 +80,57 @@ def build_database_url(settings: Settings) -> URL:
     )
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
+@dataclass(frozen=True, slots=True)
+class DatabaseCredentials:
+    """One login identity's user name and password. The password never appears in repr."""
+
+    user: str
+    password: SecretStr
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.user, str) or not self.user:
+            raise ValueError("Database user must not be empty")
+        if not isinstance(self.password, SecretStr) or not self.password.get_secret_value():
+            raise ValueError("Database password must not be empty")
+        if is_administrative_db_user(self.user):
+            raise ValueError("Database user must be a dedicated application account")
+
+
+def build_identity_url(settings: Settings, credentials: DatabaseCredentials) -> URL:
+    """Connection URL for one identity: server and database from settings, login given."""
+    if settings.db_host is None or settings.db_name is None:
+        raise DatabaseNotConfiguredError("Database is not configured")
+    return URL.create(
+        drivername="postgresql+asyncpg",
+        username=credentials.user,
+        password=credentials.password.get_secret_value(),
+        host=settings.db_host,
+        port=settings.db_port,
+        database=settings.db_name,
+    )
+
+
+def create_identity_engine(url: URL, identity: DbIdentity, settings: Settings) -> AsyncEngine:
+    """The one place engines are created. Pool settings are the process's ``db_pool_*``."""
     return create_async_engine(
-        build_database_url(settings),
+        url,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout_seconds,
         pool_recycle=settings.db_pool_recycle_seconds,
         pool_pre_ping=True,  # replace connections dropped by the server or a network device
         hide_parameters=True,  # never put bound values in error messages or logs
+        echo=False,  # never log statements
         connect_args={
             "timeout": settings.db_connect_timeout_seconds,
-            "server_settings": {"application_name": APPLICATION_NAME},
+            "server_settings": {"application_name": APPLICATION_NAMES[DbIdentity(identity)]},
         },
     )
+
+
+def create_engine(settings: Settings) -> AsyncEngine:
+    """The API's ``crm_app`` engine, from the existing ``G1CRM_DB_*`` settings."""
+    return create_identity_engine(build_database_url(settings), DbIdentity.APP, settings)
 
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

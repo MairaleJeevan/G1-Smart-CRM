@@ -18,9 +18,6 @@ from g1crm.shared.context import (
     ViewerScope,
 )
 from g1crm.shared.context_factory import ContextFactory, Principal
-from tests.support.tzdata import ensure_test_time_zones
-
-ensure_test_time_zones()  # only acts where the system has no IANA time-zone data
 
 FACTORY = ContextFactory()
 CORRELATION_ID = "test-correlation-id"

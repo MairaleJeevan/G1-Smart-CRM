@@ -18,6 +18,9 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.30,<2.1",
     "asyncpg>=0.29,<1.0",
     "alembic>=1.13,<2.0",
+    # IANA time-zone data for zoneinfo where the OS has none (Windows). RequestContext.timezone
+    # is a ZoneInfo (LLD 1.4). Approved by the Project Owner (F2a authorization).
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
@@ -109,3 +112,15 @@ name = "R-8: only api.deps and worker.runner import the ContextFactory module"
 type = "protected"
 protected_modules = ["g1crm.shared.context_factory"]
 allowed_importers = []
+
+# C8 (LLD 1.14; R-10): only identity uses the auth engine; only platform uses the platform
+# engine. Partial: g1crm.worker does not exist yet, and neither do the modules the LLD
+# exempts (identity.repository, platform.repository, api.container, worker.runner), and
+# import-linter refuses source modules and ignore_imports that match nothing. So today no
+# module and no composition root may import either engine. Add each source module and
+# ignore rule in the phase that creates it (F4, F5, F7).
+[[tool.importlinter.contracts]]
+name = "C8 (partial): only identity uses the auth engine; only platform uses the platform engine"
+type = "forbidden"
+source_modules = ["g1crm.modules", "g1crm.api"]
+forbidden_modules = ["g1crm.shared.db.auth_engine", "g1crm.shared.db.platform_engine"]

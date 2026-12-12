@@ -61,7 +61,10 @@ from g1crm.shared.settings import Settings
 #         "g1crm.modules.organization.repository.models",
 #         "g1crm.modules.leads.repository.models",
 #     )
-MODEL_MODULES: tuple[str, ...] = ("g1crm.modules.organization.repository.models",)
+MODEL_MODULES: tuple[str, ...] = (
+    "g1crm.modules.organization.repository.models",
+    "g1crm.shared.jobs.models",  # public.jobs (LLD 2.3.11); references organizations, users
+)
 
 MIGRATION_APPLICATION_NAME = "g1crm-migrate"
 

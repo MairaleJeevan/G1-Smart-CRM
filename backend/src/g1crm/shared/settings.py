@@ -26,6 +26,11 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 _FORBIDDEN_DB_USERS = frozenset({"postgres", "root", "admin", "rdsadmin", "azure_superuser"})
 
 
+def is_administrative_db_user(user: str) -> bool:
+    """True for a well-known administrative account name (case-insensitive)."""
+    return user.lower() in _FORBIDDEN_DB_USERS
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="G1CRM_",
@@ -77,7 +82,7 @@ class Settings(BaseSettings):
             )
         if self.db_password is not None and not self.db_password.get_secret_value():
             raise ValueError("G1CRM_DB_PASSWORD must not be empty")
-        if self.db_user is not None and self.db_user.lower() in _FORBIDDEN_DB_USERS:
+        if self.db_user is not None and is_administrative_db_user(self.db_user):
             raise ValueError(
                 "G1CRM_DB_USER must be a dedicated application account, "
                 "not an administrative account"

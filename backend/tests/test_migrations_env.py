@@ -94,12 +94,16 @@ def test_env_offline_mode_needs_no_credentials_and_uses_base_metadata() -> None:
 
     assert module.target_metadata is Base.metadata
     assert isinstance(module.target_metadata, MetaData)
-    assert module.MODEL_MODULES == ("g1crm.modules.organization.repository.models",)
+    assert module.MODEL_MODULES == (
+        "g1crm.modules.organization.repository.models",
+        "g1crm.shared.jobs.models",
+    )
     assert set(module.target_metadata.tables) == {
         "organizations",
         "users",
         "teams",
         "pipeline_stages",
+        "jobs",
     }
     assert "password" not in sql.lower()
 
