@@ -1,5 +1,5 @@
 import { Menu } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { Outlet } from 'react-router'
 
 import { Button } from '@/components/ui/button'
@@ -13,9 +13,10 @@ import {
 } from '@/components/ui/sheet'
 
 import { ToastProvider } from '@/features/crm/ui/Toaster'
-import { DemoBanner } from '@/features/demo/components'
+import { DemoBanner, LoadingRegion, Skeleton } from '@/features/demo/components'
 
 import { Brand } from './Brand'
+import { PageContainer } from './PageContainer'
 import { EnvironmentNotice } from './EnvironmentNotice'
 import { SidebarNav } from './SidebarNav'
 
@@ -93,10 +94,25 @@ export function AppShell() {
 
           <DemoBanner />
           <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
-            <Outlet />
+            <Suspense fallback={<PageLoading />}>
+              <Outlet />
+            </Suspense>
           </main>
         </div>
       </div>
     </ToastProvider>
+  )
+}
+
+/** Shown while a page's code loads on first visit. */
+function PageLoading() {
+  return (
+    <PageContainer>
+      <LoadingRegion label="Loading page…">
+        <Skeleton className="mb-3 h-8 w-56" />
+        <Skeleton className="mb-8 h-4 w-96 max-w-full" />
+        <Skeleton className="h-64" />
+      </LoadingRegion>
+    </PageContainer>
   )
 }

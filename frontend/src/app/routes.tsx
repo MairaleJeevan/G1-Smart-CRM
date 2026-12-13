@@ -1,24 +1,72 @@
-import type { ReactNode } from 'react'
+import { lazy, type ReactNode } from 'react'
 import { Navigate, type RouteObject } from 'react-router'
 
 import { AppShell } from '@/components/layout/AppShell'
-import { ActivitiesPage } from '@/features/crm/pages/activities/ActivitiesPage'
-import { CompaniesPage } from '@/features/crm/pages/companies/CompaniesPage'
-import { CompanyDetailPage } from '@/features/crm/pages/companies/CompanyDetailPage'
-import { ContactDetailPage } from '@/features/crm/pages/contacts/ContactDetailPage'
-import { ContactsPage } from '@/features/crm/pages/contacts/ContactsPage'
-import { DashboardPage } from '@/features/crm/pages/dashboard/DashboardPage'
-import { DealDetailPage } from '@/features/crm/pages/deals/DealDetailPage'
-import { DealsPage } from '@/features/crm/pages/deals/DealsPage'
-import { LeadDetailPage } from '@/features/crm/pages/leads/LeadDetailPage'
-import { LeadsPage } from '@/features/crm/pages/leads/LeadsPage'
-import { ReportsPage } from '@/features/crm/pages/reports/ReportsPage'
-import { TasksPage } from '@/features/crm/pages/tasks/TasksPage'
-import { TeamPage } from '@/features/crm/pages/team/TeamPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RouteErrorPage } from '@/pages/RouteErrorPage'
 
 import { DEFAULT_SCREEN_PATH, SCREENS } from './screens'
+
+/*
+ * Every page is its own chunk, loaded on first visit (the shell and navigation stay on
+ * screen; AppShell shows a loading state meanwhile). A chunk that fails to load is a
+ * render error, which RouteErrorPage handles.
+ */
+const page = <M,>(load: () => Promise<M>, pick: (module: M) => () => ReactNode) =>
+  lazy(async () => ({ default: pick(await load()) }))
+
+const DashboardPage = page(
+  () => import('@/features/crm/pages/dashboard/DashboardPage'),
+  (m) => m.DashboardPage,
+)
+const LeadsPage = page(
+  () => import('@/features/crm/pages/leads/LeadsPage'),
+  (m) => m.LeadsPage,
+)
+const LeadDetailPage = page(
+  () => import('@/features/crm/pages/leads/LeadDetailPage'),
+  (m) => m.LeadDetailPage,
+)
+const CompaniesPage = page(
+  () => import('@/features/crm/pages/companies/CompaniesPage'),
+  (m) => m.CompaniesPage,
+)
+const CompanyDetailPage = page(
+  () => import('@/features/crm/pages/companies/CompanyDetailPage'),
+  (m) => m.CompanyDetailPage,
+)
+const ContactsPage = page(
+  () => import('@/features/crm/pages/contacts/ContactsPage'),
+  (m) => m.ContactsPage,
+)
+const ContactDetailPage = page(
+  () => import('@/features/crm/pages/contacts/ContactDetailPage'),
+  (m) => m.ContactDetailPage,
+)
+const DealsPage = page(
+  () => import('@/features/crm/pages/deals/DealsPage'),
+  (m) => m.DealsPage,
+)
+const DealDetailPage = page(
+  () => import('@/features/crm/pages/deals/DealDetailPage'),
+  (m) => m.DealDetailPage,
+)
+const TasksPage = page(
+  () => import('@/features/crm/pages/tasks/TasksPage'),
+  (m) => m.TasksPage,
+)
+const ActivitiesPage = page(
+  () => import('@/features/crm/pages/activities/ActivitiesPage'),
+  (m) => m.ActivitiesPage,
+)
+const ReportsPage = page(
+  () => import('@/features/crm/pages/reports/ReportsPage'),
+  (m) => m.ReportsPage,
+)
+const TeamPage = page(
+  () => import('@/features/crm/pages/team/TeamPage'),
+  (m) => m.TeamPage,
+)
 
 /**
  * The page of every navigation screen. DEMO ONLY: all of them read and write the backend

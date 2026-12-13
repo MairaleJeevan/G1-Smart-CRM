@@ -29,6 +29,26 @@ export default defineConfig(({ mode }) => {
       proxy,
     },
     preview: { host: '127.0.0.1', port: 4173, strictPort: true, proxy },
-    build: { sourcemap: false, target: 'es2023' },
+    build: {
+      sourcemap: false,
+      target: 'es2023',
+      // Pages are lazy chunks (src/app/routes.tsx). Libraries go to long-lived vendor
+      // chunks so a page change does not invalidate them, and no chunk exceeds 500 kB.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              { name: 'router', test: /[\\/]node_modules[\\/]react-router[\\/]/, priority: 20 },
+              { name: 'vendor', test: /[\\/]node_modules[\\/]/, priority: 10 },
+            ],
+          },
+        },
+      },
+    },
   }
 })
