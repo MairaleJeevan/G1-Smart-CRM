@@ -1,36 +1,23 @@
-"""FastAPI dependencies for database access.
+"""``session_scope``: one session and one transaction outside the request path.
 
-``DbSession`` gives a route one ``AsyncSession`` for the duration of the route function:
+The route-level path that used to live here (``DbSession``, ``get_db_session``,
+``get_database``) is retired (roadmap F2 task 7, F4a): routes obtain database work only
+through ``g1crm.api.deps.get_uow`` and the ``UnitOfWork``, and ``/health/db`` uses
+``Database.ping``. ``session_scope`` is not used by any route or service; it remains only
+for the gated PostgreSQL pool test (``tests/integration/test_postgres.py``) and is retired
+with that test's F2b rewrite.
 
-- the transaction is committed after the route returns, **before** the response is
-  sent (``scope="function"``), so a failed commit can never be reported as a success;
-- it is rolled back if the route, or the commit, raises;
+- the transaction is committed when the block ends without error;
+- it is rolled back if the block, or the commit, raises;
 - the session is always closed, which returns its connection to the pool.
-
-Routes and services never commit themselves.
 """
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
 
-from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from g1crm.shared.db.engine import Database, DatabaseNotConfiguredError
-
-
-def get_optional_database(request: Request) -> Database | None:
-    """The process's ``Database``, or ``None`` when no database is configured."""
-    database: Database | None = getattr(request.app.state, "db", None)
-    return database
-
-
-def get_database(request: Request) -> Database:
-    database = get_optional_database(request)
-    if database is None:
-        raise DatabaseNotConfiguredError("Database is not configured")
-    return database
+from g1crm.shared.db.engine import Database
 
 
 @asynccontextmanager
@@ -45,13 +32,3 @@ async def session_scope(database: Database) -> AsyncIterator[AsyncSession]:
         raise
     finally:
         await session.close()
-
-
-async def get_db_session(
-    database: Annotated[Database, Depends(get_database)],
-) -> AsyncIterator[AsyncSession]:
-    async with session_scope(database) as session:
-        yield session
-
-
-DbSession = Annotated[AsyncSession, Depends(get_db_session, scope="function")]

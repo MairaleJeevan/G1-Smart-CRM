@@ -28,6 +28,8 @@ EXPECTED_CONTRACT_NAMES = (
     "R-8: only api.deps and worker.runner import the ContextFactory module",
     # F2a (R-10): the privileged engines.
     "C8 (partial): only identity uses the auth engine; only platform uses the platform engine",
+    # F4a: modules never import the HTTP composition root.
+    "C9 (partial): modules never import composition roots",
 )
 
 # import-linter's summary line, for example "Contracts: 3 kept, 0 broken."

@@ -19,8 +19,9 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from g1crm.api.app import create_app
+from g1crm.api.deps import UnitOfWorkDep
 from g1crm.shared.db.engine import Database, build_database_url
-from g1crm.shared.db.session import DbSession, session_scope
+from g1crm.shared.db.session import session_scope
 from tests.conftest import FAKE_DB_PASSWORD, FAKE_DB_SETTINGS, make_settings
 
 # --------------------------------------------------------------------------- helpers
@@ -280,55 +281,26 @@ async def test_session_rolls_back_and_closes_when_commit_fails() -> None:
     session.close.assert_awaited_once()
 
 
-def _routes(app: FastAPI) -> None:
-    @app.get("/_test/ok")
-    async def ok(session: DbSession) -> dict[str, bool]:
+def _uow_route(app: FastAPI, calls: list[str]) -> None:
+    @app.get("/_test/uow")
+    async def uses_uow(uow: UnitOfWorkDep) -> dict[str, bool]:
+        calls.append("ran")
         return {"ok": True}
 
-    @app.get("/_test/error")
-    async def error(session: DbSession) -> dict[str, bool]:
-        raise ValueError("route failed")
-
 
 @pytest.mark.asyncio
-async def test_dependency_commits_before_the_response() -> None:
-    """MOCKED: a failed commit gives 500, never a 200 that was not saved."""
-    database = FakeDatabase()
-    database.session.commit.side_effect = RuntimeError("commit failed")
-    app = app_with(database)
-    _routes(app)
+async def test_unit_of_work_dependency_without_database_fails_closed() -> None:
+    """No database configured: a route needing a unit of work does not run (503, ERR-01).
 
-    response = await call(app, "/_test/ok")
-
-    assert response.status_code == 500
-    database.session.rollback.assert_awaited_once()
-    database.session.close.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_dependency_success_and_route_error() -> None:
-    """MOCKED: success commits once; a route error rolls back; both close the session."""
-    database = FakeDatabase()
-    app = app_with(database)
-    _routes(app)
-
-    ok = await call(app, "/_test/ok")
-    assert ok.status_code == 200
-    database.session.commit.assert_awaited_once()
-
-    failed = await call(app, "/_test/error")
-    assert failed.status_code == 500
-    database.session.commit.assert_awaited_once()  # not again
-    database.session.rollback.assert_awaited_once()
-    assert database.session.close.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_dependency_without_database_fails_closed() -> None:
-    """No database configured: a route needing a session does not run."""
+    The route-level ``DbSession`` path is retired (F4a); ``get_uow`` is the only route path.
+    Its commit and rollback behaviour is tested in ``tests/api/test_deps.py``.
+    """
     app = create_app(make_settings())
-    _routes(app)
+    calls: list[str] = []
+    _uow_route(app, calls)
 
-    response = await call(app, "/_test/ok")
+    response = await call(app, "/_test/uow")
 
-    assert response.status_code == 500
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "external_service"
+    assert calls == []

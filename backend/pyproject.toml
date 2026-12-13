@@ -124,3 +124,11 @@ name = "C8 (partial): only identity uses the auth engine; only platform uses the
 type = "forbidden"
 source_modules = ["g1crm.modules", "g1crm.api"]
 forbidden_modules = ["g1crm.shared.db.auth_engine", "g1crm.shared.db.platform_engine"]
+
+# C9 (LLD 1.14): modules never import composition roots. Partial: of the four roots only
+# g1crm.api exists; worker, scheduler and cli are added when they are created (F7, F5).
+[[tool.importlinter.contracts]]
+name = "C9 (partial): modules never import composition roots"
+type = "forbidden"
+source_modules = ["g1crm.modules"]
+forbidden_modules = ["g1crm.api"]
