@@ -1,6 +1,6 @@
 import { ArrowRightLeft, Pencil, RefreshCw, Sparkles, UserPlus } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 
 import { PageContainer } from '@/components/layout/PageContainer'
 import { Button } from '@/components/ui/button'
@@ -275,7 +275,16 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
             <CardBody>
               <p className="flex items-start gap-2 text-sm text-muted-foreground">
                 <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                Not scored. AI features are not part of this demo; no AI is used.
+                <span>
+                  Not scored here. Use the{' '}
+                  <Link
+                    to={`/copilot?lead=${encodeURIComponent(lead.id)}`}
+                    className="font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    AI Copilot
+                  </Link>{' '}
+                  to score this lead or draft a follow-up. AI is off unless the server enables it.
+                </span>
               </p>
             </CardBody>
           </Card>

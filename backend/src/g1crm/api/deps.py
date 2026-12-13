@@ -17,6 +17,7 @@ production. Real routes will use ``get_request_context`` (F4b).
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -108,5 +109,10 @@ def get_demo_context(request: Request) -> RequestContext:
     if settings is None or not settings.demo_mode or settings.is_production:
         raise NotFound("Not found.")  # fail closed: behaves like a route that does not exist
     return ContextFactory().for_user(
-        _DEMO_PRINCIPAL, frozenset(), None, DEMO_ORG_SETTINGS, reference_id_of(request)
+        _DEMO_PRINCIPAL,
+        frozenset(),
+        None,
+        # The demo organization's AI switch (ORG-09) follows G1CRM_AI_ENABLED (off by default).
+        replace(DEMO_ORG_SETTINGS, ai_enabled=settings.ai_enabled),
+        reference_id_of(request),
     )

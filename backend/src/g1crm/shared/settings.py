@@ -25,6 +25,9 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 # BYPASSRLS) is checked against the database by the integration tests.
 _FORBIDDEN_DB_USERS = frozenset({"postgres", "root", "admin", "rdsadmin", "azure_superuser"})
 
+# LLD 6.4.2, 6.4.3: one evaluated model in v1. An unknown model ID stops start-up.
+ALLOWED_AI_MODELS = frozenset({"claude-opus-5-5"})
+
 
 def is_administrative_db_user(user: str) -> bool:
     """True for a well-known administrative account name (case-insensitive)."""
@@ -67,8 +70,23 @@ class Settings(BaseSettings):
     db_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     db_health_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
 
+    # ------------------------------------------------------------------ AI (LLD Section 6)
+    # Off by default. When on, the Claude gateway needs ``G1CRM_ANTHROPIC_API_KEY``; without it
+    # the AI endpoints answer 503 ``ai_unavailable`` ("not configured") and nothing is sent.
+    # The key is read only by the gateway (LLD 6.3.2) and never logged or returned.
+    ai_enabled: bool = False
+    anthropic_api_key: SecretStr | None = None
+    # LLD 6.4.3: validated at start-up against the allow-list of evaluated models.
+    ai_model: str = "claude-opus-5-5"
+    # Monthly token limit per organization for the in-process usage meter (LLD 6.12, AI-50).
+    ai_monthly_token_limit: int = Field(default=2_000_000, ge=1, le=1_000_000_000)
+
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
+        if self.ai_model not in ALLOWED_AI_MODELS:
+            raise ValueError("G1CRM_AI_MODEL is not an evaluated model (LLD 6.4.3)")
+        if self.anthropic_api_key is not None and not self.anthropic_api_key.get_secret_value():
+            raise ValueError("G1CRM_ANTHROPIC_API_KEY must not be empty when set")
         if self.environment is Environment.PRODUCTION and self.debug:
             raise ValueError("G1CRM_DEBUG must be false when G1CRM_ENVIRONMENT=production")
         if self.environment is Environment.PRODUCTION and self.demo_mode:
@@ -101,6 +119,11 @@ class Settings(BaseSettings):
     @property
     def database_configured(self) -> bool:
         return self.db_host is not None
+
+    @property
+    def ai_configured(self) -> bool:
+        """AI is switched on and has an API key (the key's value is not inspected)."""
+        return self.ai_enabled and self.anthropic_api_key is not None
 
 
 @lru_cache(maxsize=1)

@@ -99,5 +99,12 @@ DEMO_ROUTES: Final = frozenset(
         ("GET", f"{DEMO_PREFIX}/reports/sales-performance/export"),
         ("GET", f"{DEMO_PREFIX}/reports/leads"),
         ("GET", f"{DEMO_PREFIX}/reports/pipeline"),
+        # AI (LLD 3.8.17 to 3.8.19; Section 6). 503 "not configured" without a key.
+        ("GET", f"{DEMO_PREFIX}/ai/status"),
+        ("POST", f"{DEMO_PREFIX}/ai/leads/{{lead_id}}/score"),
+        ("POST", f"{DEMO_PREFIX}/ai/leads/{{lead_id}}/follow-up"),
+        ("POST", f"{DEMO_PREFIX}/ai/chat"),
+        ("GET", f"{DEMO_PREFIX}/ai/conversations"),
+        ("GET", f"{DEMO_PREFIX}/ai/conversations/{{conversation_id}}"),
     }
 )

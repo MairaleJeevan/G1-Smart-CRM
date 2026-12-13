@@ -28,6 +28,10 @@ EXPECTED_CONTRACT_NAMES = (
     "C2 (partial): modules import other modules only through their service package",
     "C2 (partial): upper modules never reach into leads, sales or work internals",
     "C7 (partial): AI context builders reach data only through module services",
+    # AI build (LLD 6.2.4): the gateway boundary and pure validation and prompts.
+    "C5: only ai.gateway imports anthropic",
+    "C6 and C11: the gateway has no data access",
+    "C12: AI validation and prompts are pure",
     # F1 (R-8, mandatory): the ContextFactory boundary.
     "R-8: only api.deps and worker.runner import the ContextFactory module",
     # F2a (R-10): the privileged engines.

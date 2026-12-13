@@ -10,7 +10,7 @@
  * Not listed here on purpose:
  * - Account flows (sign up, log in, MFA, password reset, invitations): need LLD Section 4.
  * - CSV import (FRD §10) and the own profile: not part of the demo (no background jobs,
- *   no sign-in). Notifications and the AI assistant: not in the demo.
+ *   no sign-in). Notifications: not in the demo.
  * - Platform console: Super Admin principal, its own shell (PLAT-06).
  *
  * UI "Companies" are LLD customers and UI "Deals" are LLD opportunities. `audience`
@@ -25,6 +25,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Settings,
+  Sparkles,
   Target,
   type LucideIcon,
 } from 'lucide-react'
@@ -151,6 +152,19 @@ export const SCREENS: readonly ScreenDefinition[] = [
     requirements: 'FRD §9.2 (DASH-10)',
     apiContract: 'LLD 3.8.13',
     audience: 'Org Admin (organization), Sales Manager (team): report.performance',
+    waitingFor: base,
+  },
+  {
+    id: 'copilot',
+    title: 'AI Copilot',
+    path: '/copilot',
+    group: 'workspace',
+    icon: Sparkles,
+    summary:
+      'Lead Intelligence, Follow-up Assistant, Sales Intelligence and Reporting, through read-only CRM tools. Off by default.',
+    requirements: 'FRD AI requirements (AISC, AIFU, AIAS)',
+    apiContract: 'LLD 3.8.17, 3.8.18, 3.8.19; LLD Section 6',
+    audience: 'Organization roles with the AI permissions, within their visibility',
     waitingFor: base,
   },
   {

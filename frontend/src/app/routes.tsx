@@ -63,6 +63,10 @@ const ReportsPage = page(
   () => import('@/features/crm/pages/reports/ReportsPage'),
   (m) => m.ReportsPage,
 )
+const CopilotPage = page(
+  () => import('@/features/crm/pages/copilot/CopilotPage'),
+  (m) => m.CopilotPage,
+)
 const TeamPage = page(
   () => import('@/features/crm/pages/team/TeamPage'),
   (m) => m.TeamPage,
@@ -81,6 +85,7 @@ export const SCREEN_PAGES: Readonly<Record<string, ReactNode>> = {
   tasks: <TasksPage />,
   activities: <ActivitiesPage />,
   reports: <ReportsPage />,
+  copilot: <CopilotPage />,
   team: <TeamPage />,
 }
 

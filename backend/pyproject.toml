@@ -21,6 +21,9 @@ dependencies = [
     # IANA time-zone data for zoneinfo where the OS has none (Windows). RequestContext.timezone
     # is a ZoneInfo (LLD 1.4). Approved by the Project Owner (F2a authorization).
     "tzdata>=2024.1",
+    # The Claude API SDK, the approved AI dependency (HLD ADR-06; LLD 6.1.2 AIP13). Imported
+    # only by g1crm.modules.ai.gateway (contract C5). Tests mock it; they never call the API.
+    "anthropic>=2.20,<3",
 ]
 
 [project.optional-dependencies]
@@ -165,12 +168,88 @@ forbidden_modules = [
     "g1crm.modules.work.service.impl",
 ]
 
-# C7 also covers ai.tools and ai.assistant and forbids ai.repository; added when they exist.
 [[tool.importlinter.contracts]]
 name = "C7 (partial): AI context builders reach data only through module services"
 type = "forbidden"
-source_modules = ["g1crm.modules.ai.context_builders"]
-forbidden_modules = ["sqlalchemy", "asyncpg", "g1crm.shared.db"]
+source_modules = [
+    "g1crm.modules.ai.context_builders",
+    "g1crm.modules.ai.tools",
+    "g1crm.modules.ai.assistant",
+]
+forbidden_modules = ["sqlalchemy", "asyncpg", "g1crm.shared.db", "g1crm.modules.ai.repository"]
+
+# C5 (LLD 1.14, 6.2.4): only ai.gateway imports anthropic. Indirect imports (a service that
+# uses the gateway) are allowed; a direct ``import anthropic`` anywhere else is not.
+[[tool.importlinter.contracts]]
+name = "C5: only ai.gateway imports anthropic"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "g1crm.shared",
+    "g1crm.api",
+    "g1crm.modules.leads",
+    "g1crm.modules.customers",
+    "g1crm.modules.sales",
+    "g1crm.modules.work",
+    "g1crm.modules.reporting",
+    "g1crm.modules.organization",
+    "g1crm.modules.audit",
+    "g1crm.modules.ai.service",
+    "g1crm.modules.ai.api",
+    "g1crm.modules.ai.tools",
+    "g1crm.modules.ai.assistant",
+    "g1crm.modules.ai.context_builders",
+    "g1crm.modules.ai.prompts",
+    "g1crm.modules.ai.validation",
+    "g1crm.modules.ai.usage",
+    "g1crm.modules.ai.repository",
+]
+forbidden_modules = ["anthropic"]
+
+# C6 (LLD 1.14, 6.2.4) and proposed C11 (R-25): the gateway reaches only the Claude API:
+# no database, no AI repository, no module service, no usage meter, tools, builders or loop.
+[[tool.importlinter.contracts]]
+name = "C6 and C11: the gateway has no data access"
+type = "forbidden"
+source_modules = ["g1crm.modules.ai.gateway"]
+forbidden_modules = [
+    "sqlalchemy",
+    "asyncpg",
+    "g1crm.shared.db",
+    "g1crm.modules.ai.repository",
+    "g1crm.modules.ai.usage",
+    "g1crm.modules.ai.tools",
+    "g1crm.modules.ai.context_builders",
+    "g1crm.modules.ai.assistant",
+    "g1crm.modules.ai.service",
+    "g1crm.modules.leads",
+    "g1crm.modules.customers",
+    "g1crm.modules.sales",
+    "g1crm.modules.work",
+    "g1crm.modules.reporting",
+    "g1crm.modules.organization",
+    "g1crm.modules.audit",
+]
+
+# Proposed C12 (R-25): validation and prompts import no database code, no module service and
+# no anthropic.
+[[tool.importlinter.contracts]]
+name = "C12: AI validation and prompts are pure"
+type = "forbidden"
+source_modules = ["g1crm.modules.ai.validation", "g1crm.modules.ai.prompts"]
+forbidden_modules = [
+    "anthropic",
+    "sqlalchemy",
+    "asyncpg",
+    "g1crm.shared.db",
+    "g1crm.modules.leads",
+    "g1crm.modules.customers",
+    "g1crm.modules.sales",
+    "g1crm.modules.work",
+    "g1crm.modules.reporting",
+    "g1crm.modules.organization",
+    "g1crm.modules.audit",
+]
 
 # R-8 (LLD 2.15) / T-ARCH-09: only g1crm.api.deps and g1crm.worker.runner may import the
 # ContextFactory module. Neither exists yet, and import-linter refuses an allowed importer

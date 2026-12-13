@@ -31,6 +31,12 @@ from pydantic import BaseModel
 from g1crm.api.demo_data import DEMO_ADMIN, DemoTables, build_demo_tables
 from g1crm.api.deps import get_demo_context
 from g1crm.api.public_routes import DEMO_PREFIX
+from g1crm.modules.ai.api.router import build_router as ai_router
+from g1crm.modules.ai.crm import CrmServices
+from g1crm.modules.ai.gateway.client import ClaudeGateway, ClientFactory, build_client
+from g1crm.modules.ai.gateway.policy import PolicyTable
+from g1crm.modules.ai.service.impl import AIOrchestrator, AISwitch
+from g1crm.modules.ai.usage.meter import UsageMeter
 from g1crm.modules.audit.service.impl import AuditServiceImpl
 from g1crm.modules.customers.api.router import build_router as customers_router
 from g1crm.modules.customers.service import ContactPoint, CustomerOwnerChanged
@@ -261,10 +267,50 @@ def _info_router() -> APIRouter:
     return router
 
 
-def install_demo(app: FastAPI, settings: Settings) -> None:
+def build_demo_ai(
+    services: DemoServices, settings: Settings, client_factory: ClientFactory
+) -> AIOrchestrator:
+    """The AI orchestrator over the demo services (LLD Section 6). AI stays off unless
+    ``G1CRM_AI_ENABLED`` is true; without ``G1CRM_ANTHROPIC_API_KEY`` no client exists and
+    the AI endpoints answer 503 "not configured". The key is read only by the gateway."""
+    client = client_factory(settings) if settings.ai_enabled else None
+    return AIOrchestrator(
+        services=CrmServices(
+            leads=services.leads,
+            customers=services.customers,
+            contacts=services.contacts,
+            opportunities=services.opportunities,
+            tasks=services.tasks,
+            activities=services.activities,
+            reporting=services.reporting,
+            directory=services.directory,
+            pipeline=services.pipeline,
+        ),
+        gateway=ClaudeGateway(client, PolicyTable(settings.ai_model)) if client else None,
+        switch=AISwitch(
+            deployment_enabled=settings.ai_enabled,
+            key_configured=settings.anthropic_api_key is not None,
+            model=settings.ai_model,
+        ),
+        meter=UsageMeter(settings.ai_monthly_token_limit),
+        clock=services.clock,
+    )
+
+
+def get_demo_ai(request: Request) -> AIOrchestrator:
+    ai = getattr(request.app.state, "demo_ai", None)
+    if not isinstance(ai, AIOrchestrator):
+        raise RuntimeError("Demo AI is not installed.")
+    return ai
+
+
+def install_demo(
+    app: FastAPI, settings: Settings, ai_client_factory: ClientFactory | None = None
+) -> None:
     if not settings.demo_mode or settings.is_production:
         return
     app.state.demo = build_demo_services()
+    app.state.demo_ai = build_demo_ai(app.state.demo, settings, ai_client_factory or build_client)
     ctx = get_demo_context
     routers = (
         _info_router(),
@@ -282,3 +328,6 @@ def install_demo(app: FastAPI, settings: Settings) -> None:
             tags=["demo"],
             dependencies=[Depends(demo_unit_of_work, scope="function")],
         )
+    # AI routes write no CRM data, so they take no write lock: a Claude call never holds the
+    # demo's unit of work (the AIP8 rule: nothing is held open during a Claude call).
+    app.include_router(ai_router(ctx, get_demo_ai), prefix=DEMO_PREFIX, tags=["demo", "ai"])

@@ -53,6 +53,11 @@ export interface ApiClient {
   ): Promise<ApiResult<z.infer<S>>>
   /** A request answered with 204 No Content. */
   requestNoContent(path: string, options?: RequestOptions): Promise<void>
+  /**
+   * A request answered with `text/event-stream` (the AI assistant, LLD 3.8.19): resolves to
+   * the open body. A failure before the stream opens is an ordinary ERR-01 `ApiError`.
+   */
+  stream(path: string, options?: RequestOptions): Promise<ReadableStream<Uint8Array>>
 }
 
 type FetchFn = (input: string, init: RequestInit) => Promise<Response>
@@ -120,8 +125,12 @@ export function createApiClient(
   fetchFn: FetchFn = (input, init) => fetch(input, init),
   basePath: string = API_BASE_PATH,
 ): ApiClient {
-  async function send(path: string, options: RequestOptions): Promise<Response> {
-    const headers = new Headers({ Accept: 'application/json' })
+  async function send(
+    path: string,
+    options: RequestOptions,
+    accept = 'application/json',
+  ): Promise<Response> {
+    const headers = new Headers({ Accept: accept })
     const init: RequestInit = {
       method: options.method ?? 'GET',
       headers,
@@ -169,6 +178,15 @@ export function createApiClient(
       if (response.status !== 204) {
         throw unexpected(response, 'The server returned an unexpected response.')
       }
+    },
+
+    async stream(path, options = {}) {
+      const response = await send(path, options, 'text/event-stream')
+      const type = (response.headers.get('content-type') ?? '').toLowerCase()
+      if (!type.startsWith('text/event-stream') || !response.body) {
+        throw unexpected(response, 'The server returned an unexpected response.')
+      }
+      return response.body
     },
   }
 }

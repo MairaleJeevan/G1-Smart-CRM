@@ -95,7 +95,7 @@ describe('Leads', () => {
     expect(await screen.findByText('Lead created')).toBeVisible()
   })
 
-  it('shows the lead detail with its allowed actions, timeline and AI placeholder', async () => {
+  it('shows the lead detail with its allowed actions, timeline and AI Copilot link', async () => {
     const user = userEvent.setup()
     renderApp(`/leads/${LEAD.id}`, fakeCrm().handler)
 
@@ -103,7 +103,10 @@ describe('Leads', () => {
     for (const name of ['Convert', 'Change status', 'Edit', 'Assign', 'Archive']) {
       expect(screen.getByRole('button', { name })).toBeVisible()
     }
-    expect(screen.getByText(/Not scored\. AI features are not part of this demo/)).toBeVisible()
+    // The navigation has an "AI Copilot" link too; the card's link preselects the lead.
+    expect(
+      screen.getAllByRole('link', { name: 'AI Copilot' }).map((a) => a.getAttribute('href')),
+    ).toContain(`/copilot?lead=${LEAD.id}`)
 
     await user.click(screen.getByRole('tab', { name: 'Activities' }))
     expect(await screen.findByText(ACTIVITY.subject)).toBeVisible()

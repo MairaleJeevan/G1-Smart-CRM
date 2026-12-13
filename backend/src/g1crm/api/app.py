@@ -31,6 +31,7 @@ from g1crm.api.error_handlers import install_error_handlers
 from g1crm.api.events_wiring import build_event_bus
 from g1crm.api.middleware import RequestMiddleware
 from g1crm.api.routes import health
+from g1crm.modules.ai.gateway.client import ClientFactory, build_client
 from g1crm.shared.db.engine import Database
 from g1crm.shared.logging import configure_logging
 from g1crm.shared.settings import Settings, get_settings
@@ -52,6 +53,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     database_factory: DatabaseFactory = Database.from_settings,
+    ai_client_factory: ClientFactory = build_client,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -87,5 +89,7 @@ def create_app(
     install_error_handlers(app)
     app.add_middleware(RequestMiddleware)
     app.include_router(health.router)
-    install_demo(app, settings)  # only when G1CRM_DEMO_MODE=true, never in production
+    install_demo(
+        app, settings, ai_client_factory
+    )  # only when G1CRM_DEMO_MODE=true, never in production
     return app

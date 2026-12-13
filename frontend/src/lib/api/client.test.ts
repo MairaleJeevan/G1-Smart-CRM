@@ -177,3 +177,41 @@ describe('base path', () => {
     expect(() => buildUrl('/demo/api/v1/leads', undefined, '/demo/api/v1')).toThrow()
   })
 })
+
+describe('stream', () => {
+  it('asks for an event stream and resolves to the open body', async () => {
+    const { client, fetchFn } = clientReturning(
+      new Response('event: done\ndata: {}\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      }),
+    )
+
+    const body = await client.stream('/ai/chat', { method: 'POST', body: { question: 'Hi' } })
+
+    expect(await new Response(body).text()).toBe('event: done\ndata: {}\n\n')
+    const init = fetchFn.mock.calls[0]?.[1]
+    expect(new Headers(init?.headers).get('Accept')).toBe('text/event-stream')
+    expect(init?.body).toBe('{"question":"Hi"}')
+  })
+
+  it('turns an ERR-01 answer before the stream opens into an ApiError', async () => {
+    const { client } = clientReturning(
+      jsonResponse(403, {
+        error: { code: 'ai_disabled', message: 'AI is off.', details: [], reference_id: 'ref-1' },
+      }),
+    )
+
+    const error = await rejectionOf(client.stream('/ai/chat', { method: 'POST' }))
+
+    expect(error.code).toBe('ai_disabled')
+  })
+
+  it('rejects a success that is not an event stream', async () => {
+    const { client } = clientReturning(jsonResponse(200, { data: {}, warnings: [] }))
+
+    const error = await rejectionOf(client.stream('/ai/chat'))
+
+    expect(error.code).toBe(CLIENT_ERROR_CODES.unexpectedResponse)
+  })
+})

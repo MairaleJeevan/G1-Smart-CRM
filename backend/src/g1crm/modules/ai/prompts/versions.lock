@@ -1,0 +1,6 @@
+# Released prompt versions (LLD 6.5.2): version, then SHA-256 over the template,
+# rubric, output-schema JSON and (assistant) tool definitions. Immutable: a change
+# needs a new version and a passing evaluation run (AIP14). Checked at start-up.
+scoring-v1 0bbc29895d67aef750f663b97489d5057a384a01638b5eeb33abe91e0bbcd372
+followup-v1 a87405439843ff4153939a84c816d906dac10c4ef4e7d7770ad1ede04813a763
+assistant-v1+tools-v1 87d399e4f035cab375e102f31edc28997f2e0798ad516e62610c43ac8b6a1ee8

@@ -1,0 +1,147 @@
+import { useSearchParams } from 'react-router'
+import { BarChart3, Gauge, KeyRound, MailPlus, PowerOff, TrendingUp } from 'lucide-react'
+
+import { StatusPanel } from '@/components/feedback/StatusPanel'
+import { PageContainer } from '@/components/layout/PageContainer'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+
+import { LoadingRegion, QueryError, Skeleton } from '@/features/demo/components'
+
+import type { AIStatus } from '../../api/ai'
+import { useAiStatus, useChat } from '../../api/ai-hooks'
+import { Pill } from '../../ui/badges'
+import { ChatPanel } from './ChatPanel'
+import { FollowUpAssistant } from './FollowUpAssistant'
+import { LeadIntelligence } from './LeadIntelligence'
+
+const SALES_SUGGESTIONS = [
+  'Which open deals are expected to close this month?',
+  'Which of my leads need attention this week?',
+  'What tasks are overdue, and for which records?',
+  'Summarise recent activity on my biggest deals.',
+] as const
+
+const REPORTING_SUGGESTIONS = [
+  'Summarise sales performance for this quarter.',
+  'How does the pipeline look by stage?',
+  'Compare team performance this month.',
+  'What were the main reasons deals were lost recently?',
+] as const
+
+/**
+ * The AI Copilot (LLD Section 6): Lead Intelligence (scoring), Follow-up Assistant (drafts),
+ * and Sales Intelligence and Reporting (the assistant over read-only CRM tools).
+ *
+ * AI is off by default. The page asks `GET /ai/status` first and explains a disabled or
+ * not-configured server without making an AI call. The key never reaches the browser.
+ */
+export function CopilotPage() {
+  const status = useAiStatus()
+  return (
+    <PageContainer>
+      <PageHeader
+        title="AI Copilot"
+        description="Scores leads, drafts follow-ups and answers questions about your CRM data. AI output is advice: it never changes records."
+        actions={status.data ? <UsageBadge status={status.data} /> : null}
+      />
+      {status.isPending ? (
+        <LoadingRegion label="Loading AI status">
+          <Skeleton className="h-10 w-96 max-w-full" />
+          <Skeleton className="mt-5 h-72 w-full" />
+        </LoadingRegion>
+      ) : status.isError ? (
+        <QueryError error={status.error} onRetry={() => void status.refetch()} />
+      ) : status.data.state === 'disabled' ? (
+        <StatusPanel icon={PowerOff} title="AI is turned off">
+          <p>
+            The AI Copilot is disabled{' '}
+            {status.data.deployment_enabled ? 'for this organization' : 'on this server'}. An
+            administrator can enable it by setting{' '}
+            <code className="font-mono text-foreground">G1CRM_AI_ENABLED=true</code> on the backend
+            and restarting it.
+          </p>
+        </StatusPanel>
+      ) : status.data.state === 'not_configured' ? (
+        <StatusPanel icon={KeyRound} title="AI is enabled but not configured">
+          <p>
+            The server has no Anthropic API key. An administrator must set{' '}
+            <code className="font-mono text-foreground">G1CRM_ANTHROPIC_API_KEY</code> in the
+            backend environment and restart it. The key stays on the server: it is never sent to the
+            browser.
+          </p>
+        </StatusPanel>
+      ) : (
+        <CopilotTabs />
+      )}
+    </PageContainer>
+  )
+}
+
+function UsageBadge({ status }: { readonly status: AIStatus }) {
+  if (status.state !== 'ready') return null
+  const { tokens_used, limit, percent } = status.usage
+  return (
+    <div className="flex flex-col items-end gap-1 text-right">
+      <Pill tone="violet">Model: {status.model}</Pill>
+      <p className="text-xs text-muted-foreground">
+        {tokens_used.toLocaleString()} of {limit.toLocaleString()} tokens this month (
+        {Math.round(percent)}%)
+      </p>
+    </div>
+  )
+}
+
+function CopilotTabs() {
+  // `?lead=` preselects a lead (the link on the lead page).
+  const [params] = useSearchParams()
+  const initialLeadId = params.get('lead') ?? ''
+  // Chats live here so switching tabs keeps each conversation.
+  const sales = useChat()
+  const reporting = useChat()
+  return (
+    <Tabs defaultValue="lead-intelligence">
+      <TabsList aria-label="AI capabilities">
+        <TabsTrigger value="lead-intelligence">
+          <Gauge aria-hidden="true" className="size-4" />
+          Lead Intelligence
+        </TabsTrigger>
+        <TabsTrigger value="follow-up">
+          <MailPlus aria-hidden="true" className="size-4" />
+          Follow-up Assistant
+        </TabsTrigger>
+        <TabsTrigger value="sales">
+          <TrendingUp aria-hidden="true" className="size-4" />
+          Sales Intelligence
+        </TabsTrigger>
+        <TabsTrigger value="reporting">
+          <BarChart3 aria-hidden="true" className="size-4" />
+          Reporting
+        </TabsTrigger>
+      </TabsList>
+      {/* forceMount keeps each panel's state (results, drafts) when switching tabs. */}
+      <TabsContent value="lead-intelligence" forceMount className="data-[state=inactive]:hidden">
+        <LeadIntelligence initialLeadId={initialLeadId} />
+      </TabsContent>
+      <TabsContent value="follow-up" forceMount className="data-[state=inactive]:hidden">
+        <FollowUpAssistant initialLeadId={initialLeadId} />
+      </TabsContent>
+      <TabsContent value="sales" forceMount className="data-[state=inactive]:hidden">
+        <ChatPanel
+          chat={sales}
+          title="Sales Intelligence"
+          description="Ask about leads, deals, tasks and activity."
+          suggestions={SALES_SUGGESTIONS}
+        />
+      </TabsContent>
+      <TabsContent value="reporting" forceMount className="data-[state=inactive]:hidden">
+        <ChatPanel
+          chat={reporting}
+          title="Reporting"
+          description="Ask for summaries of sales, pipeline and team performance."
+          suggestions={REPORTING_SUGGESTIONS}
+        />
+      </TabsContent>
+    </Tabs>
+  )
+}
