@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     app_name: str = "G1 Smart CRM"
     environment: Environment = Environment.DEVELOPMENT
     debug: bool = False
+    # Demo mode (Project Owner decision, demo build): registers /demo/api/v1 routes with an
+    # in-memory repository and one fixed demo user. No authentication. Refused in production.
+    demo_mode: bool = False
     log_level: LogLevel = "INFO"
 
     # ------------------------------------------------------------------ database
@@ -68,6 +71,8 @@ class Settings(BaseSettings):
     def _check_consistency(self) -> Self:
         if self.environment is Environment.PRODUCTION and self.debug:
             raise ValueError("G1CRM_DEBUG must be false when G1CRM_ENVIRONMENT=production")
+        if self.environment is Environment.PRODUCTION and self.demo_mode:
+            raise ValueError("G1CRM_DEMO_MODE must be false when G1CRM_ENVIRONMENT=production")
 
         given = {
             "G1CRM_DB_HOST": self.db_host,

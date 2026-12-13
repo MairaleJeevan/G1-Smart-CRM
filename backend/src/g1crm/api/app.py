@@ -10,7 +10,8 @@ with their own settings.
   generic 500 and the request log (``g1crm.api.middleware``);
 - the ERR-01 error handlers (``g1crm.api.error_handlers``);
 - the event bus with the subscriptions of ``g1crm.api.events_wiring``;
-- the routers. Only the routes of ``g1crm.api.public_routes`` exist until F5.
+- the routers. Only the routes of ``g1crm.api.public_routes`` exist until F5, plus the
+  demo-mode routes (``g1crm.api.demo``) when ``G1CRM_DEMO_MODE`` is on outside production.
 
 The lifespan installs the structured logging (LLD 3.10.4), turns off the server's own access
 log (it records the query string; the request log replaces it), creates the process's
@@ -25,6 +26,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from g1crm.api.demo import install_demo
 from g1crm.api.error_handlers import install_error_handlers
 from g1crm.api.events_wiring import build_event_bus
 from g1crm.api.middleware import RequestMiddleware
@@ -85,4 +87,5 @@ def create_app(
     install_error_handlers(app)
     app.add_middleware(RequestMiddleware)
     app.include_router(health.router)
+    install_demo(app, settings)  # only when G1CRM_DEMO_MODE=true, never in production
     return app

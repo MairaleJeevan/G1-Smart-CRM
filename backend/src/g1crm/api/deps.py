@@ -8,6 +8,11 @@ not begun here: ``begin`` needs the organization, which comes from the request c
 After the route returns, before the response is sent (``scope="function"``), an open unit of
 work is committed; if the route or the commit raises, it is rolled back. It is always ended,
 so its session is closed. There is no other way for a route to obtain a session.
+
+``get_demo_context`` (demo mode only, Project Owner decision) gives every demo route the
+same fixed demo Org Admin context, built by ``ContextFactory`` (R-8: only this module calls
+it). It is **not authentication** and is refused unless ``G1CRM_DEMO_MODE`` is on outside
+production. Real routes will use ``get_request_context`` (F4b).
 """
 
 from collections.abc import AsyncIterator
@@ -16,8 +21,18 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from g1crm.api.demo_data import (
+    DEMO_ADMIN,
+    DEMO_ORG_SETTINGS,
+    DEMO_ORGANIZATION_ID,
+    DEMO_TIMEZONE,
+)
+from g1crm.api.error_handlers import reference_id_of
+from g1crm.shared.context import RequestContext, UserStatus
+from g1crm.shared.context_factory import ContextFactory, Principal
 from g1crm.shared.db.engine import Database, DatabaseNotConfiguredError
 from g1crm.shared.db.uow import UnitOfWork, UnitOfWorkStateError
+from g1crm.shared.errors import NotFound
 from g1crm.shared.events import EventBus
 from g1crm.shared.jobs.api import SqlJobQueue
 
@@ -74,3 +89,24 @@ async def get_uow(request: Request) -> AsyncIterator[UnitOfWork]:
 
 
 UnitOfWorkDep = Annotated[UnitOfWork, Depends(get_uow, scope="function")]
+
+
+_DEMO_PRINCIPAL = Principal(
+    user_id=DEMO_ADMIN.id,
+    organization_id=DEMO_ORGANIZATION_ID,
+    role=DEMO_ADMIN.role,
+    status=UserStatus.ACTIVE,
+    team_id=None,
+    timezone=DEMO_TIMEZONE,
+    session_id=None,
+)
+
+
+def get_demo_context(request: Request) -> RequestContext:
+    """DEMO ONLY: the fixed demo Org Admin context. Not authentication."""
+    settings = getattr(request.app.state, "settings", None)
+    if settings is None or not settings.demo_mode or settings.is_production:
+        raise NotFound("Not found.")  # fail closed: behaves like a route that does not exist
+    return ContextFactory().for_user(
+        _DEMO_PRINCIPAL, frozenset(), None, DEMO_ORG_SETTINGS, reference_id_of(request)
+    )

@@ -30,6 +30,8 @@ EXPECTED_CONTRACT_NAMES = (
     "C8 (partial): only identity uses the auth engine; only platform uses the platform engine",
     # F4a: modules never import the HTTP composition root.
     "C9 (partial): modules never import composition roots",
+    # Demo build: layers inside the leads module.
+    "C10 (partial): inside a module: api, service, repository, domain",
 )
 
 # import-linter's summary line, for example "Contracts: 3 kept, 0 broken."

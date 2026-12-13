@@ -16,11 +16,16 @@ from fastapi.routing import APIRoute
 from starlette.routing import BaseRoute, Route
 
 from g1crm.api.app import create_app
-from g1crm.api.public_routes import DEVELOPMENT_DOCUMENTATION_PATHS, PUBLIC_ROUTES
+from g1crm.api.public_routes import (
+    DEMO_ROUTES,
+    DEVELOPMENT_DOCUMENTATION_PATHS,
+    PUBLIC_ROUTES,
+)
 from g1crm.shared.settings import Environment
 from tests.conftest import make_settings
 
 CONTEXT_DEPENDENCIES = frozenset({"get_request_context", "get_platform_context"})
+DEMO_CONTEXT_DEPENDENCY = "get_demo_context"  # demo mode only (PO decision)
 DEPS_MODULE = "g1crm.api.deps"
 
 
@@ -31,9 +36,9 @@ def _calls(dependant: Dependant) -> Iterable[Callable[..., Any]]:
         yield from _calls(dependency)
 
 
-def _is_context_call(call: object) -> bool:
+def _is_context_call(call: object, names: frozenset[str] = CONTEXT_DEPENDENCIES) -> bool:
     return (
-        getattr(call, "__name__", None) in CONTEXT_DEPENDENCIES
+        getattr(call, "__name__", None) in names
         and getattr(call, "__module__", None) == DEPS_MODULE
     )
 
@@ -67,20 +72,30 @@ def effective_routes(
         )
 
 
-def has_context_dependency(entry: EffectiveRoute) -> bool:
-    if any(_is_context_call(call) for call in entry.inherited_calls):
+def has_context_dependency(
+    entry: EffectiveRoute, names: frozenset[str] = CONTEXT_DEPENDENCIES
+) -> bool:
+    if any(_is_context_call(call, names) for call in entry.inherited_calls):
         return True
     route = entry.route
-    return isinstance(route, APIRoute) and any(_is_context_call(c) for c in _calls(route.dependant))
+    return isinstance(route, APIRoute) and any(
+        _is_context_call(c, names) for c in _calls(route.dependant)
+    )
 
 
-def violations(app: FastAPI, *, production: bool) -> list[str]:
+def violations(app: FastAPI, *, production: bool, demo_mode: bool = False) -> list[str]:
     found: list[str] = []
     for entry in effective_routes(app.routes):
         route = entry.route
         if isinstance(route, APIRoute):
             for method in sorted(route.methods or ()):
                 if (method, entry.path) in PUBLIC_ROUTES:
+                    continue
+                if (method, entry.path) in DEMO_ROUTES:
+                    if production or not demo_mode:
+                        found.append(f"{method} {entry.path}: demo route outside demo mode")
+                    elif not has_context_dependency(entry, frozenset({DEMO_CONTEXT_DEPENDENCY})):
+                        found.append(f"{method} {entry.path}: demo route without demo context")
                     continue
                 if not has_context_dependency(entry):
                     found.append(f"{method} {entry.path}: no context dependency")
@@ -152,3 +167,36 @@ def test_included_router_prefixes_and_router_dependencies_are_followed() -> None
 
     assert api_routes(app) == {("GET", "/api/v1/customers")}
     assert violations(app, production=True) == ["GET /api/v1/customers: no context dependency"]
+
+
+def test_demo_mode_adds_exactly_the_demo_routes_each_with_the_demo_context() -> None:
+    app = create_app(make_settings(environment=Environment.DEVELOPMENT, demo_mode=True))
+
+    assert violations(app, production=False, demo_mode=True) == []
+    assert api_routes(app) == set(PUBLIC_ROUTES) | set(DEMO_ROUTES)
+
+
+def test_demo_routes_are_absent_without_demo_mode() -> None:
+    for environment in (Environment.PRODUCTION, Environment.DEVELOPMENT):
+        app = create_app(make_settings(environment=environment, debug=False))
+        assert not api_routes(app) & set(DEMO_ROUTES)
+
+
+def test_demo_mode_is_refused_in_production() -> None:
+    with pytest.raises(ValueError, match="G1CRM_DEMO_MODE"):
+        make_settings(environment=Environment.PRODUCTION, debug=False, demo_mode=True)
+
+
+def test_a_demo_path_without_the_demo_context_is_reported() -> None:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/demo/api/v1/leads")
+    async def planted() -> None:
+        return None
+
+    assert violations(app, production=False, demo_mode=True) == [
+        "GET /demo/api/v1/leads: demo route without demo context"
+    ]
+    assert violations(app, production=True) == [
+        "GET /demo/api/v1/leads: demo route outside demo mode"
+    ]

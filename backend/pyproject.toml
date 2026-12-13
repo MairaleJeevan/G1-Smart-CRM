@@ -92,7 +92,10 @@ forbidden_modules = ["g1crm.modules", "g1crm.api"]
 name = "C3 (partial): the ai module never imports CRM repositories or ORM models"
 type = "forbidden"
 source_modules = ["g1crm.modules.ai"]
-forbidden_modules = ["g1crm.modules.organization.repository"]
+forbidden_modules = [
+    "g1crm.modules.organization.repository",
+    "g1crm.modules.leads.repository",
+]
 
 # C7 also covers ai.tools and ai.assistant and forbids ai.repository; added when they exist.
 [[tool.importlinter.contracts]]
@@ -105,13 +108,13 @@ forbidden_modules = ["sqlalchemy", "asyncpg", "g1crm.shared.db"]
 # ContextFactory module. Neither exists yet, and import-linter refuses an allowed importer
 # that is not in the graph, so in F1 the allow-list is empty: no production module may import
 # it. Add each composition root here in the phase that creates it (F4: api.deps; F7:
-# worker.runner). tests/architecture/test_context_construction.py enforces the same
+# worker.runner). api.deps added for the demo context (demo mode, PO decision). tests/architecture/test_context_construction.py enforces the same
 # allow-list by AST.
 [[tool.importlinter.contracts]]
 name = "R-8: only api.deps and worker.runner import the ContextFactory module"
 type = "protected"
 protected_modules = ["g1crm.shared.context_factory"]
-allowed_importers = []
+allowed_importers = ["g1crm.api.deps"]
 
 # C8 (LLD 1.14; R-10): only identity uses the auth engine; only platform uses the platform
 # engine. Partial: g1crm.worker does not exist yet, and neither do the modules the LLD
@@ -132,3 +135,12 @@ name = "C9 (partial): modules never import composition roots"
 type = "forbidden"
 source_modules = ["g1crm.modules"]
 forbidden_modules = ["g1crm.api"]
+
+# C10 (LLD 1.14): inside a module, api → service → repository → domain. Partial: leads is the
+# only module with these layers; the others are added when they exist (jobs and handlers
+# join the top layer then).
+[[tool.importlinter.contracts]]
+name = "C10 (partial): inside a module: api, service, repository, domain"
+type = "layers"
+containers = ["g1crm.modules.leads"]
+layers = ["api", "service", "repository", "domain"]
