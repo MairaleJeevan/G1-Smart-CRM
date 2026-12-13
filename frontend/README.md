@@ -3,16 +3,48 @@
 The single-page application (SPA) of G1 Smart CRM: React, TypeScript (strict), Vite,
 Tailwind CSS and shadcn/ui, with React Router, TanStack Query and Zod.
 
-**Status: UI Step 1, the foundation.** It contains the application shell, the visual
-identity, the API transport layer and the tooling. **No CRM screen is implemented yet**,
-and the app is not connected to the API:
+**Status: UI Step 1, the foundation, plus the Demo Mode screens.** It contains the
+application shell, the visual identity, the API transport layer and the tooling. No
+production CRM screen is implemented, and nothing calls the production API (`/api/v1`):
 
 - Every CRM endpoint needs an authenticated session (LLD 3.5.2). The client side of the
   session (login, token refresh, CSRF, tab coordination) is LLD Section 4, which is a
   draft and **not approved**. Nothing here implements or anticipates it.
-- Each navigation entry opens a "not available yet" page. It names the screen's FRD
-  requirements, the approved API contract and what the screen is waiting on. No sample
-  or mock records are shown anywhere.
+- Dashboard, Leads and Lead details read the backend **demo** endpoints (see Demo Mode
+  below): fictional in-memory data, no sign-in.
+- Every other navigation entry opens a "not available yet" page. It names the screen's
+  FRD requirements, the approved API contract and what the screen is waiting on.
+
+## Demo Mode (Dashboard, Leads, Lead details)
+
+**Demo only, not production-ready.** Three screens read the backend's demo endpoints
+(`/demo/api/v1`, served only when the backend runs with `G1CRM_DEMO_MODE=true`):
+
+| Screen       | Route            | Backend endpoint                                            |
+| ------------ | ---------------- | ----------------------------------------------------------- |
+| Dashboard    | `/dashboard`     | `GET /demo/api/v1/dashboard`, `GET /demo/api/v1/info`       |
+| Leads        | `/leads`         | `GET /demo/api/v1/leads?status=…&status=…&page=&page_size=` |
+| Lead details | `/leads/:leadId` | `GET /demo/api/v1/leads/{lead_id}`                          |
+
+- The data is fictional, held in the backend's memory and reset when it restarts.
+- There is no sign-in: the backend treats every request as one fixed demo Org Admin.
+- A Demo Mode banner is shown on every page, and the sidebar notice says the same.
+- The screens are read-only. Creating leads, changing status and assigning are available
+  in the backend demo API but have no UI yet.
+- The code is in `src/features/demo/`. The response schemas there mirror the backend
+  models (`backend/src/g1crm/modules/leads/service/dtos.py`, `backend/src/g1crm/api/demo.py`).
+- Every other screen still shows its "not available yet" page.
+
+Run it locally, in two terminals:
+
+```powershell
+# Terminal 1: backend demo (from backend/)
+$env:G1CRM_DEMO_MODE = "true"
+.\.venv\Scripts\uvicorn.exe --factory g1crm.api.app:create_app --host 127.0.0.1 --port 8000
+
+# Terminal 2: frontend (from frontend/)
+npm run dev    # http://127.0.0.1:5173
+```
 
 ## Requirements
 
@@ -45,14 +77,20 @@ D3-40). In production Nginx serves `dist/` and proxies `/api`. In development th
 dev server does the same, so the browser never makes a cross-origin call and no CORS is
 configured anywhere.
 
-| Variable                     | Where                              | Default                 | Purpose                                  |
-| ---------------------------- | ---------------------------------- | ----------------------- | ---------------------------------------- |
-| `G1CRM_DEV_API_PROXY_TARGET` | Dev server only (`vite.config.ts`) | `http://127.0.0.1:8000` | Backend the dev server proxies `/api` to |
+| Variable                     | Where                                           | Default                 | Purpose                                                  |
+| ---------------------------- | ----------------------------------------------- | ----------------------- | -------------------------------------------------------- |
+| `G1CRM_DEV_API_PROXY_TARGET` | Dev and preview servers only (`vite.config.ts`) | `http://127.0.0.1:8000` | Backend base URL the servers proxy `/api` and `/demo` to |
+| `VITE_DEMO_API_BASE_PATH`    | Browser bundle (public), Demo Mode only         | `/demo/api/v1`          | Same-origin path of the backend demo endpoints           |
 
-To change it, copy `.env.example` to `.env.local` (git-ignored) and set the value.
+To change them, copy `.env.example` to `.env.local` (git-ignored) and set the values.
 
-- Variables prefixed `VITE_` are compiled into the public bundle. None is defined, and
-  none may hold a secret.
+- Variables prefixed `VITE_` are compiled into the public bundle, and none may hold a
+  secret. `VITE_DEMO_API_BASE_PATH` must be a path, never a full URL: the backend sends no
+  CORS headers, so the browser only reaches it through the proxy. A full URL fails
+  validation at start-up.
+- The backend address is never hard-coded in the bundle: it is the proxy target above.
+  `vite preview` uses the same proxy, so the production build can be tried against the
+  demo too.
 - `src/config/env.ts` validates what the app reads from the build environment at startup.
 
 ## Project structure
@@ -75,13 +113,15 @@ frontend/
       api/
         contract.ts           Envelope, page meta, warning and ERR-01 schemas (LLD 3.3, 3.4)
         errors.ts             ApiError with code, details and reference ID
-        client.ts             fetch wrapper for /api/v1
+        client.ts             fetch wrapper for /api/v1 (or another same-origin base path)
     components/
       ui/                     shadcn/ui primitives (button, sheet)
       layout/                 AppShell, SidebarNav, Brand, PageHeader, PageContainer
       feedback/               StatusPanel
+    features/demo/            DEMO ONLY: demo API schemas, queries, Dashboard, Leads, Lead details
     pages/                    ScreenStatusPage, NotFoundPage, RouteErrorPage
     test/setup.ts             Testing Library matchers and cleanup
+    test/render-app.tsx       Renders the real routes with a fake fetch, for page tests
 ```
 
 When a module is built it gets a folder under `src/features/<module>/` (for example

@@ -4,7 +4,7 @@ interface EnvironmentNoticeProps {
   readonly className?: string
 }
 
-/** States plainly that this build is not connected to the API yet. */
+/** States plainly that this build runs against the in-memory backend demo, without sign-in. */
 export function EnvironmentNotice({ className }: EnvironmentNoticeProps) {
   return (
     <p
@@ -13,8 +13,9 @@ export function EnvironmentNotice({ className }: EnvironmentNoticeProps) {
         className,
       )}
     >
-      <span className="block font-medium text-sidebar-accent-foreground">Foundation preview</span>
-      Not connected to the API. Sign-in waits for the approved authentication design.
+      <span className="block font-medium text-sidebar-accent-foreground">Demo Mode</span>
+      Dashboard and Leads use the backend demo: fictional in-memory data, no sign-in. Not
+      production-ready.
     </p>
   )
 }

@@ -160,3 +160,20 @@ describe('success envelope', () => {
     }
   })
 })
+
+describe('base path', () => {
+  it('sends requests under another same-origin base path, such as the demo endpoints', async () => {
+    const fetchFn = vi.fn<(input: string, init: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(jsonResponse(200, { data: { id: 'a' }, warnings: [] })),
+    )
+    const client = createApiClient(fetchFn, '/demo/api/v1')
+
+    await client.request('/leads', itemSchema, { query: { status: ['new', 'lost'] } })
+
+    expect(fetchFn.mock.calls[0]?.[0]).toBe('/demo/api/v1/leads?status=new&status=lost')
+  })
+
+  it('rejects a path that repeats the base path', () => {
+    expect(() => buildUrl('/demo/api/v1/leads', undefined, '/demo/api/v1')).toThrow()
+  })
+})

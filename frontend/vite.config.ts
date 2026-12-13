@@ -11,6 +11,11 @@ export default defineConfig(({ mode }) => {
   // Server-side only (no VITE_ prefix): never exposed to the browser bundle.
   const env = loadEnv(mode, process.cwd(), 'G1CRM_')
   const apiTarget = env.G1CRM_DEV_API_PROXY_TARGET ?? 'http://127.0.0.1:8000'
+  // /demo: the backend demo endpoints (/demo/api/v1, only with G1CRM_DEMO_MODE=true).
+  const proxy = {
+    '/api': { target: apiTarget, changeOrigin: false },
+    '/demo': { target: apiTarget, changeOrigin: false },
+  }
 
   return {
     plugins: [react(), tailwindcss()],
@@ -21,11 +26,9 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: 5173,
       strictPort: true,
-      proxy: {
-        '/api': { target: apiTarget, changeOrigin: false },
-      },
+      proxy,
     },
-    preview: { host: '127.0.0.1', port: 4173, strictPort: true },
+    preview: { host: '127.0.0.1', port: 4173, strictPort: true, proxy },
     build: { sourcemap: false, target: 'es2023' },
   }
 })

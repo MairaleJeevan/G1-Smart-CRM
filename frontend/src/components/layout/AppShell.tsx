@@ -12,6 +12,8 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 
+import { DemoBanner } from '@/features/demo/components'
+
 import { Brand } from './Brand'
 import { EnvironmentNotice } from './EnvironmentNotice'
 import { SidebarNav } from './SidebarNav'
@@ -21,7 +23,8 @@ const MAIN_CONTENT_ID = 'main-content'
 /**
  * Organization workspace layout: navy sidebar from the `lg` breakpoint, a top bar with a
  * menu sheet below it. The top bar has no user menu, search (UI-04) or notifications yet:
- * each needs an authenticated session (LLD Section 4).
+ * each needs an authenticated session (LLD Section 4). The Demo Mode banner sits above
+ * every page: the data comes from the backend demo endpoints, in memory, with no sign-in.
  */
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -79,8 +82,12 @@ export function AppShell() {
             </SheetContent>
           </Sheet>
           <span className="text-sm font-semibold tracking-tight text-foreground">G1 Smart CRM</span>
+          <span className="ml-auto rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+            Demo
+          </span>
         </header>
 
+        <DemoBanner />
         <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
           <Outlet />
         </main>

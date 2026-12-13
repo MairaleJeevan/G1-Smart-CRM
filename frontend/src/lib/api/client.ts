@@ -2,7 +2,8 @@
  * Minimal fetch wrapper for the G1 Smart CRM API (LLD Section 3).
  *
  * What it does:
- * - prefixes every path with `/api/v1` on the SPA's own origin (no CORS, D3-40);
+ * - prefixes every path with `/api/v1` on the SPA's own origin (no CORS, D3-40), or with
+ *   another same-origin base path given to `createApiClient` (the demo endpoints);
  * - sends and accepts JSON (LLD 3.3.1), never caches (LLD 3.7 item 8), never follows
  *   redirects (LLD 3.2: the API sends none);
  * - validates the success envelope and the expected `data` with a Zod schema;
@@ -56,9 +57,14 @@ export interface ApiClient {
 
 type FetchFn = (input: string, init: RequestInit) => Promise<Response>
 
-export function buildUrl(path: string, query?: Query): string {
-  if (!path.startsWith('/') || path.startsWith('/api/') || path.includes('..')) {
-    throw new Error(`API paths are relative to ${API_BASE_PATH} and start with "/"`)
+export function buildUrl(path: string, query?: Query, basePath: string = API_BASE_PATH): string {
+  if (
+    !path.startsWith('/') ||
+    path.startsWith('/api/') ||
+    path.startsWith(`${basePath}/`) ||
+    path.includes('..')
+  ) {
+    throw new Error(`API paths are relative to ${basePath} and start with "/"`)
   }
   const params = new URLSearchParams()
   for (const [name, value] of Object.entries(query ?? {})) {
@@ -67,7 +73,7 @@ export function buildUrl(path: string, query?: Query): string {
     for (const item of values) params.append(name, String(item))
   }
   const search = params.toString()
-  return `${API_BASE_PATH}${path}${search ? `?${search}` : ''}`
+  return `${basePath}${path}${search ? `?${search}` : ''}`
 }
 
 /** A cancelled request (TanStack Query cancels on unmount). Checked by name: realm-safe. */
@@ -109,7 +115,11 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message, details, reference_id)
 }
 
-export function createApiClient(fetchFn: FetchFn = (input, init) => fetch(input, init)): ApiClient {
+/** `basePath` must be a same-origin path; it defaults to the production `/api/v1`. */
+export function createApiClient(
+  fetchFn: FetchFn = (input, init) => fetch(input, init),
+  basePath: string = API_BASE_PATH,
+): ApiClient {
   async function send(path: string, options: RequestOptions): Promise<Response> {
     const headers = new Headers({ Accept: 'application/json' })
     const init: RequestInit = {
@@ -127,7 +137,7 @@ export function createApiClient(fetchFn: FetchFn = (input, init) => fetch(input,
 
     let response: Response
     try {
-      response = await fetchFn(buildUrl(path, options.query), init)
+      response = await fetchFn(buildUrl(path, options.query, basePath), init)
     } catch (error) {
       if (isAbortError(error)) throw error
       throw new ApiError(0, CLIENT_ERROR_CODES.network, 'The server could not be reached.')
