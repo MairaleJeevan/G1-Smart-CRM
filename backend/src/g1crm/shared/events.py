@@ -39,6 +39,17 @@ type EventHandler[E: DomainEvent] = Callable[
 ]
 
 
+class EventPublisher(Protocol):
+    """How a service publishes a domain event (LLD 1.9).
+
+    The composition root provides it. Handlers run in the same transaction as the change
+    (with the database, the unit of work; in demo mode, the request's in-memory snapshot),
+    so a handler error rolls the whole change back.
+    """
+
+    async def publish(self, ctx: RequestContext, event: DomainEvent) -> None: ...
+
+
 class EventOrganizationMismatch(RuntimeError):
     """An event of another organization reached a dispatch. A programming error."""
 

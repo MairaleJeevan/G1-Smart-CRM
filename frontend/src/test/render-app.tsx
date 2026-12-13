@@ -6,8 +6,8 @@ import { vi } from 'vitest'
 
 import { routes } from '@/app/routes'
 
-/** Answers a request URL (path and query, as the client sends it) with a response. */
-export type FetchHandler = (url: string) => Response | Promise<Response>
+/** Answers a request (URL with path and query, as the client sends it) with a response. */
+export type FetchHandler = (url: string, init?: RequestInit) => Response | Promise<Response>
 
 export function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -24,7 +24,9 @@ const unreachable: FetchHandler = () => Promise.reject(new TypeError('Failed to 
  * states appear at once) and a fake global `fetch`. Returns the router and the fetch mock.
  */
 export function renderApp(path: string, handler: FetchHandler = unreachable) {
-  const fetchMock = vi.fn((input: string) => Promise.resolve(handler(input)))
+  const fetchMock = vi.fn((input: string, init?: RequestInit) =>
+    Promise.resolve(handler(input, init)),
+  )
   vi.stubGlobal('fetch', fetchMock)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

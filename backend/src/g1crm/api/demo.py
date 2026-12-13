@@ -1,59 +1,238 @@
 """Demo mode wiring (Project Owner decision for the presentation demo).
 
-When ``G1CRM_DEMO_MODE=true`` (refused in production), ``install_demo`` registers the lead
-workflow under ``/demo/api/v1``:
+When ``G1CRM_DEMO_MODE=true`` (refused in production), ``install_demo`` registers the CRM
+under ``/demo/api/v1``:
 
-- the real leads module (domain rules, ``LeadServiceImpl``, router);
-- an **in-memory** lead repository and owner directory with fictional demo data
-  (``g1crm.api.demo_data``), fresh for each application instance;
+- the real modules (organization, customers, sales, leads, work, reporting): their domain
+  rules, services and routers;
+- **in-memory** tables with fictional demo data (``g1crm.api.demo_data``), fresh for each
+  application instance;
 - one fixed demo Org Admin context for every request (``deps.get_demo_context``): **no
-  authentication**.
+  authentication** and no production tenant isolation.
 
-Nothing here touches the database. Replacing the in-memory repository with the PostgreSQL
-``LeadRepository`` (F3/F6) and the demo context with ``get_request_context`` (F4b/F5)
-leaves the module, service and router unchanged.
+Every write request is all-or-nothing (LEAD-12): ``demo_unit_of_work`` takes a lock,
+snapshots every table and restores the snapshot if the request fails. Domain events are
+dispatched in the same request (R-5 order: after the change, before the response).
+
+Nothing here touches the database. Replacing the in-memory tables with the PostgreSQL
+repositories (F3/F6) and the demo context with ``get_request_context`` (F4b/F5) leaves the
+modules, services and routers unchanged.
 """
 
-from typing import Annotated
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Annotated, Any, cast
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from pydantic import BaseModel
 
-from g1crm.api.demo_data import DEMO_ADMIN, DemoState, build_demo_state
+from g1crm.api.demo_data import DEMO_ADMIN, DemoTables, build_demo_tables
 from g1crm.api.deps import get_demo_context
 from g1crm.api.public_routes import DEMO_PREFIX
-from g1crm.modules.leads.api.router import build_router
-from g1crm.modules.leads.api.schemas import DataEnvelope
-from g1crm.modules.leads.service.dtos import UserRef
+from g1crm.modules.audit.service.impl import AuditServiceImpl
+from g1crm.modules.customers.api.router import build_router as customers_router
+from g1crm.modules.customers.service import ContactPoint, CustomerOwnerChanged
+from g1crm.modules.customers.service.impl import ContactServiceImpl, CustomerServiceImpl
+from g1crm.modules.leads.api.router import build_router as leads_router
 from g1crm.modules.leads.service.impl import LeadServiceImpl
-from g1crm.modules.leads.service.interface import LeadService
-from g1crm.shared.clock import SystemClock
+from g1crm.modules.organization.api.router import build_router as organization_router
+from g1crm.modules.organization.service.impl import (
+    PipelineServiceImpl,
+    TeamServiceImpl,
+    UserDirectoryImpl,
+)
+from g1crm.modules.reporting.api.router import build_router as reporting_router
+from g1crm.modules.reporting.service.impl import ReportingServiceImpl
+from g1crm.modules.sales.api.router import build_router as sales_router
+from g1crm.modules.sales.service.impl import OpportunityServiceImpl
+from g1crm.modules.work.api.router import build_router as work_router
+from g1crm.modules.work.service.impl import ActivityServiceImpl, TaskServiceImpl
+from g1crm.modules.work.service.related import RelatedRecords
+from g1crm.shared.clock import Clock, SystemClock
 from g1crm.shared.context import RequestContext
+from g1crm.shared.envelopes import DataEnvelope, DuplicateMatch
+from g1crm.shared.events import DomainEvent, EventBus, ServiceContainerProtocol
 from g1crm.shared.settings import Settings
 
 DemoContext = Annotated[RequestContext, Depends(get_demo_context)]
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+# ---------------------------------------------------------------------------- ports
+def _wired[T](service: T | None) -> T:
+    if service is None:
+        raise RuntimeError("The demo ports are used before wiring finished.")
+    return service
+
+
+class _LatePorts:
+    """R-15 ports whose implementations are built after their users (leads and sales sit
+    above customers, LLD 1.13). Set once at wiring time, before any request."""
+
+    def __init__(self) -> None:
+        self.opportunities: OpportunityServiceImpl | None = None
+        self.leads: LeadServiceImpl | None = None
+
+    async def has_open_for_customer(self, ctx: RequestContext, customer_id: UUID) -> bool:
+        return await _wired(self.opportunities).has_open_for_customer(ctx, customer_id)
+
+    async def contact_used_with_other_customer(
+        self, ctx: RequestContext, contact_id: UUID, customer_id: UUID | None
+    ) -> bool:
+        return await _wired(self.opportunities).contact_used_with_other_customer(
+            ctx, contact_id, customer_id
+        )
+
+    async def duplicate_matches(
+        self, ctx: RequestContext, point: ContactPoint, exclude_lead_id: UUID | None = None
+    ) -> list[DuplicateMatch]:
+        return await _wired(self.leads).duplicate_matches(ctx, point, exclude_lead_id)
+
+
+class _DemoEvents:
+    """``EventPublisher`` for the demo: dispatches each event at once, inside the request's
+    unit of work, so a handler error rolls the whole request back (R-5)."""
+
+    def __init__(self, bus: EventBus) -> None:
+        self._bus = bus
+        self.container: ServiceContainerProtocol | None = None
+
+    async def publish(self, ctx: RequestContext, event: DomainEvent) -> None:
+        await self._bus.dispatch(ctx, _wired(self.container), [event])
+
+
+# ---------------------------------------------------------------------------- container
+@dataclass(slots=True)
+class DemoServices:
+    tables: DemoTables
+    clock: Clock
+    directory: UserDirectoryImpl
+    teams: TeamServiceImpl
+    pipeline: PipelineServiceImpl
+    customers: CustomerServiceImpl
+    contacts: ContactServiceImpl
+    opportunities: OpportunityServiceImpl
+    leads: LeadServiceImpl
+    tasks: TaskServiceImpl
+    activities: ActivityServiceImpl
+    reporting: ReportingServiceImpl
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+async def cascade_customer_owner(
+    ctx: RequestContext, container: ServiceContainerProtocol, event: CustomerOwnerChanged
+) -> None:
+    """CUST-07: with ``reassign_linked``, contacts and Open-stage opportunities of the
+    customer that had the previous owner move to the new owner."""
+    if not event.cascade:
+        return
+    services = cast(DemoServices, container)
+    await services.contacts.reassign_for_customer(
+        ctx, event.customer_id, event.previous_owner_id, event.new_owner_id
+    )
+    await services.opportunities.reassign_open_for_customer(
+        ctx, event.customer_id, event.previous_owner_id, event.new_owner_id
+    )
+
+
+def build_demo_services(clock: Clock | None = None) -> DemoServices:
+    clock = clock or SystemClock()
+    tables = build_demo_tables(clock.now())
+    ports = _LatePorts()
+    bus = EventBus()
+    bus.subscribe(CustomerOwnerChanged, cascade_customer_owner)
+    events = _DemoEvents(bus)
+    audit = AuditServiceImpl(tables.audit, clock)
+    directory = UserDirectoryImpl(tables.organization)
+    teams = TeamServiceImpl(tables.organization, directory)
+    pipeline = PipelineServiceImpl(tables.organization)
+    customers = CustomerServiceImpl(
+        tables.customers, tables.contacts, directory, audit, events, ports, clock
+    )
+    contacts = ContactServiceImpl(
+        tables.contacts, tables.customers, customers, directory, audit, ports, ports, clock
+    )
+    opportunities = OpportunityServiceImpl(
+        tables.opportunities, customers, contacts, pipeline, directory, audit, clock
+    )
+    leads = LeadServiceImpl(
+        tables.leads, directory, customers, contacts, opportunities, audit, clock
+    )
+    opportunities.connect_leads(leads)
+    ports.opportunities = opportunities
+    ports.leads = leads
+    related = RelatedRecords(leads, customers, contacts, opportunities)
+    tasks = TaskServiceImpl(tables.work, related, directory, audit, clock, None)
+    activities = ActivityServiceImpl(tables.work, related, directory, audit, tasks, clock)
+    reporting = ReportingServiceImpl(leads, opportunities, tasks, directory, teams, clock)
+    services = DemoServices(
+        tables=tables,
+        clock=clock,
+        directory=directory,
+        teams=teams,
+        pipeline=pipeline,
+        customers=customers,
+        contacts=contacts,
+        opportunities=opportunities,
+        leads=leads,
+        tasks=tasks,
+        activities=activities,
+        reporting=reporting,
+    )
+    events.container = services
+    return services
+
+
+def get_demo_services(request: Request) -> DemoServices:
+    services = getattr(request.app.state, "demo", None)
+    if not isinstance(services, DemoServices):
+        raise RuntimeError("Demo mode is not installed.")
+    return services
+
+
+async def demo_unit_of_work(request: Request) -> AsyncIterator[None]:
+    """All-or-nothing writes (LEAD-12): one write at a time; a failure restores every table."""
+    if request.method in _READ_METHODS:
+        yield
+        return
+    services = get_demo_services(request)
+    async with services.lock:
+        snapshot = services.tables.snapshot()
+        try:
+            yield
+        except BaseException:
+            services.tables.restore(snapshot)
+            raise
+
+
+def _service(name: str) -> Any:
+    def dependency(request: Request) -> Any:
+        return getattr(get_demo_services(request), name)
+
+    dependency.__name__ = f"get_demo_{name}"
+    return dependency
+
+
+# ---------------------------------------------------------------------------- /info
+class DemoActingUser(BaseModel):
+    id: UUID
+    full_name: str
+    role: str
+    permissions: list[str]
 
 
 class DemoInfo(BaseModel):
     mode: str
     storage: str
     authentication: str
-    acting_user: UserRef
+    data: str
+    organization: dict[str, str]
+    acting_user: DemoActingUser
 
 
-def get_demo_state(request: Request) -> DemoState:
-    state = getattr(request.app.state, "demo", None)
-    if not isinstance(state, DemoState):
-        raise RuntimeError("Demo mode is not installed.")
-    return state
-
-
-def get_demo_lead_service(request: Request) -> LeadService:
-    state = get_demo_state(request)
-    return LeadServiceImpl(state.leads, state.owners, SystemClock())
-
-
-def _demo_router() -> APIRouter:
+def _info_router() -> APIRouter:
     router = APIRouter()
 
     @router.get("/info", response_model=DataEnvelope[DemoInfo])
@@ -63,14 +242,21 @@ def _demo_router() -> APIRouter:
                 mode="demo",
                 storage="in-memory (lost on restart); no database",
                 authentication="none: every request acts as the fixed demo Org Admin",
-                acting_user=UserRef(id=ctx.user_id, full_name=DEMO_ADMIN.full_name),
+                data="fictional demo data; not real people or companies",
+                organization={
+                    "name": "G1 Demo Organization (fictional)",
+                    "currency": ctx.org.currency,
+                    "country": ctx.org.default_country,
+                    "timezone": str(ctx.timezone),
+                },
+                acting_user=DemoActingUser(
+                    id=ctx.user_id,
+                    full_name=DEMO_ADMIN.full_name,
+                    role=ctx.role.value if ctx.role else "none",
+                    permissions=sorted(p.value for p in ctx.permissions),
+                ),
             )
         )
-
-    @router.get("/users", response_model=DataEnvelope[list[UserRef]])
-    async def users(ctx: DemoContext, request: Request) -> DataEnvelope[list[UserRef]]:
-        owners = await get_demo_state(request).owners.assignable(ctx)
-        return DataEnvelope[list[UserRef]](data=list(owners))
 
     return router
 
@@ -78,8 +264,21 @@ def _demo_router() -> APIRouter:
 def install_demo(app: FastAPI, settings: Settings) -> None:
     if not settings.demo_mode or settings.is_production:
         return
-    app.state.demo = build_demo_state()
-    app.include_router(_demo_router(), prefix=DEMO_PREFIX, tags=["demo"])
-    app.include_router(
-        build_router(get_demo_context, get_demo_lead_service), prefix=DEMO_PREFIX, tags=["demo"]
+    app.state.demo = build_demo_services()
+    ctx = get_demo_context
+    routers = (
+        _info_router(),
+        organization_router(ctx, _service("directory"), _service("teams"), _service("pipeline")),
+        customers_router(ctx, _service("customers"), _service("contacts")),
+        sales_router(ctx, _service("opportunities")),
+        leads_router(ctx, _service("leads")),
+        work_router(ctx, _service("tasks"), _service("activities")),
+        reporting_router(ctx, _service("reporting")),
     )
+    for router in routers:
+        app.include_router(
+            router,
+            prefix=DEMO_PREFIX,
+            tags=["demo"],
+            dependencies=[Depends(demo_unit_of_work, scope="function")],
+        )

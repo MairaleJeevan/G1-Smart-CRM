@@ -87,7 +87,7 @@ type = "forbidden"
 source_modules = ["g1crm.shared"]
 forbidden_modules = ["g1crm.modules", "g1crm.api"]
 
-# C3 lists every CRM repository; only the organization repository exists so far.
+# C3 lists every CRM repository that exists.
 [[tool.importlinter.contracts]]
 name = "C3 (partial): the ai module never imports CRM repositories or ORM models"
 type = "forbidden"
@@ -95,6 +95,74 @@ source_modules = ["g1crm.modules.ai"]
 forbidden_modules = [
     "g1crm.modules.organization.repository",
     "g1crm.modules.leads.repository",
+    "g1crm.modules.customers.repository",
+    "g1crm.modules.sales.repository",
+    "g1crm.modules.work.repository",
+    "g1crm.modules.audit.repository",
+]
+
+# C1 (LLD 1.13): module order, top to bottom. A module may import only modules below it.
+# Partial: identity, notifications, dataio and platform do not exist yet.
+[[tool.importlinter.contracts]]
+name = "C1 (partial): module layers"
+type = "layers"
+layers = [
+    "g1crm.modules.ai",
+    "g1crm.modules.reporting",
+    "g1crm.modules.work",
+    "g1crm.modules.leads",
+    "g1crm.modules.sales",
+    "g1crm.modules.customers",
+    "g1crm.modules.organization",
+    "g1crm.modules.audit",
+]
+
+# C2 (LLD 1.14): other modules import only a module's public ``service`` package, never its
+# repository, domain, api or ``service.impl``. Indirect imports through that public package
+# are allowed (it re-exports domain value sets).
+[[tool.importlinter.contracts]]
+name = "C2 (partial): modules import other modules only through their service package"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "g1crm.modules.ai",
+    "g1crm.modules.reporting",
+    "g1crm.modules.work",
+    "g1crm.modules.leads",
+    "g1crm.modules.sales",
+]
+forbidden_modules = [
+    "g1crm.modules.organization.repository",
+    "g1crm.modules.organization.domain",
+    "g1crm.modules.organization.api",
+    "g1crm.modules.organization.service.impl",
+    "g1crm.modules.customers.repository",
+    "g1crm.modules.customers.domain",
+    "g1crm.modules.customers.api",
+    "g1crm.modules.customers.service.impl",
+    "g1crm.modules.audit.repository",
+    "g1crm.modules.audit.domain",
+    "g1crm.modules.audit.service.impl",
+]
+
+[[tool.importlinter.contracts]]
+name = "C2 (partial): upper modules never reach into leads, sales or work internals"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["g1crm.modules.ai", "g1crm.modules.reporting"]
+forbidden_modules = [
+    "g1crm.modules.leads.repository",
+    "g1crm.modules.leads.domain",
+    "g1crm.modules.leads.api",
+    "g1crm.modules.leads.service.impl",
+    "g1crm.modules.sales.repository",
+    "g1crm.modules.sales.domain",
+    "g1crm.modules.sales.api",
+    "g1crm.modules.sales.service.impl",
+    "g1crm.modules.work.repository",
+    "g1crm.modules.work.domain",
+    "g1crm.modules.work.api",
+    "g1crm.modules.work.service.impl",
 ]
 
 # C7 also covers ai.tools and ai.assistant and forbids ai.repository; added when they exist.
@@ -136,11 +204,19 @@ type = "forbidden"
 source_modules = ["g1crm.modules"]
 forbidden_modules = ["g1crm.api"]
 
-# C10 (LLD 1.14): inside a module, api → service → repository → domain. Partial: leads is the
-# only module with these layers; the others are added when they exist (jobs and handlers
-# join the top layer then).
+# C10 (LLD 1.14): inside a module, api → service → repository → domain. Layers in
+# parentheses may be absent (reporting has no repository; audit has no api). Jobs and
+# handlers join the top layer when they exist.
 [[tool.importlinter.contracts]]
 name = "C10 (partial): inside a module: api, service, repository, domain"
 type = "layers"
-containers = ["g1crm.modules.leads"]
-layers = ["api", "service", "repository", "domain"]
+containers = [
+    "g1crm.modules.leads",
+    "g1crm.modules.customers",
+    "g1crm.modules.sales",
+    "g1crm.modules.organization",
+    "g1crm.modules.work",
+    "g1crm.modules.reporting",
+    "g1crm.modules.audit",
+]
+layers = ["(api)", "service", "(repository)", "(domain)"]

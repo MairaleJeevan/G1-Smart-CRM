@@ -1,199 +1,343 @@
-"""LeadServiceImpl rules per role (FRD 4.1, LEAD-01/04/06/14, VIS-08, VIS-10). No database."""
+"""LeadServiceImpl rules per role (FRD 4.1, §6, LEAD-01 to 14, VIS-03/04/08/10). No database:
+the real demo wiring over in-memory tables, with a fixed clock."""
 
-from collections.abc import Mapping
-from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
-from g1crm.modules.leads.domain.status import LeadSource, LeadStatus
-from g1crm.modules.leads.repository.memory import InMemoryLeadRepository
-from g1crm.modules.leads.repository.port import LeadRecord
-from g1crm.modules.leads.service.dtos import LeadCreate, LeadFilter, UserRef
-from g1crm.modules.leads.service.impl import LeadServiceImpl
-from g1crm.shared.context import RequestContext, Role, ViewerScope
+from g1crm.api.demo import DemoServices
+from g1crm.api.demo_data import KARAN, PRIYA, RAHUL, demo_id, stage_id
+from g1crm.modules.customers.service import ContactCreate, CustomerCreate
+from g1crm.modules.leads.service import (
+    ContactAction,
+    ConversionContact,
+    ConversionCustomer,
+    ConversionOpportunity,
+    ConversionRequest,
+    CustomerAction,
+    LeadCreate,
+    LeadFilter,
+    LeadSource,
+    LeadStatus,
+    LeadUpdate,
+)
 from g1crm.shared.errors import (
     InvalidTransition,
     NotFound,
     PermissionDenied,
     RecordReadOnly,
+    StaleRecord,
     ValidationFailed,
 )
-from g1crm.shared.pagination import PageRequest
-from tests.factories import user_context
-
-ORG = uuid4()
-ADMIN, MANAGER, EXEC_A, EXEC_B, OUTSIDER = (uuid4() for _ in range(5))
-NAMES = {ADMIN: "Admin", MANAGER: "Manager", EXEC_A: "Exec A", EXEC_B: "Exec B", OUTSIDER: "Out"}
-NOW = datetime(2026, 12, 12, 10, tzinfo=UTC)
-
-
-class FixedClock:
-    def now(self) -> datetime:
-        return NOW
-
-
-class Directory:
-    def __init__(self, assignable: set[UUID]) -> None:
-        self._assignable = assignable
-
-    async def assignable(self, ctx: RequestContext) -> tuple[UserRef, ...]:
-        return tuple(UserRef(id=u, full_name=NAMES[u]) for u in self._assignable)
-
-    async def names(self, ctx: RequestContext, user_ids: frozenset[UUID]) -> Mapping[UUID, str]:
-        return {u: NAMES[u] for u in user_ids if u in NAMES}
-
-
-def record(owner: UUID | None, status: LeadStatus = LeadStatus.NEW) -> LeadRecord:
-    return LeadRecord(
-        organization_id=ORG,
-        id=uuid4(),
-        first_name="Jane",
-        last_name="Doe",
-        email="jane@example.com",
-        phone=None,
-        company_name="Acme",
-        source=LeadSource.WEBSITE,
-        status=status,
-        lost_reason=None,
-        owner_id=owner,
-        created_by=ADMIN,
-        created_at=NOW,
-        updated_at=NOW,
-    )
-
-
-def service(*records: LeadRecord) -> LeadServiceImpl:
-    return LeadServiceImpl(
-        InMemoryLeadRepository(records), Directory({ADMIN, MANAGER, EXEC_A, EXEC_B}), FixedClock()
-    )
-
-
-def ctx(role: Role, user: UUID, **kwargs: object) -> RequestContext:
-    return user_context(role, user_id=user, organization_id=ORG, **kwargs)  # type: ignore[arg-type]
-
-
-ADMIN_CTX = ctx(Role.ORG_ADMIN, ADMIN)
-MANAGER_CTX = ctx(Role.SALES_MANAGER, MANAGER, team_id=uuid4(), team_member_ids=frozenset({EXEC_A}))
-EXEC_A_CTX = ctx(Role.SALES_EXECUTIVE, EXEC_A)
-VIEWER_CTX = ctx(Role.VIEWER, uuid4(), viewer_scope=ViewerScope.ORGANIZATION)
-
-CREATE = LeadCreate(
-    first_name="Asha", last_name="Rao", email="asha@example.com", source=LeadSource.EVENT
+from g1crm.shared.pagination import PageRequest, SortDirection, SortSpec
+from tests.unit.crm.support import (
+    ADMIN_CTX,
+    MANAGER_CTX,
+    PRIYA_CTX,
+    RAHUL_CTX,
+    VIEWER_CTX,
+    WEST_MANAGER_CTX,
+    services,
 )
 
+ALL = PageRequest(page=1, page_size=100)
+NEWEST = SortSpec("created_at", SortDirection.DESC)
+LEAD_NEW_UNASSIGNED = demo_id("lead", 1)
+LEAD_PRIYA_NEW = demo_id("lead", 2)
+LEAD_RAHUL_NEW = demo_id("lead", 3)
+LEAD_KARAN_NEW = demo_id("lead", 4)
+LEAD_PRIYA_QUALIFIED = demo_id("lead", 10)
+LEAD_CONVERTED = demo_id("lead", 16)
+
+
+@pytest.fixture
+def s() -> DemoServices:
+    return services()
+
+
+def new_lead(**extra: object) -> LeadCreate:
+    data: dict[str, object] = {
+        "first_name": " Test ",
+        "last_name": "Lead",
+        "phone": "098765 43210",
+        "source": LeadSource.WEBSITE,
+    }
+    data.update(extra)
+    return LeadCreate.model_validate(data)
+
+
+async def ids(s: DemoServices, ctx: object, **filters: object) -> set[UUID]:
+    page = await s.leads.list(ctx, LeadFilter(**filters), ALL, NEWEST)  # type: ignore[arg-type]
+    return {lead.id for lead in page.items}
+
+
+# ---------------------------------------------------------------- create
+
 
 @pytest.mark.asyncio
-async def test_create_sets_new_creator_and_timestamps() -> None:
-    view = await service().create(ADMIN_CTX, CREATE)
-    assert view.status is LeadStatus.NEW and view.owner is None
-    assert view.created_at == NOW == view.updated_at
+async def test_create_defaults_owner_to_creator_and_normalizes_phone(s: DemoServices) -> None:
+    view, warnings = await s.leads.create(PRIYA_CTX, new_lead())
+
+    assert view.first_name == "Test"
+    assert view.owner is not None and view.owner.id == PRIYA
+    assert view.status is LeadStatus.NEW
+    assert view.phone_e164 == "+919876543210"
+    assert view.ai.status == "not_scored"
+    assert warnings == []
 
 
 @pytest.mark.asyncio
-async def test_create_needs_email_or_phone_and_permission() -> None:
-    no_contact = LeadCreate(first_name="A", last_name="B", source=LeadSource.OTHER)
-    with pytest.raises(ValidationFailed) as raised:
-        await service().create(ADMIN_CTX, no_contact)
-    assert raised.value.details[0].code == "email_or_phone_required"
+async def test_duplicate_phone_written_differently_is_a_warning(s: DemoServices) -> None:
+    await s.leads.create(ADMIN_CTX, new_lead(phone="+91 98765 43210"))
+
+    _, warnings = await s.leads.create(ADMIN_CTX, new_lead(phone="098765 43210"))
+
+    assert warnings[0].code == "possible_duplicate"
+    assert warnings[0].details is not None
+    assert warnings[0].details["visible_matches"][0]["matched_on"] == ["phone"]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_hidden_from_an_executive_is_only_counted(s: DemoServices) -> None:
+    await s.leads.create(RAHUL_CTX, new_lead(email="hidden@example.com", phone=None))
+
+    _, warnings = await s.leads.create(PRIYA_CTX, new_lead(email="HIDDEN@example.com", phone=None))
+
+    assert warnings[0].details == {"visible_matches": [], "hidden_match_count": 1}
+
+
+@pytest.mark.asyncio
+async def test_owner_choice_and_unassigned_creation_are_org_admin_only(s: DemoServices) -> None:
     with pytest.raises(PermissionDenied):
-        await service().create(VIEWER_CTX, CREATE)
+        await s.leads.create(PRIYA_CTX, new_lead(owner_id=RAHUL))
+
+    unassigned, _ = await s.leads.create(ADMIN_CTX, new_lead(owner_id=None))
+    chosen, _ = await s.leads.create(ADMIN_CTX, new_lead(owner_id=KARAN))
+
+    assert unassigned.owner is None
+    assert chosen.owner is not None and chosen.owner.id == KARAN
 
 
 @pytest.mark.asyncio
-async def test_create_with_owner_checks_the_owner() -> None:
-    view = await service().create(ADMIN_CTX, CREATE.model_copy(update={"owner_id": EXEC_B}))
-    assert view.owner == UserRef(id=EXEC_B, full_name="Exec B")
-    with pytest.raises(NotFound) as raised:
-        await service().create(ADMIN_CTX, CREATE.model_copy(update={"owner_id": OUTSIDER}))
-    assert raised.value.details[0].field == "body.owner_id"
+async def test_email_or_phone_is_required_and_viewer_cannot_create(s: DemoServices) -> None:
+    with pytest.raises(ValidationFailed) as error:
+        await s.leads.create(ADMIN_CTX, new_lead(phone=None))
+    assert error.value.details[0].code == "email_or_phone_required"
 
-
-@pytest.mark.asyncio
-async def test_invisible_is_not_found_before_any_permission_check() -> None:
-    others = record(EXEC_B)
-    svc = service(others)
-    for call in (
-        svc.get(EXEC_A_CTX, others.id),
-        svc.change_status(EXEC_A_CTX, others.id, LeadStatus.CONTACTED),
-        svc.assign(EXEC_A_CTX, others.id, EXEC_A),
-    ):
-        with pytest.raises(NotFound):
-            await call
-
-
-@pytest.mark.asyncio
-async def test_list_filters_by_status_within_visibility() -> None:
-    mine_new, mine_lost = record(EXEC_A), record(EXEC_A, LeadStatus.LOST)
-    others = record(EXEC_B)
-    svc = service(mine_new, mine_lost, others, record(None))
-    page = await svc.list(
-        EXEC_A_CTX, LeadFilter(statuses=frozenset({LeadStatus.NEW})), PageRequest()
-    )
-    assert {s.id for s in page.items} >= {mine_new.id}
-    assert others.id not in {s.id for s in page.items}
-    assert all(s.status is LeadStatus.NEW for s in page.items)
-    assert page.total_items == 2  # own new lead + the unassigned one
-
-
-@pytest.mark.asyncio
-async def test_status_change_rules() -> None:
-    lead = record(EXEC_A)
-    svc = service(lead)
-    view = await svc.change_status(EXEC_A_CTX, lead.id, LeadStatus.CONTACTED)
-    assert view.status is LeadStatus.CONTACTED and view.updated_at == NOW
-    with pytest.raises(InvalidTransition):
-        await svc.change_status(EXEC_A_CTX, lead.id, LeadStatus.CONVERTED)
-    lost = await svc.change_status(ADMIN_CTX, lead.id, LeadStatus.LOST, "Budget cut")
-    assert lost.lost_reason == "Budget cut"
-    reopened = await svc.change_status(ADMIN_CTX, lead.id, LeadStatus.CONTACTED, "ignored")
-    assert reopened.lost_reason is None
-
-
-@pytest.mark.asyncio
-async def test_executives_edit_only_their_own_leads_and_viewers_never() -> None:
-    unassigned = record(None)
-    svc = service(unassigned)
     with pytest.raises(PermissionDenied):
-        await svc.change_status(EXEC_A_CTX, unassigned.id, LeadStatus.CONTACTED)
-    with pytest.raises(PermissionDenied):
-        await svc.change_status(VIEWER_CTX, unassigned.id, LeadStatus.CONTACTED)
+        await s.leads.create(VIEWER_CTX, new_lead())
+
+
+# ---------------------------------------------------------------- visibility
 
 
 @pytest.mark.asyncio
-async def test_assignment_scopes_lead_04() -> None:
-    unassigned, teams = record(None), record(EXEC_A)
-    svc = service(unassigned, teams)
-    # Executive: claim an unassigned lead only.
-    with pytest.raises(PermissionDenied):
-        await svc.assign(EXEC_A_CTX, unassigned.id, EXEC_B)
-    claimed = await svc.assign(EXEC_A_CTX, unassigned.id, EXEC_A)
-    assert claimed.owner is not None and claimed.owner.id == EXEC_A
-    # Manager: within the team only; outside the team is not found on body.owner_id.
+async def test_executive_sees_own_and_unassigned_leads_only(s: DemoServices) -> None:
+    visible = await ids(s, PRIYA_CTX)
+
+    assert {LEAD_PRIYA_NEW, LEAD_NEW_UNASSIGNED} <= visible
+    assert LEAD_RAHUL_NEW not in visible
     with pytest.raises(NotFound):
-        await svc.assign(MANAGER_CTX, teams.id, EXEC_B)
-    moved = await svc.assign(MANAGER_CTX, teams.id, MANAGER)
-    assert moved.owner is not None and moved.owner.id == MANAGER
-    # Org Admin: anyone assignable; unassign with null.
-    assert (await svc.assign(ADMIN_CTX, teams.id, None)).owner is None
+        await s.leads.get(PRIYA_CTX, LEAD_RAHUL_NEW)  # VIS-08: not found, not forbidden
 
 
 @pytest.mark.asyncio
-async def test_a_converted_lead_is_read_only() -> None:
-    converted = record(EXEC_A, LeadStatus.CONVERTED)
-    svc = service(converted)
-    with pytest.raises(RecordReadOnly):
-        await svc.assign(ADMIN_CTX, converted.id, EXEC_B)
-    with pytest.raises(RecordReadOnly):
-        await svc.change_status(ADMIN_CTX, converted.id, LeadStatus.CONTACTED)
+async def test_manager_sees_the_team_but_not_the_other_team(s: DemoServices) -> None:
+    visible = await ids(s, MANAGER_CTX)
+
+    assert {LEAD_PRIYA_NEW, LEAD_RAHUL_NEW, LEAD_NEW_UNASSIGNED} <= visible
+    assert LEAD_KARAN_NEW not in visible
+    assert LEAD_KARAN_NEW in await ids(s, WEST_MANAGER_CTX)
 
 
 @pytest.mark.asyncio
-async def test_status_counts_follow_visibility() -> None:
-    svc = service(
-        record(EXEC_A), record(EXEC_A, LeadStatus.QUALIFIED), record(EXEC_B, LeadStatus.CONVERTED)
+async def test_filters_search_and_sort(s: DemoServices) -> None:
+    unassigned = await ids(s, ADMIN_CTX, unassigned=True)
+    website = await ids(s, ADMIN_CTX, sources=frozenset({LeadSource.WEBSITE}))
+    found = await ids(s, ADMIN_CTX, q="bans")
+    page = await s.leads.list(ADMIN_CTX, LeadFilter(), ALL, SortSpec("name"))
+
+    assert LEAD_NEW_UNASSIGNED in unassigned and LEAD_PRIYA_NEW not in unassigned
+    assert LEAD_NEW_UNASSIGNED in website
+    assert found == {LEAD_NEW_UNASSIGNED}  # "Bansal Motors": start of a word
+    last_names = [lead.last_name.lower() for lead in page.items]
+    assert last_names == sorted(last_names)
+
+
+# ---------------------------------------------------------------- edit, status, assign
+
+
+@pytest.mark.asyncio
+async def test_update_checks_freshness_and_audits(s: DemoServices) -> None:
+    lead = await s.leads.get(PRIYA_CTX, LEAD_PRIYA_NEW)
+    stale = lead.updated_at.replace(year=2000)
+
+    with pytest.raises(StaleRecord) as error:
+        await s.leads.update(
+            PRIYA_CTX, lead.id, LeadUpdate(job_title="CTO", expected_updated_at=stale), stale
+        )
+    assert error.value.details[0].field == "body.expected_updated_at"
+    data = LeadUpdate(job_title="CTO", expected_updated_at=lead.updated_at)
+    updated, _ = await s.leads.update(PRIYA_CTX, lead.id, data, lead.updated_at)
+    history = await s.leads.history(PRIYA_CTX, lead.id)
+
+    assert updated.job_title == "CTO"
+    assert history[0].changes[0].field == "job_title"
+    assert history[0].changes[0].new == "CTO"
+
+
+@pytest.mark.asyncio
+async def test_executive_cannot_edit_a_lead_they_do_not_own(s: DemoServices) -> None:
+    lead = await s.leads.get(MANAGER_CTX, LEAD_RAHUL_NEW)
+    unassigned = await s.leads.get(PRIYA_CTX, LEAD_NEW_UNASSIGNED)
+
+    with pytest.raises(PermissionDenied):
+        await s.leads.update(
+            PRIYA_CTX,
+            unassigned.id,
+            LeadUpdate(notes="x", expected_updated_at=unassigned.updated_at),
+            unassigned.updated_at,
+        )
+    edited, _ = await s.leads.update(
+        MANAGER_CTX,
+        lead.id,
+        LeadUpdate(notes="ok", expected_updated_at=lead.updated_at),
+        lead.updated_at,
     )
-    admin = await svc.status_counts(ADMIN_CTX)
-    assert (admin.total, admin.new, admin.qualified, admin.converted) == (3, 1, 1, 1)
-    executive = await svc.status_counts(EXEC_A_CTX)
-    assert (executive.total, executive.converted) == (2, 0)
+    assert edited.notes == "ok"
+
+
+@pytest.mark.asyncio
+async def test_status_lifecycle(s: DemoServices) -> None:
+    lead = await s.leads.get(PRIYA_CTX, LEAD_PRIYA_NEW)
+
+    with pytest.raises(InvalidTransition):
+        await s.leads.change_status(PRIYA_CTX, lead.id, LeadStatus.QUALIFIED, None, lead.updated_at)
+    with pytest.raises(ValidationFailed):
+        await s.leads.change_status(PRIYA_CTX, lead.id, LeadStatus.LOST, None, lead.updated_at)
+    contacted = await s.leads.change_status(
+        PRIYA_CTX, lead.id, LeadStatus.CONTACTED, None, lead.updated_at
+    )
+    assert contacted.status is LeadStatus.CONTACTED
+    with pytest.raises(RecordReadOnly):
+        converted = await s.leads.get(ADMIN_CTX, LEAD_CONVERTED)
+        await s.leads.change_status(
+            ADMIN_CTX, converted.id, LeadStatus.CONTACTED, None, converted.updated_at
+        )
+
+
+@pytest.mark.asyncio
+async def test_assignment_rules(s: DemoServices) -> None:
+    unassigned = await s.leads.get(PRIYA_CTX, LEAD_NEW_UNASSIGNED)
+    claimed = await s.leads.assign(PRIYA_CTX, unassigned.id, PRIYA, unassigned.updated_at)
+    assert claimed.owner is not None and claimed.owner.id == PRIYA
+
+    with pytest.raises(PermissionDenied):  # Executives only claim unassigned leads
+        await s.leads.assign(PRIYA_CTX, claimed.id, RAHUL, claimed.updated_at)
+    with pytest.raises(NotFound) as outside:  # Manager: own team only (VIS-10)
+        await s.leads.assign(MANAGER_CTX, claimed.id, KARAN, claimed.updated_at)
+    assert outside.value.details[0].field == "body.owner_id"
+    with pytest.raises(PermissionDenied):  # unassigning is Org Admin only (D3-21)
+        await s.leads.assign(MANAGER_CTX, claimed.id, None, claimed.updated_at)
+    moved = await s.leads.assign(MANAGER_CTX, claimed.id, RAHUL, claimed.updated_at)
+    assert moved.owner is not None and moved.owner.id == RAHUL
+
+
+# ---------------------------------------------------------------- conversion
+
+
+def conversion(
+    expected: object, customer: ConversionCustomer, *, deal: bool = True
+) -> ConversionRequest:
+    return ConversionRequest.model_validate(
+        {
+            "customer": customer,
+            "contact": ConversionContact(
+                action=ContactAction.CREATE,
+                new=ContactCreate(
+                    first_name="Tanvi", last_name="Jain", email="tanvi.new@example.com"
+                ),
+            ),
+            "opportunity": ConversionOpportunity(
+                create=deal,
+                name="Fabric ERP" if deal else None,
+                value=Decimal("250000") if deal else None,
+                stage_id=stage_id("Proposal") if deal else None,
+                expected_close_date=None if not deal else expected.date(),  # type: ignore[attr-defined]
+            ),
+            "expected_updated_at": expected,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_only_a_qualified_lead_converts(s: DemoServices) -> None:
+    lead = await s.leads.get(PRIYA_CTX, LEAD_PRIYA_NEW)
+    request = conversion(lead.updated_at, ConversionCustomer(action=CustomerAction.NONE))
+
+    with pytest.raises(InvalidTransition):
+        await s.leads.convert(PRIYA_CTX, lead.id, request)
+
+
+@pytest.mark.asyncio
+async def test_conversion_creates_records_owned_by_the_lead_owner(s: DemoServices) -> None:
+    lead = await s.leads.get(ADMIN_CTX, LEAD_PRIYA_QUALIFIED)
+    request = conversion(
+        lead.updated_at,
+        ConversionCustomer(
+            action=CustomerAction.CREATE, new=CustomerCreate(name="Jain Fabrics (demo)")
+        ),
+    )
+
+    result = await s.leads.convert(ADMIN_CTX, lead.id, request)
+
+    assert result.lead.status is LeadStatus.CONVERTED
+    assert result.customer is not None and result.opportunity is not None
+    customer = await s.customers.get(ADMIN_CTX, result.customer.id)
+    contact = await s.contacts.get(ADMIN_CTX, result.contact.id)
+    deal = await s.opportunities.get(ADMIN_CTX, result.opportunity.id)
+    assert customer.owner.id == contact.owner.id == deal.owner.id == PRIYA  # LEAD-13
+    assert contact.customer is not None and contact.customer.id == customer.id
+    assert deal.associated_lead is not None and deal.associated_lead.id == lead.id
+    assert result.lead.conversion.opportunity is not None
+    assert result.lead.allowed_actions == ["archive"]  # read-only (LEAD-14)
+
+
+@pytest.mark.asyncio
+async def test_individual_buyer_conversion_has_no_customer(s: DemoServices) -> None:
+    lead = await s.leads.get(ADMIN_CTX, LEAD_PRIYA_QUALIFIED)
+    request = conversion(lead.updated_at, ConversionCustomer(action=CustomerAction.NONE))
+
+    result = await s.leads.convert(ADMIN_CTX, lead.id, request)
+
+    assert result.customer is None
+    contact = await s.contacts.get(ADMIN_CTX, result.contact.id)
+    assert contact.customer is None
+    assert result.opportunity is not None
+
+
+# ---------------------------------------------------------------- archive, metrics
+
+
+@pytest.mark.asyncio
+async def test_archive_hides_the_lead_and_needs_the_permission(s: DemoServices) -> None:
+    with pytest.raises(PermissionDenied):
+        await s.leads.archive(PRIYA_CTX, LEAD_PRIYA_NEW)
+
+    await s.leads.archive(MANAGER_CTX, LEAD_PRIYA_NEW)
+
+    assert LEAD_PRIYA_NEW not in await ids(s, ADMIN_CTX)
+    with pytest.raises(NotFound):
+        await s.leads.get(PRIYA_CTX, LEAD_PRIYA_NEW)  # D3-20
+    restored = await s.leads.restore(ADMIN_CTX, LEAD_PRIYA_NEW)
+    assert not restored.archived
+
+
+@pytest.mark.asyncio
+async def test_status_counts_match_the_list(s: DemoServices) -> None:
+    counts = await s.leads.status_counts(ADMIN_CTX)
+    page = await s.leads.list(ADMIN_CTX, LeadFilter(), ALL, NEWEST)
+
+    assert counts.total == page.total_items == 24
+    assert counts.converted == sum(1 for lead in page.items if lead.status is LeadStatus.CONVERTED)

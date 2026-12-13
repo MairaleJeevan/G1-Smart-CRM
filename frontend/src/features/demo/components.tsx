@@ -6,35 +6,6 @@ import { Button } from '@/components/ui/button'
 import { ApiError, CLIENT_ERROR_CODES } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 
-import type { LeadStatus } from './api'
-import { STATUS_LABELS } from './labels'
-
-/*
- * Status badges always show the status name: colour is never the only cue (UI-07).
- * Each pair (Tailwind *-50 background, *-800 text) is above 7:1 contrast.
- */
-const STATUS_STYLES: Readonly<Record<LeadStatus, string>> = {
-  new: 'bg-blue-50 text-blue-800 ring-blue-200',
-  contacted: 'bg-violet-50 text-violet-800 ring-violet-200',
-  qualified: 'bg-amber-50 text-amber-800 ring-amber-200',
-  unqualified: 'bg-slate-100 text-slate-700 ring-slate-200',
-  lost: 'bg-red-50 text-red-800 ring-red-200',
-  converted: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
-}
-
-export function StatusBadge({ status }: { readonly status: LeadStatus }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset',
-        STATUS_STYLES[status],
-      )}
-    >
-      {STATUS_LABELS[status]}
-    </span>
-  )
-}
-
 /** Shown on every page: this is a demo, not a production system. */
 export function DemoBanner() {
   return (

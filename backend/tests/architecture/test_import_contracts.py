@@ -23,6 +23,10 @@ SOURCE_ROOT = BACKEND / "src"
 EXPECTED_CONTRACT_NAMES = (
     "C4 (partial): shared is the kernel and imports no module and no composition root",
     "C3 (partial): the ai module never imports CRM repositories or ORM models",
+    # Complete CRM demo: module layers and public packages.
+    "C1 (partial): module layers",
+    "C2 (partial): modules import other modules only through their service package",
+    "C2 (partial): upper modules never reach into leads, sales or work internals",
     "C7 (partial): AI context builders reach data only through module services",
     # F1 (R-8, mandatory): the ContextFactory boundary.
     "R-8: only api.deps and worker.runner import the ContextFactory module",

@@ -4,15 +4,13 @@ import { describe, expect, it } from 'vitest'
 
 import { renderApp } from '@/test/render-app'
 
-import { DEMO_SCREEN_PAGES } from './routes'
+import { SCREEN_PAGES } from './routes'
 import { SCREENS } from './screens'
 
 /** The real route table; API calls fail as if the backend were down (see render-app). */
 function renderAt(path: string) {
   return renderApp(path).router
 }
-
-const PLACEHOLDER_SCREENS = SCREENS.filter((s) => !(s.id in DEMO_SCREEN_PAGES))
 
 describe('routes', () => {
   it('redirects / to the dashboard', async () => {
@@ -22,20 +20,20 @@ describe('routes', () => {
     expect(router.state.location.pathname).toBe('/dashboard')
   })
 
-  it('serves Dashboard and Leads from the demo, and nothing else', () => {
-    expect(Object.keys(DEMO_SCREEN_PAGES).sort()).toEqual(['dashboard', 'leads'])
+  it('gives every navigation screen a real page (no placeholders)', () => {
+    expect(Object.keys(SCREEN_PAGES).sort()).toEqual(SCREENS.map((s) => s.id).sort())
   })
 
-  it.each(PLACEHOLDER_SCREENS.map((s) => [s.path, s.title] as const))(
-    '%s shows a "not available yet" page and no records',
+  it.each(SCREENS.map((s) => [s.path, s.title] as const))(
+    '%s renders its page and an error state when the backend is down',
     async (path, title) => {
       renderAt(path)
 
       expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible()
       expect(
-        screen.getByRole('heading', { name: 'This screen is not available yet' }),
-      ).toBeVisible()
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+        (await screen.findAllByRole('heading', { name: 'The demo backend could not be reached' }))
+          .length,
+      ).toBeGreaterThan(0)
     },
   )
 
@@ -60,10 +58,10 @@ describe('AppShell', () => {
   })
 
   it('marks the current page in the navigation', async () => {
-    renderAt('/customers')
+    renderAt('/companies')
 
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Customers' })).toHaveAttribute(
+    expect(within(nav).getByRole('link', { name: 'Companies' })).toHaveAttribute(
       'aria-current',
       'page',
     )
@@ -83,7 +81,7 @@ describe('AppShell', () => {
   })
 
   it('labels the application as Demo Mode on every page', async () => {
-    renderAt('/customers')
+    renderAt('/companies')
 
     const banner = await screen.findByRole('note', { name: 'Demo mode' })
     expect(banner).toHaveTextContent(/Not production-ready/)

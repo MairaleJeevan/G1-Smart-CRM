@@ -5,14 +5,13 @@ VIS-05): organization first, then the scope kind, owners and unassigned leads. D
 when the process stops. It must never be wired outside demo mode.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator
 from uuid import UUID
 
-from g1crm.modules.leads.domain.status import LeadStatus
-from g1crm.modules.leads.repository.port import LeadRecord
+from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.shared.db.scoped import ScopeViolation
 from g1crm.shared.errors import PermissionDenied
-from g1crm.shared.pagination import PageRequest
+from g1crm.shared.inmemory import InMemoryTable
 from g1crm.shared.visibility import ScopeKind, VisibilityScope
 
 
@@ -32,9 +31,7 @@ def is_visible(scope: VisibilityScope, record: LeadRecord) -> bool:
 
 class InMemoryLeadRepository:
     def __init__(self, records: Iterable[LeadRecord] = ()) -> None:
-        self._records: dict[tuple[UUID, UUID], LeadRecord] = {}
-        for record in records:
-            self._records[(record.organization_id, record.id)] = record
+        self.table: InMemoryTable[LeadRecord] = InMemoryTable(records)
 
     def _writable(self, scope: VisibilityScope, record: LeadRecord) -> None:
         if scope.read_only:
@@ -42,41 +39,27 @@ class InMemoryLeadRepository:
         if record.organization_id != scope.organization_id:
             raise ScopeViolation("The lead belongs to another organization.")
 
-    async def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
-        record = self._records.get((scope.organization_id, lead_id))
+    def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
+        record = self.table.get(scope.organization_id, lead_id)
         return record if record is not None and is_visible(scope, record) else None
 
-    async def find_page(
-        self, scope: VisibilityScope, statuses: frozenset[LeadStatus], page: PageRequest
-    ) -> tuple[Sequence[LeadRecord], int]:
-        matching = [
-            record
-            for record in self._records.values()
-            if is_visible(scope, record) and (not statuses or record.status in statuses)
-        ]
-        matching.sort(key=lambda r: (r.created_at, r.id), reverse=True)
-        return matching[page.offset : page.offset + page.limit], len(matching)
+    def visible(self, scope: VisibilityScope) -> Iterator[LeadRecord]:
+        return (r for r in self.table.rows(scope.organization_id) if is_visible(scope, r))
 
-    async def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
-        self._writable(scope, record)
-        key = (record.organization_id, record.id)
-        if key in self._records:
-            raise ScopeViolation("A lead with this ID already exists.")
-        self._records[key] = record
-        return record
+    def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None:
+        return self.table.get(organization_id, lead_id)
 
-    async def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
+    def all_rows(self, organization_id: UUID) -> Iterator[LeadRecord]:
+        return self.table.rows(organization_id)
+
+    def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
         self._writable(scope, record)
-        key = (record.organization_id, record.id)
-        current = self._records.get(key)
-        if current is None or not is_visible(scope, current):
+        return self.table.insert(record)
+
+    def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
+        """Replace a lead visible in ``scope``. A changed owner may leave the scope: the
+        check is on the stored lead, so an assignment out of the caller's scope is saved."""
+        self._writable(scope, record)
+        if self.get(scope, record.id) is None:
             raise ScopeViolation("Only a visible, existing lead can be saved.")
-        self._records[key] = record
-        return record
-
-    async def count_by_status(self, scope: VisibilityScope) -> Mapping[LeadStatus, int]:
-        counts = dict.fromkeys(LeadStatus, 0)
-        for record in self._records.values():
-            if is_visible(scope, record):
-                counts[record.status] += 1
-        return counts
+        return self.table.replace(record)

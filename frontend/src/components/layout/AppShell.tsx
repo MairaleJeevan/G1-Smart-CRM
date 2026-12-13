@@ -12,6 +12,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 
+import { ToastProvider } from '@/features/crm/ui/Toaster'
 import { DemoBanner } from '@/features/demo/components'
 
 import { Brand } from './Brand'
@@ -22,76 +23,80 @@ const MAIN_CONTENT_ID = 'main-content'
 
 /**
  * Organization workspace layout: navy sidebar from the `lg` breakpoint, a top bar with a
- * menu sheet below it. The top bar has no user menu, search (UI-04) or notifications yet:
- * each needs an authenticated session (LLD Section 4). The Demo Mode banner sits above
+ * menu sheet below it. No user menu or notifications: each needs an authenticated session
+ * (LLD Section 4). Notifications of saves and errors appear as toasts (ToastProvider). The Demo Mode banner sits above
  * every page: the data comes from the backend demo endpoints, in memory, with no sign-in.
  */
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false)
 
   return (
-    <div className="min-h-dvh bg-background">
-      <a
-        href={`#${MAIN_CONTENT_ID}`}
-        className="sr-only z-50 rounded-md bg-card px-4 py-2 text-sm font-medium text-foreground shadow-raised focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Skip to main content
-      </a>
+    <ToastProvider>
+      <div className="min-h-dvh bg-background">
+        <a
+          href={`#${MAIN_CONTENT_ID}`}
+          className="sr-only z-50 rounded-md bg-card px-4 py-2 text-sm font-medium text-foreground shadow-raised focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Skip to main content
+        </a>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
-        <div className="px-5 pt-6 pb-8">
-          <Brand />
-        </div>
-        <div className="flex-1 overflow-y-auto px-3">
-          <SidebarNav />
-        </div>
-        <div className="p-4">
-          <EnvironmentNotice />
-        </div>
-      </aside>
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
+          <div className="px-5 pt-6 pb-8">
+            <Brand />
+          </div>
+          <div className="flex-1 overflow-y-auto px-3">
+            <SidebarNav />
+          </div>
+          <div className="p-4">
+            <EnvironmentNotice />
+          </div>
+        </aside>
 
-      <div className="flex min-h-dvh flex-col lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6 lg:hidden">
-          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open navigation menu">
-                <Menu aria-hidden="true" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent
-              side="left"
-              className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-white"
-            >
-              <SheetHeader className="px-5 pt-6 pb-6">
-                <SheetTitle className="sr-only">Navigation</SheetTitle>
-                <SheetDescription className="sr-only">
-                  Main navigation of G1 Smart CRM
-                </SheetDescription>
-                <Brand />
-              </SheetHeader>
-              <div className="flex-1 overflow-y-auto px-3">
-                <SidebarNav
-                  onNavigate={() => {
-                    setMenuOpen(false)
-                  }}
-                />
-              </div>
-              <div className="p-4">
-                <EnvironmentNotice />
-              </div>
-            </SheetContent>
-          </Sheet>
-          <span className="text-sm font-semibold tracking-tight text-foreground">G1 Smart CRM</span>
-          <span className="ml-auto rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-            Demo
-          </span>
-        </header>
+        <div className="flex min-h-dvh flex-col lg:pl-64">
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6 lg:hidden">
+            <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label="Open navigation menu">
+                  <Menu aria-hidden="true" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent
+                side="left"
+                className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-white"
+              >
+                <SheetHeader className="px-5 pt-6 pb-6">
+                  <SheetTitle className="sr-only">Navigation</SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Main navigation of G1 Smart CRM
+                  </SheetDescription>
+                  <Brand />
+                </SheetHeader>
+                <div className="flex-1 overflow-y-auto px-3">
+                  <SidebarNav
+                    onNavigate={() => {
+                      setMenuOpen(false)
+                    }}
+                  />
+                </div>
+                <div className="p-4">
+                  <EnvironmentNotice />
+                </div>
+              </SheetContent>
+            </Sheet>
+            <span className="text-sm font-semibold tracking-tight text-foreground">
+              G1 Smart CRM
+            </span>
+            <span className="ml-auto rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+              Demo
+            </span>
+          </header>
 
-        <DemoBanner />
-        <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
-          <Outlet />
-        </main>
+          <DemoBanner />
+          <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
+            <Outlet />
+          </main>
+        </div>
       </div>
-    </div>
+    </ToastProvider>
   )
 }

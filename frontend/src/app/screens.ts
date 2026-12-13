@@ -1,33 +1,31 @@
 /**
  * The organization workspace screens of FRD §17.1 that appear in the main navigation,
- * with the approved sources they are built from and what they are still waiting for.
+ * with the approved sources they are built from.
  *
- * None of these screens is implemented in UI Step 1: every one of them reads or writes
- * CRM data, and every CRM endpoint needs an authenticated session (LLD 3.5.2), whose
- * client design is LLD Section 4 (draft, not approved). The registry drives the
- * navigation and the "not available yet" pages, so nothing pretends to work.
+ * DEMO MODE: every screen here runs against the backend demo endpoints
+ * (`/demo/api/v1`, fictional in-memory data, one fixed demo Org Admin, no sign-in).
+ * Production use still waits for an authenticated session (LLD Section 4, draft) and
+ * the frontend architecture (LLD Section 7): `waitingFor` records that.
  *
  * Not listed here on purpose:
- * - Account flows (sign up, log in, MFA, verify email, password reset, accept
- *   invitation): public layout, blocked by LLD Section 4.
- * - Notifications panel and AI assistant panel: panels in the top bar, not pages.
- * - Platform console: Super Admin principal, its own shell (PLAT-06), LLD Section 4 (MFA).
+ * - Account flows (sign up, log in, MFA, password reset, invitations): need LLD Section 4.
+ * - CSV import (FRD §10) and the own profile: not part of the demo (no background jobs,
+ *   no sign-in). Notifications and the AI assistant: not in the demo.
+ * - Platform console: Super Admin principal, its own shell (PLAT-06).
  *
- * UI-01 (actions the user may not perform are hidden) will filter this list by the
- * `permissions` of `MeView` (LLD 3.8.1) once a session exists. `audience` records the
- * LLD 3.5.4 rule for that work; it is documentation, not an access check.
+ * UI "Companies" are LLD customers and UI "Deals" are LLD opportunities. `audience`
+ * records the LLD 3.5.4 rule; it is documentation, not an access check (the API decides).
  */
 import {
   Building2,
+  CalendarClock,
   ChartColumn,
   Contact,
-  FileUp,
   Handshake,
   LayoutDashboard,
   ListChecks,
   Settings,
   Target,
-  UserRound,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -65,7 +63,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
     path: '/dashboard',
     group: 'workspace',
     icon: LayoutDashboard,
-    summary: 'Sales metrics for the scope the user may see.',
+    summary: 'Sales metrics, pipeline, lead status, upcoming closes, tasks and recent activity.',
     requirements: 'FRD §9 (DASH)',
     apiContract: 'LLD 3.8.13',
     audience: 'All organization roles: organization, team, own or viewer scope',
@@ -84,12 +82,12 @@ export const SCREENS: readonly ScreenDefinition[] = [
     waitingFor: base,
   },
   {
-    id: 'customers',
-    title: 'Customers',
-    path: '/customers',
+    id: 'companies',
+    title: 'Companies',
+    path: '/companies',
     group: 'workspace',
     icon: Building2,
-    summary: 'Customers list and customer detail.',
+    summary: 'Companies (customers) list and company detail.',
     requirements: 'FRD §7.2 (CUST)',
     apiContract: 'LLD 3.8.8',
     audience: 'All organization roles, within their visibility',
@@ -108,12 +106,12 @@ export const SCREENS: readonly ScreenDefinition[] = [
     waitingFor: base,
   },
   {
-    id: 'opportunities',
-    title: 'Opportunities',
-    path: '/opportunities',
+    id: 'deals',
+    title: 'Deals',
+    path: '/deals',
     group: 'workspace',
     icon: Handshake,
-    summary: 'Opportunities list, pipeline (Kanban) and opportunity detail.',
+    summary: 'Deals (opportunities): pipeline board, list and deal detail.',
     requirements: 'FRD §7.1, §7.3 (OPP)',
     apiContract: 'LLD 3.8.6, 3.8.10',
     audience: 'All organization roles, within their visibility',
@@ -132,52 +130,39 @@ export const SCREENS: readonly ScreenDefinition[] = [
     waitingFor: base,
   },
   {
+    id: 'activities',
+    title: 'Activities',
+    path: '/activities',
+    group: 'workspace',
+    icon: CalendarClock,
+    summary: 'Recent calls, meetings, emails and notes across records.',
+    requirements: 'FRD §8.2 (ACT)',
+    apiContract: 'LLD 3.8.12',
+    audience: 'All organization roles, within their visibility',
+    waitingFor: base,
+  },
+  {
     id: 'reports',
     title: 'Reports',
     path: '/reports',
     group: 'workspace',
     icon: ChartColumn,
-    summary: 'Sales performance report.',
+    summary: 'Sales and team performance, lead sources and conversion, pipeline and won/lost.',
     requirements: 'FRD §9.2 (DASH-10)',
     apiContract: 'LLD 3.8.13',
     audience: 'Org Admin (organization), Sales Manager (team): report.performance',
     waitingFor: base,
   },
   {
-    id: 'imports',
-    title: 'Import',
-    path: '/imports',
-    group: 'workspace',
-    icon: FileUp,
-    summary: 'CSV import wizard.',
-    requirements: 'FRD §10 (IMP)',
-    apiContract: 'LLD 3.8.15',
-    audience: 'Org Admin; Sales Manager (team scope): data.import',
-    waitingFor: [...base, 'LLD Section 5: background jobs (not started)'],
-  },
-  {
-    id: 'settings',
-    title: 'Settings',
-    path: '/settings',
+    id: 'team',
+    title: 'Team & settings',
+    path: '/team',
     group: 'organization',
     icon: Settings,
-    summary:
-      'Organization, users, teams, pipeline stages, AI settings and usage, AI log, audit trail and organization closure.',
-    requirements: 'FRD §5.2 (ORG), §12 (AUD), §13 (AI)',
-    apiContract: 'LLD 3.8.3 to 3.8.6, 3.8.16, 3.8.20',
-    audience: 'Org Admin: org.administer, audit.view',
-    waitingFor: [...base, 'LLD Section 6: AI design (not started), for the AI settings'],
-  },
-  {
-    id: 'profile',
-    title: 'Profile',
-    path: '/profile',
-    group: 'organization',
-    icon: UserRound,
-    summary: 'Own name, time zone, password and email address.',
-    requirements: 'FRD AUTH-11, AUTH-13',
-    apiContract: 'LLD 3.8.1 (AUTH-API-11), 3.8.2',
-    audience: 'All organization roles, Viewer included',
+    summary: 'Users, teams and pipeline stages of the demo organization (read-only).',
+    requirements: 'FRD §5.2 (ORG)',
+    apiContract: 'LLD 3.8.4, 3.8.5, 3.8.6',
+    audience: 'All organization roles (read); management needs org.administer',
     waitingFor: base,
   },
 ]

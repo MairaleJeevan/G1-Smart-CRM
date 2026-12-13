@@ -1,28 +1,5 @@
-"""HTTP response envelopes (LLD 3.3.2): ``data`` always, ``meta`` on paged lists, ``warnings``."""
+"""HTTP response envelopes (LLD 3.3.2). Shared by every module: see ``g1crm.shared.envelopes``."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from g1crm.shared.envelopes import DataEnvelope, PagedEnvelope, PageMeta, Warning
 
-
-class Warning(BaseModel):  # the LLD 3.3.4 shape name
-    code: str
-    message: str
-
-
-class PageMeta(BaseModel):
-    page: int
-    page_size: int
-    total_items: int
-    total_pages: int
-
-
-class DataEnvelope[T](BaseModel):
-    model_config = ConfigDict(frozen=True)
-    data: T
-    warnings: list[Warning] = Field(default_factory=list)
-
-
-class PagedEnvelope[T](BaseModel):
-    model_config = ConfigDict(frozen=True)
-    data: list[T]
-    meta: PageMeta
-    warnings: list[Warning] = Field(default_factory=list)
+__all__ = ["DataEnvelope", "PageMeta", "PagedEnvelope", "Warning"]

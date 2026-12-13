@@ -6,12 +6,11 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from g1crm.modules.leads.domain.status import LeadSource, LeadStatus
+from g1crm.modules.leads.domain.records import LeadRecord
+from g1crm.modules.leads.domain.status import DecisionMaker, LeadSource, LeadStatus, LeadTimeline
 from g1crm.modules.leads.repository.memory import InMemoryLeadRepository
-from g1crm.modules.leads.repository.port import LeadRecord
 from g1crm.shared.db.scoped import ScopeViolation
 from g1crm.shared.errors import PermissionDenied
-from g1crm.shared.pagination import PageRequest
 from g1crm.shared.visibility import ScopeKind, VisibilityScope
 
 ORG, OTHER_ORG = uuid4(), uuid4()
@@ -28,9 +27,19 @@ def lead(
         first_name="A",
         last_name="B",
         email="a@example.com",
-        phone=None,
+        phone_raw=None,
+        phone_e164=None,
+        customer_id=None,
         company_name=None,
+        job_title=None,
         source=LeadSource.OTHER,
+        industry=None,
+        company_size=None,
+        estimated_budget=None,
+        requirements=None,
+        timeline=LeadTimeline.UNKNOWN,
+        decision_maker=DecisionMaker.UNKNOWN,
+        notes=None,
         status=status,
         lost_reason=None,
         owner_id=owner,
@@ -71,67 +80,45 @@ def repo() -> InMemoryLeadRepository:
     return InMemoryLeadRepository([MINE, TEAMS, UNASSIGNED, STRANGERS, FOREIGN])
 
 
-async def visible(s: VisibilityScope) -> set[UUID]:
-    records, total = await repo().find_page(s, frozenset(), PageRequest(page_size=100))
-    assert total == len(records)
-    return {r.id for r in records}
+def visible(s: VisibilityScope) -> set[UUID]:
+    return {r.id for r in repo().visible(s)}
 
 
-@pytest.mark.asyncio
-async def test_visibility_per_scope_kind() -> None:
-    assert await visible(scope(ScopeKind.ORGANIZATION)) == {
+def test_visibility_per_scope_kind() -> None:
+    assert visible(scope(ScopeKind.ORGANIZATION)) == {
         MINE.id,
         TEAMS.id,
         UNASSIGNED.id,
         STRANGERS.id,
     }
     executive = scope(ScopeKind.OWNERS, frozenset({ME}), unassigned=True)
-    assert await visible(executive) == {MINE.id, UNASSIGNED.id}
+    assert visible(executive) == {MINE.id, UNASSIGNED.id}
     manager = scope(ScopeKind.OWNERS, frozenset({ME, TEAMMATE}), unassigned=True)
-    assert await visible(manager) == {MINE.id, TEAMS.id, UNASSIGNED.id}
+    assert visible(manager) == {MINE.id, TEAMS.id, UNASSIGNED.id}
     team_viewer = scope(ScopeKind.OWNERS, frozenset({ME, TEAMMATE}), read_only=True)
-    assert await visible(team_viewer) == {MINE.id, TEAMS.id}
-    assert await visible(scope(ScopeKind.NONE, read_only=True)) == set()
+    assert visible(team_viewer) == {MINE.id, TEAMS.id}
+    assert visible(scope(ScopeKind.NONE, read_only=True)) == set()
 
 
-@pytest.mark.asyncio
-async def test_another_organization_is_never_visible() -> None:
+def test_another_organization_is_never_visible() -> None:
     r = repo()
-    assert await r.get(scope(ScopeKind.ORGANIZATION), FOREIGN.id) is None
-    assert FOREIGN.id not in await visible(scope(ScopeKind.ORGANIZATION))
+    assert r.get(scope(ScopeKind.ORGANIZATION), FOREIGN.id) is None
+    assert FOREIGN.id not in visible(scope(ScopeKind.ORGANIZATION))
     other = scope(ScopeKind.ORGANIZATION, org=OTHER_ORG)
-    assert await visible(other) == {FOREIGN.id}
+    assert visible(other) == {FOREIGN.id}
+    assert {r.id for r in r.all_rows(ORG)} == {MINE.id, TEAMS.id, UNASSIGNED.id, STRANGERS.id}
 
 
-@pytest.mark.asyncio
-async def test_status_filter_paging_and_newest_first() -> None:
-    r = InMemoryLeadRepository(
-        [lead(None, n=i, status=LeadStatus.NEW) for i in range(5)]
-        + [lead(None, n=9, status=LeadStatus.LOST)]
-    )
-    org = scope(ScopeKind.ORGANIZATION)
-    page, total = await r.find_page(
-        org, frozenset({LeadStatus.NEW}), PageRequest(page=1, page_size=2)
-    )
-    assert total == 5 and len(page) == 2
-    assert page[0].created_at > page[1].created_at
-    counts = await r.count_by_status(org)
-    assert (
-        counts[LeadStatus.NEW] == 5
-        and counts[LeadStatus.LOST] == 1
-        and counts[LeadStatus.CONVERTED] == 0
-    )
-
-
-@pytest.mark.asyncio
-async def test_writes_refuse_read_only_scopes_other_orgs_and_invisible_leads() -> None:
+def test_writes_refuse_read_only_scopes_other_orgs_and_invisible_leads() -> None:
     r = repo()
     with pytest.raises(PermissionDenied):
-        await r.add(scope(ScopeKind.ORGANIZATION, read_only=True), lead(None))
+        r.add(scope(ScopeKind.ORGANIZATION, read_only=True), lead(None))
     with pytest.raises(ScopeViolation):
-        await r.add(scope(ScopeKind.ORGANIZATION), lead(None, org=OTHER_ORG))
+        r.add(scope(ScopeKind.ORGANIZATION), lead(None, org=OTHER_ORG))
     executive = scope(ScopeKind.OWNERS, frozenset({ME}), unassigned=True)
     with pytest.raises(ScopeViolation):
-        await r.save(executive, dataclasses.replace(STRANGERS, first_name="X"))
+        r.save(executive, dataclasses.replace(STRANGERS, first_name="X"))
     with pytest.raises(ScopeViolation):
-        await r.add(scope(ScopeKind.ORGANIZATION), MINE)  # duplicate ID
+        r.add(scope(ScopeKind.ORGANIZATION), MINE)  # duplicate ID
+    saved = r.save(executive, dataclasses.replace(MINE, first_name="Changed"))
+    assert r.get(executive, MINE.id) == saved

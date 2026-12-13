@@ -14,7 +14,7 @@ export function EnvironmentNotice({ className }: EnvironmentNoticeProps) {
       )}
     >
       <span className="block font-medium text-sidebar-accent-foreground">Demo Mode</span>
-      Dashboard and Leads use the backend demo: fictional in-memory data, no sign-in. Not
+      Fictional in-memory data from the backend demo. No sign-in: you act as the demo Org Admin. Not
       production-ready.
     </p>
   )

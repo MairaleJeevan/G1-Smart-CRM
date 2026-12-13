@@ -30,6 +30,24 @@ class LeadSource(StrEnum):
     OTHER = "other"
 
 
+class LeadTimeline(StrEnum):
+    """FRD 3.5 ``timeline``: expected purchase timing. Default: Unknown."""
+
+    WITHIN_1_MONTH = "within_1_month"
+    ONE_TO_3_MONTHS = "1_3_months"
+    THREE_TO_6_MONTHS = "3_6_months"
+    OVER_6_MONTHS = "6_plus_months"
+    UNKNOWN = "unknown"
+
+
+class DecisionMaker(StrEnum):
+    """FRD 3.5 ``decision_maker``. Default: Unknown."""
+
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+
+
 # FRD 6.2. Qualified → Converted happens only through conversion (LEAD-10), never through a
 # plain status change, so it is not listed here.
 STATUS_CHANGES: Final[Mapping[LeadStatus, frozenset[LeadStatus]]] = {
