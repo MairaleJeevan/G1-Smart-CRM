@@ -323,3 +323,103 @@ async def test_chat_request_rejects_identity_fields_and_long_questions() -> None
         long = await client.post(f"{API}/ai/chat", json={"question": "x" * 1001})
 
     assert extra.status_code == 422 and long.status_code == 422
+
+
+# ---------------------------------------------------------------- strict schema limits
+# Regression: every tool was sent with ``strict: true``. The 13 tools carry 40 nullable
+# (union-typed) parameters, over the API's per-request limit of 16, so every assistant
+# request was rejected with 400 "Schema is too complex for compilation." and the chat
+# showed the generic ai_unavailable error. Scoring and follow-up were unaffected (one
+# structured schema each, 0 and 1 union parameters).
+
+
+def _answer_after(tool: str) -> Callable[[dict[str, Any]], Any]:
+    def answer(request: dict[str, Any]) -> Any:
+        result = request["messages"][-1]["content"][0]
+        assert result["type"] == "tool_result" and not result.get("is_error")
+        return text(f"Answered after {tool}.")
+
+    return answer
+
+
+@pytest.mark.asyncio
+async def test_all_strict_tools_reproduce_the_too_complex_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from g1crm.modules.ai.gateway import client as gateway_client
+
+    original = gateway_client.tool_params
+
+    def all_strict(tools: Any) -> list[dict[str, Any]]:  # the behaviour before the fix
+        return [{**param, "strict": True} for param in original(tools)]
+
+    monkeypatch.setattr(gateway_client, "tool_params", all_strict)
+    fake = FakeAnthropic(text("never used"))
+    async with enabled(fake) as client:
+        response = await client.post(f"{API}/ai/chat", json={"question": "Open deals?"})
+
+    stream = events(response.text)
+    assert [name for name, _ in stream] == ["conversation", "progress", "error", "done"]
+    assert stream[2][1]["code"] == "ai_unavailable"
+    assert len(fake.requests) == 1 and fake.replies  # rejected before any reply
+
+
+@pytest.mark.asyncio
+async def test_sales_intelligence_question_runs_a_search_tool() -> None:
+    fake = FakeAnthropic(
+        tool_use("search_opportunities", {"status": "open", "limit": 5}),
+        _answer_after("search_opportunities"),
+    )
+    async with enabled(fake) as client:
+        response = await client.post(
+            f"{API}/ai/chat", json={"question": "Which open deals close this month?"}
+        )
+
+    stream = events(response.text)
+    assert [name for name, _ in stream][-2:] == ["answer", "done"]
+    assert stream[-2][1]["content"] == "Answered after search_opportunities."
+    tools = {t["name"]: t for t in fake.requests[0]["tools"]}
+    assert len(tools) == 13
+    assert tools["search_opportunities"]["strict"] is False  # validated by the executor
+    assert tools["get_lead_details"]["strict"] is True
+
+
+@pytest.mark.asyncio
+async def test_reporting_question_runs_the_sales_summary_tool() -> None:
+    fake = FakeAnthropic(
+        tool_use("get_sales_summary", {"range": "this_quarter"}), _answer_after("get_sales_summary")
+    )
+    async with enabled(fake) as client:
+        response = await client.post(
+            f"{API}/ai/chat", json={"question": "Summarise sales this quarter."}
+        )
+
+    stream = events(response.text)
+    assert stream[-2] == (
+        "answer",
+        {**stream[-2][1], "content": "Answered after get_sales_summary."},
+    )
+    assert ("progress", {"stage": "tool", "tool": "get_sales_summary", "tool_calls_used": 1}) in [
+        (name, data) for name, data in stream
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_non_strict_tool_still_rejects_identity_and_unknown_arguments() -> None:
+    def answer(request: dict[str, Any]) -> Any:
+        result = request["messages"][-1]["content"][0]
+        assert result["is_error"] is True
+        assert "Invalid arguments" in json.dumps(result["content"])
+        return text("I could not run that search.")
+
+    fake = FakeAnthropic(
+        tool_use(
+            "search_opportunities",
+            {"organization_id": "00000000-0000-0000-0000-000000000001", "limit": 5},
+        ),
+        answer,
+    )
+    async with enabled(fake) as client:
+        response = await client.post(f"{API}/ai/chat", json={"question": "Other org deals?"})
+
+    assert events(response.text)[-2][1]["content"] == "I could not run that search."

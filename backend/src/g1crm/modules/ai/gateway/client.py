@@ -4,10 +4,11 @@ No database, repository, module service or usage access (contracts C6, C11). It 
 per-call state. Every attempt uses an explicit timeout and ``max_retries=0``; transport
 retries are done here, per policy, so each attempt is observable (D6-28, AIP9).
 
-Request assembly follows 6.3.3: tools (sorted, strict) and the system text form the cached
-prefix (breakpoint 1 on the system text); ``output_config.effort`` is always sent; thinking
-is not sent (adaptive on ``claude-opus-5-5``, display omitted); ``tool_choice`` is not sent
-(``auto``: forced tool choice is rejected by the model).
+Request assembly follows 6.3.3: tools (sorted; ``strict`` within the API's schema limits)
+and the system text form the cached prefix (breakpoint 1 on the system text);
+``output_config.effort`` is always sent; thinking is not sent (adaptive on
+``claude-opus-5-5``, display omitted); ``tool_choice`` is not sent (``auto``: forced tool
+choice is rejected by the model).
 
 Structured outputs use ``messages.create`` with ``output_config.format`` and validate the
 text with the strict Pydantic model **after** the stop-reason check (6.11.1 order). The
@@ -17,6 +18,7 @@ so a truncated or refused response would surface as a parse error (LLD 6.3.1 nam
 """
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Final, cast
@@ -46,6 +48,15 @@ from g1crm.modules.ai.gateway.requests import (
 from g1crm.shared.settings import Settings
 
 MAX_RETRY_AFTER_SECONDS: Final = 60  # D6-27
+# Per-request limits on strict schemas (structured outputs, "schema complexity limits"),
+# counted across every strict tool of one request. A request over any of them is rejected
+# with HTTP 400 ("Schema is too complex for compilation"), so the gateway never sends one.
+MAX_STRICT_TOOLS: Final = 20
+MAX_STRICT_OPTIONAL_PARAMS: Final = 24
+MAX_STRICT_UNION_PARAMS: Final = 16
+_ERROR_MESSAGE_CHARS: Final = 300
+
+logger = logging.getLogger(__name__)
 _EPHEMERAL: Final = {"type": "ephemeral"}
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -92,13 +103,64 @@ def strict_schema(model: type[BaseModel]) -> dict[str, Any]:
     return schema
 
 
+def _is_union(node: dict[str, Any]) -> bool:
+    return "anyOf" in node or isinstance(node.get("type"), list)
+
+
+def schema_complexity(schema: object) -> tuple[int, int]:
+    """(optional parameters, union-typed parameters) of one schema, as the API counts them:
+    every property of every object, ``$defs`` included."""
+    optional = unions = 0
+    if isinstance(schema, dict):
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            required = set(schema.get("required", ()))
+            for name, prop in properties.items():
+                optional += name not in required
+                unions += isinstance(prop, dict) and _is_union(prop)
+        for value in schema.values():
+            o, u = schema_complexity(value)
+            optional, unions = optional + o, unions + u
+    elif isinstance(schema, list):
+        for item in schema:
+            o, u = schema_complexity(item)
+            optional, unions = optional + o, unions + u
+    return optional, unions
+
+
+def tool_params(tools: Sequence[ToolDefinition]) -> list[dict[str, Any]]:
+    """Tool definitions sorted by name (a stable cache prefix). ``strict`` is set on each tool,
+    in that order, while the request stays within the strict-schema limits; a tool past them
+    is sent without ``strict``. Either way the executor validates every call against the
+    tool's strict Pydantic model before anything runs (6.8.4 step 3), so no argument is
+    trusted because of ``strict``."""
+    params: list[dict[str, Any]] = []
+    strict_tools = optional_used = unions_used = 0
+    for tool in sorted(tools, key=lambda t: t.name):
+        schema = strict_schema(tool.arguments)
+        optional, unions = schema_complexity(schema)
+        strict = (
+            strict_tools < MAX_STRICT_TOOLS
+            and optional_used + optional <= MAX_STRICT_OPTIONAL_PARAMS
+            and unions_used + unions <= MAX_STRICT_UNION_PARAMS
+        )
+        if strict:
+            strict_tools += 1
+            optional_used += optional
+            unions_used += unions
+        params.append(
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": schema,
+                "strict": strict,
+            }
+        )
+    return params
+
+
 def tool_param(tool: ToolDefinition) -> dict[str, Any]:
-    return {
-        "name": tool.name,
-        "description": tool.description,
-        "input_schema": strict_schema(tool.arguments),
-        "strict": True,
-    }
+    return tool_params([tool])[0]
 
 
 # ---------------------------------------------------------------- response helpers
@@ -137,6 +199,28 @@ def _classify(error: Exception) -> tuple[AttemptOutcome, str]:
         prefix = "config" if status in (401, 403, 404) else "request"
         return "http_4xx", f"{prefix}_{status}"
     return "http_4xx", "request_unknown"
+
+
+def _log_api_error(error: Exception, code: str) -> None:
+    """The API's own error type and message (never the request), so a rejected request can
+    be diagnosed from the log. The browser only ever gets the generic error."""
+    if not isinstance(error, anthropic.APIStatusError):
+        return
+    body = error.body if isinstance(error.body, dict) else {}
+    found = body.get("error")
+    detail: dict[str, Any] = found if isinstance(found, dict) else {}
+    logger.warning(
+        "Anthropic request rejected",
+        extra={
+            "ai_error_code": code,
+            "http_status": error.status_code,
+            "anthropic_error_type": str(detail.get("type", ""))[:64],
+            "anthropic_error_message": str(detail.get("message", error.message))[
+                :_ERROR_MESSAGE_CHARS
+            ],
+            "anthropic_request_id": _request_id(error),
+        },
+    )
 
 
 def _retry_after(error: Exception) -> float | None:
@@ -192,6 +276,7 @@ class ClaudeGateway:
                     ).messages.create(**kwargs)
             except (anthropic.APIError, TimeoutError) as error:
                 outcome, code = _classify(error)
+                _log_api_error(error, code)
                 attempts.append(
                     AttemptRecord(
                         outcome,
@@ -290,7 +375,7 @@ class ClaudeGateway:
                 messages[-1] = {**last, "content": content}
         kwargs = {
             **self._base(policy, request.prompt.system_text),
-            "tools": [tool_param(t) for t in sorted(request.tools, key=lambda t: t.name)],
+            "tools": tool_params(request.tools),
             "messages": messages,
             "output_config": {"effort": policy.effort},
         }

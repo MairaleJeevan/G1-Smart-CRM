@@ -7,7 +7,14 @@ import anthropic
 import pytest
 from pydantic import SecretStr
 
-from g1crm.modules.ai.gateway.client import ClaudeGateway, build_client, strict_schema
+from g1crm.modules.ai.gateway.client import (
+    MAX_STRICT_UNION_PARAMS,
+    ClaudeGateway,
+    build_client,
+    schema_complexity,
+    strict_schema,
+    tool_params,
+)
 from g1crm.modules.ai.gateway.errors import (
     GatewayInvalidResponse,
     GatewayRateLimited,
@@ -29,6 +36,7 @@ from tests.ai.fakes import (
     message,
     scoring_output,
     status_error,
+    strict_limit_error,
     text,
     timeout_error,
     tool_use,
@@ -289,3 +297,68 @@ async def test_no_call_after_the_deadline() -> None:
 
     assert caught.value.error_code == "deadline"
     assert client.requests == []
+
+
+# ---------------------------------------------------------------- strict schema limits
+
+
+def _registry_tools() -> list[ToolDefinition]:
+    from g1crm.modules.ai.tools.definitions import build_registry
+
+    registry = build_registry()
+    specs = [registry.get(name) for name in registry.names()]
+    return [ToolDefinition(s.name, s.description, s.arguments) for s in specs if s is not None]
+
+
+def test_complexity_counts_nullable_fields_as_unions() -> None:
+    optional, unions = schema_complexity(strict_schema(SearchLeadsArgs))
+
+    assert optional == 0  # every property is required (nullable where optional)
+    assert unions == len(SearchLeadsArgs.model_fields)
+
+
+def test_the_full_tool_set_needs_the_strict_budget() -> None:
+    every_union = sum(schema_complexity(strict_schema(t.arguments))[1] for t in _registry_tools())
+
+    assert every_union > MAX_STRICT_UNION_PARAMS  # why "all strict" was rejected
+
+
+@pytest.mark.parametrize("without", [(), ("get_team_performance",)])
+def test_tool_params_stay_within_the_api_limits_for_every_role(without: tuple[str, ...]) -> None:
+    tools = [t for t in _registry_tools() if t.name not in without]
+
+    params = tool_params(tools)
+
+    assert [p["name"] for p in params] == sorted(t.name for t in tools)
+    assert strict_limit_error({"tools": params}) is None
+    strict = [p for p in params if p["strict"]]
+    assert {"get_lead_details", "get_pipeline_summary", "get_sales_summary"} <= {
+        p["name"] for p in strict
+    }
+    assert all(p["input_schema"]["additionalProperties"] is False for p in params)
+
+
+def test_all_strict_tools_are_rejected_like_the_api() -> None:
+    params = [{**p, "strict": True} for p in tool_params(_registry_tools())]
+
+    error = strict_limit_error({"tools": params})
+
+    assert error is not None and error.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_request_logs_the_api_message_but_not_the_request(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    body = {"error": {"type": "invalid_request_error", "message": "Schema is too complex."}}
+    client = FakeAnthropic(status_error(anthropic.BadRequestError, 400, body=body))
+
+    with caplog.at_level("WARNING", logger="g1crm.modules.ai.gateway.client"):
+        with pytest.raises(GatewayUnavailable) as caught:
+            await gateway(client).converse(AIFeature.ASSISTANT, conversation())
+
+    assert caught.value.error_code == "request_400"
+    record = next(r for r in caplog.records if r.getMessage() == "Anthropic request rejected")
+    assert record.__dict__["anthropic_error_type"] == "invalid_request_error"
+    assert record.__dict__["anthropic_error_message"] == "Schema is too complex."
+    assert "sk-" not in caplog.text and "messages" not in record.__dict__
