@@ -1,10 +1,15 @@
 """Reporting tools: ``get_sales_summary``, ``get_team_performance`` (LLD 6.8.2).
 
+Outputs name the period each figure covers (created in the range, closed in the range, or
+now) and carry fixed ``notes``, so the model cannot present a cohort figure as activity in
+the range. Names, descriptions and argument schemas (``tools-v1``) are unchanged.
+
 ``get_team_performance`` is for Org Admins and Sales Managers only, and carries no AI score
 (DASH-12).
 """
 
 from datetime import date
+from typing import Final
 
 from pydantic import BaseModel
 
@@ -46,26 +51,57 @@ class StageTotalOut(BaseModel):
 
 class SourceOut(BaseModel):
     source: str
-    created: int
-    converted: int
+    created_in_range: int
+    of_those_now_converted: int
+
+
+# What each figure covers, in words the model can repeat (AI validation, 2026-12-13). The
+# dashboard's lead figures are a cohort (FRD §9.1: leads created in the range, by their
+# status now), not conversions that happened in the range; pipeline figures are a snapshot.
+SALES_SUMMARY_NOTES: Final = (
+    "Lead figures cover leads CREATED in the range, counted by their status NOW. "
+    "of_those_now_converted includes leads converted after the range ended; "
+    "it is not the number of conversions that happened during the range.",
+    "This tool cannot report how many conversions happened during a range. "
+    "If asked, say so instead of using of_those_now_converted.",
+    "open_pipeline_now and open_pipeline_by_stage_now are open deals today, whatever the range.",
+    "won_closed_in_range and lost_closed_in_range are deals closed within the range; "
+    "win_rate_closed_in_range is won / (won + lost) by count.",
+    "open_closing_next_30_days, pending_tasks_now and overdue_follow_ups_now are as of today.",
+    "Values are in the currency field; archived records are excluded.",
+)
+
+TEAM_PERFORMANCE_NOTES: Final = (
+    "One row per active, non-viewer user in your scope. Records owned by nobody, by a viewer "
+    "or by an inactive user are in no row, so row totals can be lower than get_sales_summary.",
+    "leads_created_in_range counts leads created in the range by their owner NOW; "
+    "of_those_now_converted is how many of them are converted now (not conversions during "
+    "the range).",
+    "Won and lost deals are those closed within the range, credited to the owner at closing.",
+    "tasks_completed_in_range counts tasks completed within the range; on_time_ratio is the "
+    "share of them completed by their due time.",
+    "If truncated is true, some users are missing: do not total the rows.",
+)
 
 
 class SalesSummary(ToolResult):
     range: Range
     scope: str
     currency: str
-    total_leads: int
-    qualified_leads: int
-    lead_conversion_rate: float | None
-    active_opportunities: CountValue
-    pipeline_by_stage: list[StageTotalOut]
-    won: CountValue
-    lost: CountValue
-    win_rate: float | None
-    upcoming_closes: CountValue
-    pending_tasks: int
-    overdue_follow_ups: int
+    leads_created_in_range: int
+    of_those_now_qualified_or_converted: int
+    of_those_now_converted: int
+    of_those_conversion_rate: float | None
     leads_by_source: list[SourceOut]
+    open_pipeline_now: CountValue
+    open_pipeline_by_stage_now: list[StageTotalOut]
+    won_closed_in_range: CountValue
+    lost_closed_in_range: CountValue
+    win_rate_closed_in_range: float | None
+    open_closing_next_30_days: CountValue
+    pending_tasks_now: int
+    overdue_follow_ups_now: int
+    notes: tuple[str, ...] = SALES_SUMMARY_NOTES
 
 
 async def get_sales_summary(inv: ToolInvocation[RangeArgs]) -> ToolResult:
@@ -80,47 +116,51 @@ async def get_sales_summary(inv: ToolInvocation[RangeArgs]) -> ToolResult:
         ),
         scope=view.scope.kind,
         currency=inv.ctx.org.currency,
-        total_leads=m.total_leads,
-        qualified_leads=m.qualified_leads,
-        lead_conversion_rate=m.lead_conversion_rate,
-        active_opportunities=CountValue(
+        leads_created_in_range=m.total_leads,
+        of_those_now_qualified_or_converted=m.qualified_leads,
+        of_those_now_converted=m.lead_status.converted,
+        of_those_conversion_rate=m.lead_conversion_rate,
+        leads_by_source=[
+            SourceOut(
+                source=s.source, created_in_range=s.created, of_those_now_converted=s.converted
+            )
+            for s in m.leads_by_source
+        ],
+        open_pipeline_now=CountValue(
             count=m.active_opportunities.count, value=money(m.active_opportunities.value)
         ),
-        pipeline_by_stage=[
+        open_pipeline_by_stage_now=[
             StageTotalOut(stage=s.stage.name, count=s.count, value=money(s.value))
             for s in m.pipeline_by_stage
         ],
-        won=CountValue(count=m.won.count, value=money(m.won.value)),
-        lost=CountValue(count=m.lost.count, value=money(m.lost.value)),
-        win_rate=m.win_rate,
-        upcoming_closes=CountValue(
+        won_closed_in_range=CountValue(count=m.won.count, value=money(m.won.value)),
+        lost_closed_in_range=CountValue(count=m.lost.count, value=money(m.lost.value)),
+        win_rate_closed_in_range=m.win_rate,
+        open_closing_next_30_days=CountValue(
             count=m.upcoming_closes.count, value=money(m.upcoming_closes.value)
         ),
-        pending_tasks=m.pending_tasks,
-        overdue_follow_ups=m.overdue_follow_ups,
-        leads_by_source=[
-            SourceOut(source=s.source, created=s.created, converted=s.converted)
-            for s in m.leads_by_source
-        ],
+        pending_tasks_now=m.pending_tasks,
+        overdue_follow_ups_now=m.overdue_follow_ups,
     )
 
 
 class PerformanceOut(BaseModel):
     user: UserOut | None
-    leads_owned: int
-    leads_converted: int
-    won_count: int
+    leads_created_in_range: int
+    of_those_now_converted: int
+    won_closed_in_range: int
     won_value: str | None
-    lost_count: int
-    win_rate: float | None
-    tasks_completed: int
-    tasks_on_time_ratio: float | None
+    lost_closed_in_range: int
+    win_rate_closed_in_range: float | None
+    tasks_completed_in_range: int
+    on_time_ratio: float | None
 
 
 class TeamPerformance(ToolResult):
     range: Range
     currency: str
     rows: list[PerformanceOut]
+    notes: tuple[str, ...] = TEAM_PERFORMANCE_NOTES
 
 
 async def get_team_performance(inv: ToolInvocation[RangeArgs]) -> ToolResult:
@@ -138,14 +178,14 @@ async def get_team_performance(inv: ToolInvocation[RangeArgs]) -> ToolResult:
         rows=[
             PerformanceOut(
                 user=user_out(r.user, inv.handles),
-                leads_owned=r.leads_owned,
-                leads_converted=r.leads_converted,
-                won_count=r.won_count,
+                leads_created_in_range=r.leads_owned,
+                of_those_now_converted=r.leads_converted,
+                won_closed_in_range=r.won_count,
                 won_value=money(r.won_value),
-                lost_count=r.lost_count,
-                win_rate=r.win_rate,
-                tasks_completed=r.tasks_completed,
-                tasks_on_time_ratio=r.tasks_on_time_ratio,
+                lost_closed_in_range=r.lost_count,
+                win_rate_closed_in_range=r.win_rate,
+                tasks_completed_in_range=r.tasks_completed,
+                on_time_ratio=r.tasks_on_time_ratio,
             )
             for r in report.rows
         ],
