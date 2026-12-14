@@ -1,18 +1,34 @@
 """In-memory customer and contact repositories. **Demo only** (``g1crm.shared.inmemory``).
 
-Visibility follows LLD 1.6: organization first, then the scope. Customers and contacts are
-always owned (VIS-07), so an owner-scoped user sees only records owned within the scope.
+They implement ``port.CustomerRepository`` and ``port.ContactRepository`` with the same
+meaning as the PostgreSQL repositories (``sql.py``). Visibility follows LLD 1.6:
+organization first, then the scope. Customers and contacts are always owned (VIS-07), so
+an owner-scoped user sees only records owned within the scope.
+
+``all_rows`` is synchronous and not part of the interface: it serves demo seeding and the
+offline AI evaluation fixtures only.
 """
 
+import dataclasses
 from collections.abc import Iterable, Iterator
+from datetime import datetime
 from uuid import UUID
 
-from g1crm.modules.customers.domain.records import ContactRecord, CustomerRecord
+from g1crm.modules.customers.domain.records import (
+    ContactRecord,
+    CustomerRecord,
+    normalized_name,
+)
 from g1crm.shared.db.scoped import ScopeViolation
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.inmemory import InMemoryTable
 from g1crm.shared.records import RecordType
-from g1crm.shared.visibility import VisibilityScope, related_visible
+from g1crm.shared.visibility import (
+    OrgScope,
+    OrgScopePurpose,
+    VisibilityScope,
+    related_visible,
+)
 
 type OwnedRecord = CustomerRecord | ContactRecord
 
@@ -23,23 +39,35 @@ def owned_visible(scope: VisibilityScope, record: OwnedRecord) -> bool:
     return related_visible(scope, RecordType.CUSTOMER.value, record.owner_id)
 
 
+def _require_duplicate_check(scope: OrgScope) -> None:
+    if not isinstance(scope, OrgScope) or scope.purpose is not OrgScopePurpose.DUPLICATE_CHECK:
+        raise ScopeViolation("A duplicate check needs OrgScopePurpose.DUPLICATE_CHECK.")
+
+
 class _ScopedTable[R: OwnedRecord]:
     def __init__(self, records: Iterable[R]) -> None:
         self.table: InMemoryTable[R] = InMemoryTable(records)
 
-    def get(self, scope: VisibilityScope, record_id: UUID) -> R | None:
+    def _get(self, scope: VisibilityScope, record_id: UUID) -> R | None:
         record = self.table.get(scope.organization_id, record_id)
         return record if record is not None and owned_visible(scope, record) else None
 
-    def peek(self, organization_id: UUID, record_id: UUID) -> R | None:
-        """Without visibility: only to name a linked record (VIS-09) or count a duplicate (D9)."""
+    async def get(self, scope: VisibilityScope, record_id: UUID) -> R | None:
+        return self._get(scope, record_id)
+
+    async def visible(self, scope: VisibilityScope, *, include_archived: bool = True) -> list[R]:
+        return [
+            r
+            for r in self.table.rows(scope.organization_id)
+            if owned_visible(scope, r) and (include_archived or r.archived_at is None)
+        ]
+
+    async def peek(self, organization_id: UUID, record_id: UUID) -> R | None:
+        """Without visibility: only to name a linked record (VIS-09) or read its owner."""
         return self.table.get(organization_id, record_id)
 
-    def visible(self, scope: VisibilityScope) -> Iterator[R]:
-        return (r for r in self.table.rows(scope.organization_id) if owned_visible(scope, r))
-
     def all_rows(self, organization_id: UUID) -> Iterator[R]:
-        """Without visibility: duplicate checks only (OrgScopePurpose.DUPLICATE_CHECK, D9)."""
+        """Demo seeding and offline evaluation fixtures only; not part of the interface."""
         return self.table.rows(organization_id)
 
     def _writable(self, scope: VisibilityScope, record: R) -> None:
@@ -48,21 +76,80 @@ class _ScopedTable[R: OwnedRecord]:
         if record.organization_id != scope.organization_id:
             raise ScopeViolation("The record belongs to another organization.")
 
-    def add(self, scope: VisibilityScope, record: R) -> R:
+    async def add(self, scope: VisibilityScope, record: R) -> R:
         self._writable(scope, record)
         return self.table.insert(record)
 
-    def save(self, scope: VisibilityScope, record: R) -> R:
+    async def save(self, scope: VisibilityScope, record: R) -> R:
         """Saves a record that is visible before the change (a reassignment may move it out)."""
         self._writable(scope, record)
-        if self.get(scope, record.id) is None:
+        if self._get(scope, record.id) is None:
             raise ScopeViolation("Only a visible, existing record can be saved.")
         return self.table.replace(record)
 
 
 class CustomerRepository(_ScopedTable[CustomerRecord]):
-    pass
+    async def find_duplicates(
+        self,
+        scope: OrgScope,
+        *,
+        name: str | None,
+        domain: str | None,
+        exclude_id: UUID | None = None,
+    ) -> list[CustomerRecord]:
+        _require_duplicate_check(scope)
+        if name is None and domain is None:
+            return []
+        wanted = normalized_name(name) if name is not None else None
+        return [
+            r
+            for r in self.table.rows(scope.organization_id)
+            if r.id != exclude_id
+            and r.archived_at is None
+            and (
+                (wanted is not None and normalized_name(r.name) == wanted)
+                or (domain is not None and r.website_domain == domain)
+            )
+        ]
 
 
 class ContactRepository(_ScopedTable[ContactRecord]):
-    pass
+    async def find_duplicates(
+        self,
+        scope: OrgScope,
+        *,
+        email: str | None,
+        phone_e164: str | None,
+        exclude_id: UUID | None = None,
+    ) -> list[ContactRecord]:
+        _require_duplicate_check(scope)
+        if email is None and phone_e164 is None:
+            return []
+        wanted = email.strip().lower() if email is not None else None
+        return [
+            r
+            for r in self.table.rows(scope.organization_id)
+            if r.id != exclude_id
+            and r.archived_at is None
+            and (
+                (wanted is not None and (r.email or "").strip().lower() == wanted)
+                or (phone_e164 is not None and r.phone_e164 == phone_e164)
+            )
+        ]
+
+    async def reassign_owner(
+        self,
+        organization_id: UUID,
+        customer_id: UUID,
+        previous_owner_id: UUID,
+        new_owner_id: UUID,
+        now: datetime,
+    ) -> list[ContactRecord]:
+        moved: list[ContactRecord] = []
+        for record in list(self.table.rows(organization_id)):
+            if record.customer_id == customer_id and record.owner_id == previous_owner_id:
+                self.table.replace(
+                    dataclasses.replace(record, owner_id=new_owner_id, updated_at=now)
+                )
+                moved.append(record)
+        return moved

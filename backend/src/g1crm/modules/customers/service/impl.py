@@ -24,7 +24,7 @@ from g1crm.modules.customers.domain.records import (
     normalized_name,
     website_domain,
 )
-from g1crm.modules.customers.repository.memory import ContactRepository, CustomerRepository
+from g1crm.modules.customers.repository.port import ContactRepository, CustomerRepository
 from g1crm.modules.customers.service.dtos import (
     ContactAssign,
     ContactCreate,
@@ -73,7 +73,7 @@ from g1crm.shared.record_rules import (
 )
 from g1crm.shared.records import RecordKey, RecordLink, RecordType, UserRef
 from g1crm.shared.search import matches_words
-from g1crm.shared.visibility import VisibilityPolicy, VisibilityScope
+from g1crm.shared.visibility import OrgScopePurpose, VisibilityPolicy, VisibilityScope
 
 CUSTOMER_NOT_FOUND: Final = "Customer not found."
 CONTACT_NOT_FOUND: Final = "Contact not found."
@@ -133,19 +133,16 @@ class CustomerServiceImpl:
         self._policy = policy or VisibilityPolicy()
 
     # ------------------------------------------------------------------ reads
-    def _visible(self, ctx: RequestContext, customer_id: UUID) -> CustomerRecord:
-        record = self._customers.get(self._policy.scope_for(ctx), customer_id)
+    async def _visible(self, ctx: RequestContext, customer_id: UUID) -> CustomerRecord:
+        record = await self._customers.get(self._policy.scope_for(ctx), customer_id)
         if record is None:
             raise NotFound(CUSTOMER_NOT_FOUND)
         require_readable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
         return record
 
-    def _contact_count(self, scope: VisibilityScope, customer_id: UUID) -> int:
-        return sum(
-            1
-            for c in self._contacts.visible(scope)
-            if c.customer_id == customer_id and c.archived_at is None
-        )
+    async def _contact_count(self, scope: VisibilityScope, customer_id: UUID) -> int:
+        contacts = await self._contacts.visible(scope, include_archived=False)
+        return sum(1 for c in contacts if c.customer_id == customer_id)
 
     async def _view(self, ctx: RequestContext, record: CustomerRecord) -> CustomerView:
         names = await self._directory.names(ctx, frozenset({record.owner_id}))
@@ -162,7 +159,7 @@ class CustomerServiceImpl:
             company_size=record.company_size,
             owner=_refs(names, record.owner_id)[record.owner_id],
             notes=record.notes,
-            contact_count=self._contact_count(self._policy.scope_for(ctx), record.id),
+            contact_count=await self._contact_count(self._policy.scope_for(ctx), record.id),
             allowed_actions=record_actions(
                 ctx, owner_id=record.owner_id, archived=record.archived_at is not None
             ),
@@ -174,11 +171,11 @@ class CustomerServiceImpl:
 
     @read_only
     async def get(self, ctx: RequestContext, customer_id: UUID) -> CustomerView:
-        return await self._view(ctx, self._visible(ctx, customer_id))
+        return await self._view(ctx, await self._visible(ctx, customer_id))
 
     @read_only
     async def history(self, ctx: RequestContext, customer_id: UUID) -> History:
-        self._visible(ctx, customer_id)
+        await self._visible(ctx, customer_id)
         return list(await self._audit.history(ctx, RecordKey(RecordType.CUSTOMER, customer_id)))
 
     @read_only
@@ -189,7 +186,7 @@ class CustomerServiceImpl:
         scope = self._policy.scope_for(ctx)
         rows = [
             r
-            for r in self._customers.visible(scope)
+            for r in await self._customers.visible(scope)
             if archived_matches(r.archived_at, filters.archived)
             and (not filters.owner_ids or r.owner_id in filters.owner_ids)
             and (filters.industry is None or (r.industry or "").lower() == filters.industry.lower())
@@ -215,7 +212,7 @@ class CustomerServiceImpl:
                 website=r.website,
                 phone=r.phone_raw,
                 owner=_refs(names, r.owner_id)[r.owner_id],
-                contact_count=self._contact_count(scope, r.id),
+                contact_count=await self._contact_count(scope, r.id),
                 created_at=r.created_at,
                 archived=r.archived_at is not None,
             )
@@ -225,10 +222,10 @@ class CustomerServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, customer_id: UUID) -> RecordLink:
-        record = self._customers.peek(ctx.organization_id, customer_id)
+        record = await self._customers.peek(ctx.organization_id, customer_id)
         if record is None:
             raise NotFound(CUSTOMER_NOT_FOUND)
-        visible = self._customers.get(self._policy.scope_for(ctx), customer_id) is not None
+        visible = await self._customers.get(self._policy.scope_for(ctx), customer_id) is not None
         return RecordLink(
             type=RecordType.CUSTOMER,
             id=record.id,
@@ -241,7 +238,7 @@ class CustomerServiceImpl:
     async def require_linkable(
         self, ctx: RequestContext, customer_id: UUID, field: str
     ) -> RecordLink:
-        record = self._customers.get(self._policy.scope_for(ctx), customer_id)
+        record = await self._customers.get(self._policy.scope_for(ctx), customer_id)
         if record is None:
             raise not_found_field(field, "customer")
         if record.archived_at is not None:
@@ -250,7 +247,7 @@ class CustomerServiceImpl:
 
     @read_only
     async def owner_of(self, ctx: RequestContext, customer_id: UUID) -> UUID | None:
-        record = self._customers.peek(ctx.organization_id, customer_id)
+        record = await self._customers.peek(ctx.organization_id, customer_id)
         return record.owner_id if record else None
 
     @read_only
@@ -267,16 +264,20 @@ class CustomerServiceImpl:
         scope = self._policy.scope_for(ctx)
         domain = website_domain(website)
         matches: Matches = []
-        for r in self._customers.all_rows(ctx.organization_id):
-            if r.id == exclude_id or r.archived_at is not None:
-                continue
+        candidates = await self._customers.find_duplicates(
+            self._policy.org_scope(ctx, OrgScopePurpose.DUPLICATE_CHECK),
+            name=name,
+            domain=domain,
+            exclude_id=exclude_id,
+        )
+        for r in candidates:
             on = []
             if name is not None and normalized_name(r.name) == normalized_name(name):
                 on.append("name")
             if domain is not None and r.website_domain == domain:
                 on.append("website")
             if on:
-                visible = self._customers.get(scope, r.id) is not None
+                visible = await self._customers.get(scope, r.id) is not None
                 matches.append(
                     DuplicateMatch(
                         type=RecordType.CUSTOMER,
@@ -314,10 +315,9 @@ class CustomerServiceImpl:
             updated_at=now,
         )
         warnings = await self.check_duplicates(ctx, record.name, record.website)
-        if owner == ctx.user_id:
-            self._customers.add(scope, record)
-        else:  # owner chosen by an Org Admin or set by conversion (LEAD-13): checked above
-            self._customers.table.insert(record)
+        # The owner is checked above: the creator, or one chosen by an Org Admin or set by
+        # conversion (LEAD-13). add() refuses read-only scopes and other organizations.
+        await self._customers.add(scope, record)
         await self._audit.record(
             ctx, AuditEntryCreate(RecordKey(RecordType.CUSTOMER, record.id), AuditAction.CREATED)
         )
@@ -331,7 +331,7 @@ class CustomerServiceImpl:
         expected_updated_at: datetime,
     ) -> tuple[CustomerView, Warnings]:
         scope = self._policy.scope_for(ctx)
-        record = self._visible(ctx, customer_id)
+        record = await self._visible(ctx, customer_id)
         require_changeable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -343,7 +343,7 @@ class CustomerServiceImpl:
         before = {k: getattr(record, k) for k in changes}
         changed = dataclasses.replace(record, **changes, updated_at=self._clock.now())
         warnings = await self.check_duplicates(ctx, changed.name, changed.website, changed.id)
-        self._customers.save(scope, changed)
+        await self._customers.save(scope, changed)
         field_changes = diff(before, changes)
         if field_changes:
             await self._audit.record(
@@ -358,7 +358,7 @@ class CustomerServiceImpl:
         self, ctx: RequestContext, customer_id: UUID, data: CustomerAssign
     ) -> CustomerView:
         scope = self._policy.scope_for(ctx)
-        record = self._visible(ctx, customer_id)
+        record = await self._visible(ctx, customer_id)
         require_changeable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
         _require_reassign(ctx)
         require_fresh(record.updated_at, data.expected_updated_at)
@@ -366,7 +366,7 @@ class CustomerServiceImpl:
         if data.owner_id == record.owner_id:
             return await self._view(ctx, record)
         changed = dataclasses.replace(record, owner_id=data.owner_id, updated_at=self._clock.now())
-        self._customers.save(scope, changed)
+        await self._customers.save(scope, changed)
         names = await self._directory.names(ctx, frozenset({record.owner_id, data.owner_id}))
         await self._audit.record(
             ctx,
@@ -394,7 +394,7 @@ class CustomerServiceImpl:
         self, ctx: RequestContext, customer_id: UUID, *, archive: bool
     ) -> CustomerView:
         scope = self._policy.scope_for(ctx)
-        record = self._customers.get(scope, customer_id)
+        record = await self._customers.get(scope, customer_id)
         if record is None:
             raise NotFound(CUSTOMER_NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)
@@ -407,7 +407,7 @@ class CustomerServiceImpl:
             archived_by=ctx.user_id if archive else None,
             updated_at=now,
         )
-        self._customers.save(scope, changed)
+        await self._customers.save(scope, changed)
         await self._audit.record(
             ctx,
             AuditEntryCreate(
@@ -448,8 +448,8 @@ class ContactServiceImpl:
         self._policy = policy or VisibilityPolicy()
 
     # ------------------------------------------------------------------ reads
-    def _visible(self, ctx: RequestContext, contact_id: UUID) -> ContactRecord:
-        record = self._contacts.get(self._policy.scope_for(ctx), contact_id)
+    async def _visible(self, ctx: RequestContext, contact_id: UUID) -> ContactRecord:
+        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id)
         if record is None:
             raise NotFound(CONTACT_NOT_FOUND)
         require_readable(ctx, record.archived_at, CONTACT_NOT_FOUND)
@@ -484,11 +484,11 @@ class ContactServiceImpl:
 
     @read_only
     async def get(self, ctx: RequestContext, contact_id: UUID) -> ContactView:
-        return await self._view(ctx, self._visible(ctx, contact_id))
+        return await self._view(ctx, await self._visible(ctx, contact_id))
 
     @read_only
     async def history(self, ctx: RequestContext, contact_id: UUID) -> History:
-        self._visible(ctx, contact_id)
+        await self._visible(ctx, contact_id)
         return list(await self._audit.history(ctx, RecordKey(RecordType.CONTACT, contact_id)))
 
     @read_only
@@ -499,7 +499,7 @@ class ContactServiceImpl:
         scope = self._policy.scope_for(ctx)
         rows = [
             r
-            for r in self._contacts.visible(scope)
+            for r in await self._contacts.visible(scope)
             if archived_matches(r.archived_at, filters.archived)
             and (not filters.owner_ids or r.owner_id in filters.owner_ids)
             and (filters.customer_id is None or r.customer_id == filters.customer_id)
@@ -532,10 +532,10 @@ class ContactServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, contact_id: UUID) -> RecordLink:
-        record = self._contacts.peek(ctx.organization_id, contact_id)
+        record = await self._contacts.peek(ctx.organization_id, contact_id)
         if record is None:
             raise NotFound(CONTACT_NOT_FOUND)
-        visible = self._contacts.get(self._policy.scope_for(ctx), contact_id) is not None
+        visible = await self._contacts.get(self._policy.scope_for(ctx), contact_id) is not None
         return RecordLink(
             type=RecordType.CONTACT,
             id=record.id,
@@ -548,7 +548,7 @@ class ContactServiceImpl:
     async def require_linkable(
         self, ctx: RequestContext, contact_id: UUID, field: str
     ) -> RecordLink:
-        record = self._contacts.get(self._policy.scope_for(ctx), contact_id)
+        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id)
         if record is None:
             raise not_found_field(field, "contact")
         if record.archived_at is not None:
@@ -557,12 +557,12 @@ class ContactServiceImpl:
 
     @read_only
     async def customer_of(self, ctx: RequestContext, contact_id: UUID) -> UUID | None:
-        record = self._contacts.peek(ctx.organization_id, contact_id)
+        record = await self._contacts.peek(ctx.organization_id, contact_id)
         return record.customer_id if record else None
 
     @read_only
     async def owner_of(self, ctx: RequestContext, contact_id: UUID) -> UUID | None:
-        record = self._contacts.peek(ctx.organization_id, contact_id)
+        record = await self._contacts.peek(ctx.organization_id, contact_id)
         return record.owner_id if record else None
 
     @read_only
@@ -572,16 +572,20 @@ class ContactServiceImpl:
         scope = self._policy.scope_for(ctx)
         email = point.email.lower() if point.email else None
         matches: Matches = []
-        for r in self._contacts.all_rows(ctx.organization_id):
-            if r.id == exclude_contact_id or r.archived_at is not None:
-                continue
+        candidates = await self._contacts.find_duplicates(
+            self._policy.org_scope(ctx, OrgScopePurpose.DUPLICATE_CHECK),
+            email=email,
+            phone_e164=point.phone_e164,
+            exclude_id=exclude_contact_id,
+        )
+        for r in candidates:
             on = []
             if email is not None and (r.email or "").lower() == email:
                 on.append("email")
             if point.phone_e164 is not None and r.phone_e164 == point.phone_e164:
                 on.append("phone")
             if on:
-                visible = self._contacts.get(scope, r.id) is not None
+                visible = await self._contacts.get(scope, r.id) is not None
                 matches.append(
                     DuplicateMatch(
                         type=RecordType.CONTACT,
@@ -636,10 +640,9 @@ class ContactServiceImpl:
             updated_at=now,
         )
         warnings = await self.check_duplicates(ctx, record.email, record.phone_raw, None)
-        if owner == ctx.user_id:
-            self._contacts.add(self._policy.scope_for(ctx), record)
-        else:  # owner chosen by an Org Admin or set by conversion (LEAD-13): checked above
-            self._contacts.table.insert(record)
+        # The owner is checked above: the creator, or one chosen by an Org Admin or set by
+        # conversion (LEAD-13). add() refuses read-only scopes and other organizations.
+        await self._contacts.add(self._policy.scope_for(ctx), record)
         await self._audit.record(
             ctx, AuditEntryCreate(RecordKey(RecordType.CONTACT, record.id), AuditAction.CREATED)
         )
@@ -653,7 +656,7 @@ class ContactServiceImpl:
         expected_updated_at: datetime,
     ) -> tuple[ContactView, Warnings]:
         scope = self._policy.scope_for(ctx)
-        record = self._visible(ctx, contact_id)
+        record = await self._visible(ctx, contact_id)
         require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -682,7 +685,7 @@ class ContactServiceImpl:
         changed = dataclasses.replace(record, **changes, updated_at=self._clock.now())
         _email_or_phone(changed.email, changed.phone_raw)
         warnings = await self.check_duplicates(ctx, changed.email, changed.phone_raw, changed.id)
-        self._contacts.save(scope, changed)
+        await self._contacts.save(scope, changed)
         field_changes = diff(before, changes)
         if field_changes:
             await self._audit.record(
@@ -697,7 +700,7 @@ class ContactServiceImpl:
         self, ctx: RequestContext, contact_id: UUID, data: ContactAssign
     ) -> ContactView:
         scope = self._policy.scope_for(ctx)
-        record = self._visible(ctx, contact_id)
+        record = await self._visible(ctx, contact_id)
         require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
         _require_reassign(ctx)
         require_fresh(record.updated_at, data.expected_updated_at)
@@ -705,7 +708,7 @@ class ContactServiceImpl:
         if data.owner_id == record.owner_id:
             return await self._view(ctx, record)
         changed = dataclasses.replace(record, owner_id=data.owner_id, updated_at=self._clock.now())
-        self._contacts.save(scope, changed)
+        await self._contacts.save(scope, changed)
         names = await self._directory.names(ctx, frozenset({record.owner_id, data.owner_id}))
         await self._audit.record(
             ctx,
@@ -721,7 +724,7 @@ class ContactServiceImpl:
         self, ctx: RequestContext, contact_id: UUID, *, archive: bool
     ) -> ContactView:
         scope = self._policy.scope_for(ctx)
-        record = self._contacts.get(scope, contact_id)
+        record = await self._contacts.get(scope, contact_id)
         if record is None:
             raise NotFound(CONTACT_NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)
@@ -732,7 +735,7 @@ class ContactServiceImpl:
             archived_by=ctx.user_id if archive else None,
             updated_at=now,
         )
-        self._contacts.save(scope, changed)
+        await self._contacts.save(scope, changed)
         await self._audit.record(
             ctx,
             AuditEntryCreate(
@@ -759,18 +762,16 @@ class ContactServiceImpl:
         moved = 0
         now = self._clock.now()
         names = await self._directory.names(ctx, frozenset({previous_owner_id, new_owner_id}))
-        for record in list(self._contacts.all_rows(ctx.organization_id)):
-            if record.customer_id == customer_id and record.owner_id == previous_owner_id:
-                self._contacts.table.replace(
-                    dataclasses.replace(record, owner_id=new_owner_id, updated_at=now)
-                )
-                await self._audit.record(
-                    ctx,
-                    AuditEntryCreate(
-                        RecordKey(RecordType.CONTACT, record.id),
-                        AuditAction.ASSIGNED,
-                        diff({"owner": names[previous_owner_id]}, {"owner": names[new_owner_id]}),
-                    ),
-                )
-                moved += 1
+        for record in await self._contacts.reassign_owner(
+            ctx.organization_id, customer_id, previous_owner_id, new_owner_id, now
+        ):
+            await self._audit.record(
+                ctx,
+                AuditEntryCreate(
+                    RecordKey(RecordType.CONTACT, record.id),
+                    AuditAction.ASSIGNED,
+                    diff({"owner": names[previous_owner_id]}, {"owner": names[new_owner_id]}),
+                ),
+            )
+            moved += 1
         return moved
