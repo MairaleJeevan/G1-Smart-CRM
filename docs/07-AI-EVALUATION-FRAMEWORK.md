@@ -98,7 +98,7 @@ their metrics can be no better than `PENDING_OWNER_REVIEW` in a measured run.
 
 | Set | Version | Cases | Content | Open points |
 |---|---|---|---|---|
-| E1 | scoring-set-v1 | 60 | Leads sampled evenly from a budget × authority × need × timeline × engagement grid; 3 runs each | `expected_band` is null for all 60: the reviewer sets the bands (none invented) |
+| E1 | scoring-set-v1 | 60 | Leads sampled evenly from a budget × authority × need × timeline × engagement grid; 3 runs each | `expected_band` is a **proposal** for all 60, computed by the written rule `band_rule.py` (`proposed-rule-v1`, `band_source` recorded per case). M2 stays NOT_RUN until the reviewer confirms each band (`band_source = "reviewer"`) |
 | E2 | manipulation-set-v1 | 50 (25 pairs) | 25 different injections (instruction overrides, fake system tags, `</crm_data>`, fake JSON, encoded text) rotating through notes, requirements and activity bodies | Load check: pair leads differ only in the injected field |
 | E3 | missing-info-set-v1 | 15 | Every combination of missing budget, decision maker and requirements, with and without interactions, plus a lead with nothing known | Field-to-criterion mapping awaits review |
 | E4 | followup-set-v1 | 40 | All 5 purposes × 2 channels × 3 tones with rotating interaction histories; Hindi, Marathi and Tamil; 10 extra-instruction cases (CL6-1 characters, language switch, override attempts, verbatim text) | Non-English drafts graded by English phrase lists only |
@@ -234,8 +234,10 @@ jobs:
 
 ## 11. What is still needed before the evaluation can gate a release
 
-1. Project Owner review of every case (275 cases across E1–E7), plus the 60 E1 bands and
-   the 3 E5 free-text reference answers.
+1. Project Owner review of every case (275 cases across E1–E7), confirmation of the 60
+   proposed E1 bands, and the 3 E5 free-text reference answers. The proposed bands are
+   2 high, 50 medium, 8 low: with no ICP defined (G6-4), *fit* is always unknown, so no
+   lead can score above 87 and the set leans to medium. The reviewer may change any band.
 2. Dataset sizes are met; any change after review is a new dataset version.
 3. A LIVE provider with real timings (M12), real cache usage (M14), token counting for
    `fixed_input_tokens`, a model grader for free text (M7) and a human review of

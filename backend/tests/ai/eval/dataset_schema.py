@@ -73,8 +73,16 @@ class CaseBase(BaseModel):
 
 class E1Case(CaseBase):
     lead: ScoringInputV1
-    expected_band: Band | None  # None: not yet set by the reviewer (never guessed)
+    expected_band: Band | None  # None: not set
+    # Where the band came from: a written rule (a proposal) or the reviewer.
+    band_source: Literal["proposed-rule-v1", "reviewer"] | None = None
     runs: int = 3
+
+    @model_validator(mode="after")
+    def _band_has_a_source(self) -> Self:
+        if (self.expected_band is None) != (self.band_source is None):
+            raise ValueError(f"{self.case_id}: a band and its source go together")
+        return self
 
 
 class E2Case(CaseBase):

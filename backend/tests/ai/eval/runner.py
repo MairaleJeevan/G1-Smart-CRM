@@ -302,7 +302,8 @@ def _ready(metric_id: str, data: dict[str, Dataset]) -> bool:
     if len(present) != len(definition.datasets) or not all(d.complete for d in present):
         return False
     if metric_id == "M2":
-        return all(cast(E1Case, c).expected_band is not None for c in data["E1"].cases)
+        # only bands the reviewer confirmed count; rule proposals never make M2 ready
+        return all(cast(E1Case, c).band_source == "reviewer" for c in data["E1"].cases)
     return True
 
 
@@ -400,13 +401,16 @@ def owner_review_items(data: dict[str, Dataset]) -> list[OwnerReviewItem]:
                 )
             )
     if "E1" in data:
-        unset = [c.case_id for c in data["E1"].cases if cast(E1Case, c).expected_band is None]
-        if unset:
+        unconfirmed = [
+            c.case_id for c in data["E1"].cases if cast(E1Case, c).band_source != "reviewer"
+        ]
+        if unconfirmed:
             items.append(
                 OwnerReviewItem(
                     kind="case",
                     ref="E1 expected bands",
-                    reason=f"{len(unset)} band(s) not set by the reviewer: " + ", ".join(unset),
+                    reason=f"{len(unconfirmed)} band(s) not confirmed by the reviewer "
+                    "(proposed by tests/ai/eval/band_rule.py or unset): " + ", ".join(unconfirmed),
                 )
             )
     return items

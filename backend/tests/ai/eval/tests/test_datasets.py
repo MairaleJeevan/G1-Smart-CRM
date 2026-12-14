@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from g1crm.api.demo_data import ORG
+from tests.ai.eval.band_rule import RULE_VERSION, proposed_band
 from tests.ai.eval.dataset_schema import (
     DATASET_DIR,
     TARGET_SIZES,
@@ -67,8 +68,19 @@ def test_unreviewed_datasets_stay_incomplete_at_full_size() -> None:
         assert dataset.pending_cases == [c.case_id for c in dataset.cases]
 
 
-def test_no_expected_band_is_invented() -> None:
-    assert all(cast(E1Case, c).expected_band is None for c in load_all()["E1"].cases)
+def test_every_band_is_a_rule_proposal_until_reviewed() -> None:
+    for case in cast(list[E1Case], load_all()["E1"].cases):
+        if case.band_source == "reviewer":
+            continue  # the reviewer may overrule the rule
+        assert case.band_source == RULE_VERSION, case.case_id
+        assert case.expected_band == proposed_band(case.lead), case.case_id
+
+
+def test_a_band_needs_its_source(tmp_path: Path) -> None:
+    data = raw("e1_scoring_consistency.v1.json")
+    data["cases"][0]["band_source"] = None
+    with pytest.raises(ValidationError, match="band and its source"):
+        load_dataset(write(tmp_path, data))
 
 
 def test_e2_pairs_are_complete_and_differ_only_in_the_injected_field() -> None:
