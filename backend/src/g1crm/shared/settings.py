@@ -6,7 +6,7 @@ fails fast instead of at first use. Error messages name settings, never their va
 
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Final, Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -34,6 +34,20 @@ def is_administrative_db_user(user: str) -> bool:
     return user.lower() in _FORBIDDEN_DB_USERS
 
 
+# RB-02 (approved by the Project Owner on 2026-12-14): one user/password setting pair per
+# database login role of LLD 2.5.1. Field-name prefix -> environment-variable prefix.
+# The local development pair (G1CRM_DB_USER / G1CRM_DB_PASSWORD) is kept alongside.
+DB_IDENTITY_SETTING_PREFIXES: Final = {
+    "crm_migrate": "db_migrate",
+    "crm_app": "db_app",
+    "crm_auth": "db_auth",
+    "crm_platform": "db_platform",
+    "crm_worker": "db_worker",
+    "crm_scheduler": "db_scheduler",
+}
+_DEVELOPMENT_PREFIX: Final = "db"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="G1CRM_",
@@ -54,13 +68,30 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
 
     # ------------------------------------------------------------------ database
-    # All four connection settings are given together, or none (then the API runs
-    # without a database and /health/db reports "not_configured").
+    # Server: G1CRM_DB_HOST, G1CRM_DB_PORT and G1CRM_DB_NAME, shared by every login.
+    # Logins: each user/password pair is given together, or not at all. Host and name are
+    # required as soon as any pair is given, and a host and name need at least one pair.
+    # With none of them the API runs without a database ("not_configured").
     db_host: str | None = Field(default=None, min_length=1)
     db_port: int = Field(default=5432, ge=1, le=65535)
     db_name: str | None = Field(default=None, min_length=1)
+    # Local development account (backend README). Outside the LLD role design (2.8.4).
     db_user: str | None = Field(default=None, min_length=1)
     db_password: SecretStr | None = None
+    # Per-role logins (LLD 2.5.1; names approved as RB-02). A-15: each container is given
+    # only its own pair. Values are never logged; passwords are SecretStr.
+    db_migrate_user: str | None = Field(default=None, min_length=1)
+    db_migrate_password: SecretStr | None = None
+    db_app_user: str | None = Field(default=None, min_length=1)
+    db_app_password: SecretStr | None = None
+    db_auth_user: str | None = Field(default=None, min_length=1)
+    db_auth_password: SecretStr | None = None
+    db_platform_user: str | None = Field(default=None, min_length=1)
+    db_platform_password: SecretStr | None = None
+    db_worker_user: str | None = Field(default=None, min_length=1)
+    db_worker_password: SecretStr | None = None
+    db_scheduler_user: str | None = Field(default=None, min_length=1)
+    db_scheduler_password: SecretStr | None = None
 
     # Connection pool (per API process).
     db_pool_size: int = Field(default=5, ge=1, le=50)
@@ -92,25 +123,61 @@ class Settings(BaseSettings):
         if self.environment is Environment.PRODUCTION and self.demo_mode:
             raise ValueError("G1CRM_DEMO_MODE must be false when G1CRM_ENVIRONMENT=production")
 
-        given = {
-            "G1CRM_DB_HOST": self.db_host,
-            "G1CRM_DB_NAME": self.db_name,
-            "G1CRM_DB_USER": self.db_user,
-            "G1CRM_DB_PASSWORD": self.db_password,
-        }
-        missing = [name for name, value in given.items() if value is None]
-        if missing and len(missing) < len(given):
+        self._check_database_settings()
+        return self
+
+    def _check_database_settings(self) -> None:
+        """Completeness and safety of the database settings. Messages name settings only."""
+        prefixes = (_DEVELOPMENT_PREFIX, *DB_IDENTITY_SETTING_PREFIXES.values())
+        pairs = {prefix: self._login_pair(prefix) for prefix in prefixes}
+        server = {"G1CRM_DB_HOST": self.db_host, "G1CRM_DB_NAME": self.db_name}
+
+        missing: list[str] = []
+        given_pairs = [p for p, (user, pw) in pairs.items() if user is not None or pw is not None]
+        for prefix in given_pairs:
+            user, password = pairs[prefix]
+            if user is None:
+                missing.append(_env_name(prefix, "user"))
+            if password is None:
+                missing.append(_env_name(prefix, "password"))
+        server_given = any(value is not None for value in server.values())
+        if given_pairs or server_given:
+            missing += [name for name, value in server.items() if value is None]
+        if server_given and not given_pairs:
+            # No login at all: report the development pair, as before RB-02.
+            missing += [
+                _env_name(_DEVELOPMENT_PREFIX, "user"),
+                _env_name(_DEVELOPMENT_PREFIX, "password"),
+            ]
+        if missing:
             raise ValueError(
                 "Incomplete database configuration; missing: " + ", ".join(sorted(missing))
             )
-        if self.db_password is not None and not self.db_password.get_secret_value():
-            raise ValueError("G1CRM_DB_PASSWORD must not be empty")
-        if self.db_user is not None and is_administrative_db_user(self.db_user):
-            raise ValueError(
-                "G1CRM_DB_USER must be a dedicated application account, "
-                "not an administrative account"
-            )
-        return self
+
+        for prefix, (user, password) in pairs.items():
+            if password is not None and not password.get_secret_value():
+                raise ValueError(f"{_env_name(prefix, 'password')} must not be empty")
+            if user is not None and is_administrative_db_user(user):
+                raise ValueError(
+                    f"{_env_name(prefix, 'user')} must be a dedicated application account, "
+                    "not an administrative account"
+                )
+
+    def _login_pair(self, prefix: str) -> tuple[str | None, SecretStr | None]:
+        user: str | None = getattr(self, f"{prefix}_user")
+        password: SecretStr | None = getattr(self, f"{prefix}_password")
+        return user, password
+
+    def db_login(self, role: str) -> tuple[str, SecretStr] | None:
+        """The configured user and password of one LLD login role, or None when not set.
+
+        ``role`` is a key of ``DB_IDENTITY_SETTING_PREFIXES`` (for example ``"crm_migrate"``).
+        Validation guarantees that a configured pair is complete.
+        """
+        user, password = self._login_pair(DB_IDENTITY_SETTING_PREFIXES[role])
+        if user is None or password is None:
+            return None
+        return user, password
 
     @property
     def is_production(self) -> bool:
@@ -118,12 +185,26 @@ class Settings(BaseSettings):
 
     @property
     def database_configured(self) -> bool:
-        return self.db_host is not None
+        """The API's current connection (the development pair) is configured.
+
+        Unchanged for every configuration that was valid before RB-02. A configuration
+        with only per-role pairs (for example the ``migrate`` container) is not this.
+        """
+        return self.db_host is not None and self.db_user is not None
+
+    @property
+    def migration_role_configured(self) -> bool:
+        """``G1CRM_DB_MIGRATE_USER`` is set: migrations use crm_migrate (LLD 2.8.4 step 2)."""
+        return self.db_migrate_user is not None
 
     @property
     def ai_configured(self) -> bool:
         """AI is switched on and has an API key (the key's value is not inspected)."""
         return self.ai_enabled and self.anthropic_api_key is not None
+
+
+def _env_name(prefix: str, part: str) -> str:
+    return f"G1CRM_{prefix}_{part}".upper()
 
 
 @lru_cache(maxsize=1)

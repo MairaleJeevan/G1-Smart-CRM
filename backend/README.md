@@ -188,11 +188,14 @@ alembic history
 How `migrations/env.py` behaves:
 
 - **URL.** Built from `G1CRM_DB_*` only. If `sqlalchemy.url` is set in `alembic.ini` (or passed in another way), Alembic stops with an error instead of choosing one of the two. Online runs log the target (`host:port/database as user`), never the password. Without database settings, online runs stop with an error.
+- **Login.** When `G1CRM_DB_MIGRATE_USER` and `G1CRM_DB_MIGRATE_PASSWORD` are set, migrations connect as that login (`crm_migrate`, RB-02). Otherwise they use the local development account `G1CRM_DB_USER`/`G1CRM_DB_PASSWORD`.
+- **`SET ROLE crm_owner`** (LLD 2.8.4 step 2), only with the migration login: run before Alembic reads or creates its version table, then checked (`current_user = 'crm_owner'`). If the role did not change, the run stops. The development account has no `crm_owner` role, so this step is skipped for it.
+- **Hidden version rows** (LLD 2.8.4 step 4), always: if `public.alembic_version` exists but shows no row while the `util` schema exists, the run stops, because a missing row-level-security policy may be hiding applied revisions. A new database, with neither, is accepted. Both checks run in the migration transaction, so a stop applies nothing.
 - **Offline mode** (`--sql`) only renders PostgreSQL SQL. It needs no credentials and never connects.
 - **Metadata.** `target_metadata` is `Base.metadata` from `g1crm/shared/db/base.py`.
 - **Schemas.** Autogenerate compares `public` and every schema that a registered model names (`__table_args__ = {"schema": "auth"}`). Other schemas are ignored.
 - **Empty autogenerate.** If `--autogenerate` finds no change, no revision file is written.
-- **Version table.** Alembic's own table is `public.alembic_version`; the schema is set explicitly. Autogenerate never compares it. Its RLS, owner policy and the `SET ROLE crm_owner` step for deployed environments are designed in LLD Sections 2.3.12 and 2.8.4 (D2-27: approved by the Project Owner, the sole approving authority, with LLD Section 2 on 2026-12-11; steps 2 and 4 of LLD 2.8.4 are not implemented yet).
+- **Version table.** Alembic's own table is `public.alembic_version`; the schema is set explicitly. Autogenerate never compares it. Its RLS, owner policy and the `SET ROLE crm_owner` step for deployed environments are designed in LLD Sections 2.3.12 and 2.8.4 (D2-27: approved by the Project Owner, the sole approving authority, with LLD Section 2 on 2026-12-11). Steps 2 and 4 of LLD 2.8.4 are implemented and tested offline; they have not yet run against a database.
 
 ### Registering models (from LLD Section 2 approval on)
 

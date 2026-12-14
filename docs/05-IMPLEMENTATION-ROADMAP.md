@@ -1,9 +1,9 @@
 # G1 SMART CRM
 # FOUNDATION IMPLEMENTATION ROADMAP (F1–F7)
 
-**Document Version:** 0.2 (proposed)
-**Date:** 2026-12-12
-**Status:** Proposed for Project Owner review. **Not approved.** This document plans work. It changes no design decision, and it authorizes no implementation. v0.2 applies the Project Owner's review comments on v0.1 (revision history in Section 12).
+**Document Version:** 0.3 (proposed)
+**Date:** 2026-12-14
+**Status:** Proposed for Project Owner review. **Not approved.** This document plans work. It changes no design decision, and it authorizes no implementation. v0.2 applies the Project Owner's review comments on v0.1. v0.3 records the Project Owner's approval of RB-01 and RB-02 in the decision register; nothing else changes (revision history in Section 12).
 **Governing design:** `docs/04-LLD.md` v1.10. Where this roadmap and the LLD differ, the LLD wins.
 **Reference documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1), 04-LLD.md (v1.10)
 **Approving authority:** the Project Owner (LLD "Approval Authority (v1.0)")
@@ -555,11 +555,13 @@ None.
 #### 4.2.10 Open questions and approval blockers
 
 - **RB-01 [BLOCKER for F2b].** Authorization to run `ops/db/bootstrap_roles.sql` against a local, disposable PostgreSQL 16 instance and to connect to it for tests. The standing instruction in this engagement is not to connect to PostgreSQL or execute SQL, and it stays in force until the Project Owner explicitly lifts it for RB-01. Writing code and static tests does not need RB-01; connecting does. OQ-6 still blocks any non-local use.
+  - **Decision (v0.3): approved by the Project Owner on 2026-12-14**, limited to a **new, local, disposable** PostgreSQL database. The existing development database is never used. Each run of the bootstrap script or of migrations still waits for the Project Owner's explicit confirmation that it may start.
 - **RB-02 [BLOCKER for F2b and F3].**
   - Section 8 defines the configuration, and Section 8 has not been started.
   - 2.8.4 says the migration-role setting "is defined in Section 8".
   - The Project Owner must approve interim setting names for the six login identities, or have Section 8 written first.
   - [ASSUMPTION A-R2] proposes the pattern `G1CRM_DB_<IDENTITY>_USER`/`_PASSWORD`. That is a proposal, not a decision.
+  - **Decision (v0.3): approved by the Project Owner on 2026-12-14.** The six interim pairs are: `crm_migrate`: `G1CRM_DB_MIGRATE_USER` / `G1CRM_DB_MIGRATE_PASSWORD`; `crm_app`: `G1CRM_DB_APP_USER` / `G1CRM_DB_APP_PASSWORD`; `crm_auth`: `G1CRM_DB_AUTH_USER` / `G1CRM_DB_AUTH_PASSWORD`; `crm_platform`: `G1CRM_DB_PLATFORM_USER` / `G1CRM_DB_PLATFORM_PASSWORD`; `crm_worker`: `G1CRM_DB_WORKER_USER` / `G1CRM_DB_WORKER_PASSWORD`; `crm_scheduler`: `G1CRM_DB_SCHEDULER_USER` / `G1CRM_DB_SCHEDULER_PASSWORD`. `G1CRM_DB_HOST`, `G1CRM_DB_PORT` and `G1CRM_DB_NAME` stay shared. `G1CRM_DB_USER` and `G1CRM_DB_PASSWORD` stay available for local development. No other database credential setting is introduced. Section 8 may later replace these names.
 - **RB-07 [OPEN, affects F2 and F7].** LLD 1.2 places no file for the `crm_worker` and `crm_scheduler` engines. R-10 requires them. Recommended placement: the worker's and scheduler's own composition-root packages, because only they may use these identities. The Project Owner should confirm this, or Section 5 should settle it.
 
 #### 4.2.11 Risks and prevention
@@ -1295,8 +1297,8 @@ Every phase ends with a Project Owner acceptance review of its evidence (Section
 
 | ID | Item | Affects | Type | What the Project Owner is asked to decide | Source in LLD | Status |
 |---|---|---|---|---|---|---|
-| RB-01 | Local disposable bootstrapped database | F2b, F3, F5–F7 integration tests | Explicit authorization | Allow running `ops/db/bootstrap_roles.sql` (superuser required) and connecting to a **local, disposable** PostgreSQL 16 instance for T-DB, T-ISO and integration tests. Not the development database; not outside local development. **Until it is given explicitly, together with RB-02, nothing connects, executes SQL or runs the script.** | 2.8.1, 2.9, ops/db/README.md; standing instruction "do not connect to PostgreSQL or execute SQL" | **[BLOCKER]** |
-| RB-02 | Settings for per-role credentials and the migration role | F2b, F3, F7 | Explicit authorization (Section 8 unwritten) | Approve interim setting names for `crm_app`, `crm_auth`, `crm_platform`, `crm_worker`, `crm_scheduler` and `crm_migrate`, or write Section 8 first. Required with RB-01 before any database connection. | 2.8.4 ("the setting is defined in Section 8"), R-10 | **[BLOCKER]** |
+| RB-01 | Local disposable bootstrapped database | F2b, F3, F5–F7 integration tests | Explicit authorization | Allow running `ops/db/bootstrap_roles.sql` (superuser required) and connecting to a **local, disposable** PostgreSQL 16 instance for T-DB, T-ISO and integration tests. Not the development database; not outside local development. **Until it is given explicitly, together with RB-02, nothing connects, executes SQL or runs the script.** | 2.8.1, 2.9, ops/db/README.md; standing instruction "do not connect to PostgreSQL or execute SQL" | **Approved** by the Project Owner on 2026-12-14 (v0.3). Scope: a new, local, disposable PostgreSQL database only; never the existing development database. Each bootstrap or migration run still waits for the Project Owner's explicit go-ahead. |
+| RB-02 | Settings for per-role credentials and the migration role | F2b, F3, F7 | Explicit authorization (Section 8 unwritten) | Approve interim setting names for `crm_app`, `crm_auth`, `crm_platform`, `crm_worker`, `crm_scheduler` and `crm_migrate`, or write Section 8 first. Required with RB-01 before any database connection. | 2.8.4 ("the setting is defined in Section 8"), R-10 | **Approved** by the Project Owner on 2026-12-14 (v0.3): `crm_migrate`: `G1CRM_DB_MIGRATE_USER` / `G1CRM_DB_MIGRATE_PASSWORD`; `crm_app`: `G1CRM_DB_APP_USER` / `G1CRM_DB_APP_PASSWORD`; `crm_auth`: `G1CRM_DB_AUTH_USER` / `G1CRM_DB_AUTH_PASSWORD`; `crm_platform`: `G1CRM_DB_PLATFORM_USER` / `G1CRM_DB_PLATFORM_PASSWORD`; `crm_worker`: `G1CRM_DB_WORKER_USER` / `G1CRM_DB_WORKER_PASSWORD`; `crm_scheduler`: `G1CRM_DB_SCHEDULER_USER` / `G1CRM_DB_SCHEDULER_PASSWORD`. Host, port and name stay shared; the development pair `G1CRM_DB_USER`/`G1CRM_DB_PASSWORD` stays. No other credential setting. |
 | RB-03 | Viewer whose scope shows nothing (VIS-05; R-3 "scope `NONE`") and tasks assigned to that Viewer | F6 `work` going into service; the isolated case in F1 and F2 | Clarification of conflicting LLD texts (4.1.10, quoted there) | Which rule applies until PD-7 is decided: R-3 bullet 3 ("only if PD-7 confirms it") or PD-7's current design ("they see tasks assigned to them"); or decide PD-7 itself | 2.15 R-3; 2.11.3 PD-7; 2.14.1 | [OPEN]. **Does not block F1** (case isolated, fail-closed, neither interpretation implemented). Blocks the F6 `work` module going into service. |
 | RB-04 | `0004_identity` versus G4-1 to G4-8 | F3b, F3c, F5 | Sequencing | (a) build 0004 per approved 2.5.4 now, or (b) wait for the Section 4 G4 decisions | 2.5.4, 2.8.2; 4.x G4-1 to G4-8 [DRAFT] | **[BLOCKER]** |
 | RB-05 | Queue-function gaps | F3c, F7 | Design gap | Decide G5-1, G5-4, G5-6, G5-7 (and G5-8, G5-12, G5-16), by approving Section 5 or by targeted decisions | 2.3.11, 2.5.6; 5.x [DRAFT] | **[BLOCKER]** |
@@ -1482,7 +1484,7 @@ In parallel with F1, and with no implementation, the Project Owner can decide RB
 | ID | Assumption | Where used | If wrong |
 |---|---|---|---|
 | A-R1 | R-7 permission strings become `Permission` members with exactly those values | F1 | The permission naming changes in `shared/context.py`; tests follow |
-| A-R2 | The per-identity setting names follow `G1CRM_DB_<IDENTITY>_USER`/`_PASSWORD` | F2, F3 (pending RB-02) | Settings are renamed; no design impact |
+| A-R2 | The per-identity setting names follow `G1CRM_DB_<IDENTITY>_USER`/`_PASSWORD` | F2, F3 (confirmed by RB-02, approved 2026-12-14) | Settings are renamed; no design impact |
 | A-R3 | T-DB tests live in `tests/db/` (2.9), and the isolation suite in `tests/isolation/` (1.16) | F3, F6 | Test paths move |
 | A-R4 | Structured logging uses the standard library (no new dependency) | F1 | A dependency request would be raised instead |
 | A-R5 | `/health/db` remains an unauthenticated, non-tenant check on the `crm_app` engine | F2, F4 | Route changes; security review of 3.5.3 |
@@ -1498,3 +1500,4 @@ In parallel with F1, and with no implementation, the Project Owner can decide RB
 |---|---|---|---|
 | 0.1 | 2026-12-12 | First proposal | Not approved |
 | 0.2 | 2026-12-12 | Project Owner review comments applied: <br>(1) RB-03 shows the conflicting LLD texts verbatim and isolates the Viewer/task case (fail-closed, neither interpretation); RB-03 no longer blocks F1. <br>(2) F1 logging plan strengthened: LOG-T-01 to LOG-T-14 for exception messages, chained exceptions, tracebacks and locals, structured fields, sensitive values and headers, plus follow-on tests in F2 and F4. <br>(3) ContextFactory boundary: the import-linter contract and the AST test are mandatory controls; the guard token is only a misuse safeguard. <br>(4) UUIDv7 compatibility tests UUID-T-01 to UUID-T-07 for application IDs and the existing `util.uuid_v7()` default; corrects the v0.1 statement that `db/base.py` would reuse `shared/ids.py`. <br>(5) New gate 8.0: no PostgreSQL connection, SQL, bootstrap or Alembic run until RB-01 and RB-02 are explicitly authorized. <br>(6) AI-1 preservation stated in 8.1. <br>No LLD decision changed, no open decision resolved, no dependency added, no code changed. | Not approved |
+| 0.3 | 2026-12-14 | Decision register only: RB-01 (new, local, disposable PostgreSQL database; never the development database) and RB-02 (the six interim per-role setting pairs) recorded as approved by the Project Owner, in Sections 4.2.10 and 7 (register) and assumption A-R2. No LLD decision changed, no other open decision resolved. Running the bootstrap script or migrations still waits for the Project Owner's explicit go-ahead. | RB-01 and RB-02: Approved (2026-12-14). Rest of the roadmap: Not approved |

@@ -73,6 +73,13 @@ SENSITIVE_KEYS: Final = frozenset(
         "access_token",
         "refresh_token",
         "db_password",
+        # Per-role database passwords (RB-02).
+        "db_migrate_password",
+        "db_app_password",
+        "db_auth_password",
+        "db_platform_password",
+        "db_worker_password",
+        "db_scheduler_password",
     }
 )
 

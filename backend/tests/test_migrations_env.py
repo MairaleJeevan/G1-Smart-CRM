@@ -7,6 +7,7 @@ is also replaced by a function that fails the test if it is ever called.
 """
 
 import io
+import os
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -29,8 +30,9 @@ MIGRATIONS = BACKEND / "migrations"
 @pytest.fixture
 def no_database_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """No G1CRM_DB_* in the environment, and no .env in the working directory."""
-    for name in ("HOST", "PORT", "NAME", "USER", "PASSWORD"):
-        monkeypatch.delenv(f"G1CRM_DB_{name}", raising=False)
+    for name in list(os.environ):
+        if name.upper().startswith("G1CRM_DB_"):
+            monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
 
 
@@ -167,3 +169,333 @@ def test_every_registered_model_name_fits_postgres_identifier_limit() -> None:
     module, _ = run_env(alembic_config(), as_sql=True)
 
     assert too_long_names(module.target_metadata) == []
+
+
+# --------------------------------------------------------------------------- LLD 2.8.4
+# Steps 1, 2 and 4: login choice, SET ROLE crm_owner, version-table visibility. The
+# connection is a fake that records SQL text and returns scripted values; nothing connects.
+
+MIGRATE_SECRET = "fake-migrate-password-do-not-echo"
+DEV_SECRET = "fake-dev-password-do-not-echo"
+SERVER_ENV = {"G1CRM_DB_HOST": "db.invalid", "G1CRM_DB_NAME": "g1crm_throwaway_test"}
+MIGRATE_ENV = {"G1CRM_DB_MIGRATE_USER": "crm_migrate", "G1CRM_DB_MIGRATE_PASSWORD": MIGRATE_SECRET}
+DEV_ENV = {"G1CRM_DB_USER": "g1crm_dev_login", "G1CRM_DB_PASSWORD": DEV_SECRET}
+
+
+class FakeResult:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def scalar_one(self) -> Any:
+        return self.value
+
+    def one(self) -> Any:
+        return self.value
+
+
+class FakeConnection:
+    """Answers the env.py queries from scripted values and records every statement."""
+
+    def __init__(
+        self,
+        *,
+        current_user: str = "crm_owner",
+        util_exists: bool = False,
+        version_table_exists: bool = False,
+        version_row_visible: bool = False,
+        fail_on: str | None = None,
+    ) -> None:
+        self.statements: list[str] = []
+        self.answers = {
+            "SELECT current_user": current_user,
+            "to_regnamespace": (util_exists, version_table_exists),
+            "SELECT EXISTS (SELECT 1 FROM public.alembic_version)": version_row_visible,
+        }
+        self.fail_on = fail_on
+
+    def execute(self, clause: Any) -> FakeResult:
+        sql = str(clause)
+        self.statements.append(sql)
+        if self.fail_on is not None and self.fail_on in sql:
+            raise PermissionError("simulated database error")
+        for key, value in self.answers.items():
+            if key in sql:
+                return FakeResult(value)
+        return FakeResult(None)
+
+
+@pytest.fixture
+def env_module(no_database_settings: None, refuse_engine: None) -> ModuleType:
+    module, _ = run_env(alembic_config(), as_sql=True)
+    return module
+
+
+def settings_from(monkeypatch: pytest.MonkeyPatch, *envs: dict[str, str]) -> Any:
+    for env in envs:
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+    from g1crm.shared.settings import Settings
+
+    return Settings()
+
+
+# ---- step 1: which login
+
+
+def test_the_migration_login_is_used_when_its_user_setting_is_configured(
+    env_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = env_module.migration_target(settings_from(monkeypatch, SERVER_ENV, MIGRATE_ENV))
+
+    assert target.switch_to_owner is True
+    assert (target.url.host, target.url.database, target.url.username) == (
+        "db.invalid",
+        "g1crm_throwaway_test",
+        "crm_migrate",
+    )
+    assert MIGRATE_SECRET not in str(target.url)
+
+
+def test_the_migration_login_wins_over_the_development_account(
+    env_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = settings_from(monkeypatch, SERVER_ENV, MIGRATE_ENV, DEV_ENV)
+
+    target = env_module.migration_target(settings)
+
+    assert target.switch_to_owner is True
+    assert target.url.username == "crm_migrate"
+
+
+def test_without_the_migration_login_the_development_account_is_used_and_step_2_skipped(
+    env_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = env_module.migration_target(settings_from(monkeypatch, SERVER_ENV, DEV_ENV))
+
+    assert target.switch_to_owner is False
+    assert target.url.username == "g1crm_dev_login"
+
+
+def test_other_role_logins_alone_are_not_a_migration_login(
+    env_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_only = {"G1CRM_DB_APP_USER": "crm_app", "G1CRM_DB_APP_PASSWORD": "fake-app-password"}
+    settings = settings_from(monkeypatch, SERVER_ENV, app_only)
+
+    with pytest.raises(RuntimeError, match="Database settings are missing"):
+        env_module.migration_target(settings)
+
+
+def test_online_run_with_the_migration_login_stops_at_engine_creation_without_leaking(
+    no_database_settings: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The real env.py online path picks crm_migrate; the engine factory is replaced."""
+    requested: list[Any] = []
+
+    class EngineRequested(Exception):
+        pass
+
+    def capture(url: Any, **kwargs: Any) -> None:
+        requested.append(url)
+        raise EngineRequested
+
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", capture)
+    for name, value in {**SERVER_ENV, **MIGRATE_ENV}.items():
+        monkeypatch.setenv(name, value)
+
+    with caplog.at_level("INFO", logger="alembic.env"), pytest.raises(EngineRequested):
+        run_env(alembic_config(), as_sql=False)
+
+    assert [url.username for url in requested] == ["crm_migrate"]
+    # The project's log handling may strip arguments, so check the records themselves.
+    records = [r for r in caplog.records if r.name == "alembic.env"]
+    assert any(str(r.msg).startswith("Migration login") for r in records)
+    for record in records:
+        assert MIGRATE_SECRET not in f"{record.msg} {record.args!r}"
+    assert MIGRATE_SECRET not in caplog.text
+
+
+# ---- step 2: SET ROLE crm_owner
+
+
+def test_step_2_sets_the_owner_role_then_verifies_it(env_module: ModuleType) -> None:
+    connection = FakeConnection(current_user="crm_owner")
+
+    env_module.switch_to_owner_role(connection)
+
+    assert connection.statements == ["SET ROLE crm_owner", "SELECT current_user"]
+
+
+@pytest.mark.parametrize("current_user", ["crm_migrate", "CRM_OWNER", "", None])
+def test_step_2_stops_when_the_role_did_not_change(
+    env_module: ModuleType, current_user: str | None
+) -> None:
+    connection = FakeConnection(current_user=current_user)  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="SET ROLE crm_owner did not take effect"):
+        env_module.switch_to_owner_role(connection)
+
+
+def test_step_2_propagates_a_database_error(env_module: ModuleType) -> None:
+    with pytest.raises(PermissionError):
+        env_module.switch_to_owner_role(FakeConnection(fail_on="SET ROLE"))
+
+
+def test_step_2_role_name_is_fixed_not_configurable(env_module: ModuleType) -> None:
+    assert env_module.OWNER_ROLE == "crm_owner"
+    assert env_module.MIGRATION_ROLE == "crm_migrate"
+    assert env_module.SET_OWNER_ROLE_SQL == "SET ROLE crm_owner"
+
+
+# ---- step 4: version-table visibility
+
+
+def test_step_4_queries_name_the_version_table_with_its_schema(env_module: ModuleType) -> None:
+    assert "to_regclass('public.alembic_version')" in env_module.VERSION_STATE_SQL
+    assert "to_regnamespace('util')" in env_module.VERSION_STATE_SQL
+    assert "FROM public.alembic_version" in env_module.VERSION_ROW_SQL
+
+
+def test_step_4_accepts_a_new_database(env_module: ModuleType) -> None:
+    connection = FakeConnection(util_exists=False, version_table_exists=False)
+
+    env_module.check_version_table_visible(connection)
+
+    assert len(connection.statements) == 1  # the row query is not even sent
+
+
+def test_step_4_accepts_a_visible_version_row(env_module: ModuleType) -> None:
+    env_module.check_version_table_visible(
+        FakeConnection(util_exists=True, version_table_exists=True, version_row_visible=True)
+    )
+
+
+def test_step_4_stops_when_rows_are_hidden_although_util_exists(env_module: ModuleType) -> None:
+    connection = FakeConnection(
+        util_exists=True, version_table_exists=True, version_row_visible=False
+    )
+
+    with pytest.raises(RuntimeError, match="shows no row although the util schema exists"):
+        env_module.check_version_table_visible(connection)
+
+
+def test_step_4_accepts_an_empty_version_table_without_util(env_module: ModuleType) -> None:
+    """LLD 2.8.4 stops only when util exists; an empty table alone is not the signal."""
+    env_module.check_version_table_visible(
+        FakeConnection(util_exists=False, version_table_exists=True, version_row_visible=False)
+    )
+
+
+def test_step_4_does_not_stop_when_only_util_exists(env_module: ModuleType) -> None:
+    """Not a 2.8.4 stop condition; revision 0001 itself would then fail on CREATE SCHEMA."""
+    env_module.check_version_table_visible(
+        FakeConnection(util_exists=True, version_table_exists=False)
+    )
+
+
+def test_step_4_propagates_permission_denied(env_module: ModuleType) -> None:
+    """Without SET ROLE, crm_migrate gets "permission denied", never an empty result."""
+    connection = FakeConnection(version_table_exists=True, fail_on="FROM public.alembic_version")
+
+    with pytest.raises(PermissionError):
+        env_module.check_version_table_visible(connection)
+
+
+# ---- ordering inside the migration transaction
+
+
+class FakeAlembicContext:
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    def configure(self, **kwargs: Any) -> None:
+        self.events.append("configure")
+
+    def begin_transaction(self) -> Any:
+        events = self.events
+
+        class Transaction:
+            def __enter__(self) -> None:
+                events.append("begin")
+
+            def __exit__(self, exc_type: Any, *args: Any) -> None:
+                events.append("rollback" if exc_type else "commit")
+
+        return Transaction()
+
+    def run_migrations(self) -> None:
+        self.events.append("run_migrations")
+
+
+class RecordingConnection(FakeConnection):
+    def __init__(self, events: list[str], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.events = events
+
+    def execute(self, clause: Any) -> FakeResult:
+        self.events.append(str(clause).split(" AS ")[0])
+        return super().execute(clause)
+
+
+def test_steps_2_and_4_run_inside_the_transaction_before_alembic_reads_its_table(
+    env_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(env_module, "context", FakeAlembicContext(events))
+
+    env_module._run_migrations(RecordingConnection(events), switch_to_owner=True)
+
+    assert events == [
+        "configure",
+        "begin",
+        "SET ROLE crm_owner",
+        "SELECT current_user",
+        "SELECT to_regnamespace('util') IS NOT NULL",
+        "run_migrations",
+        "commit",
+    ]
+
+
+def test_the_development_path_skips_step_2_but_keeps_step_4(
+    env_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(env_module, "context", FakeAlembicContext(events))
+
+    env_module._run_migrations(RecordingConnection(events), switch_to_owner=False)
+
+    assert "SET ROLE crm_owner" not in events
+    assert events.index("SELECT to_regnamespace('util') IS NOT NULL") < events.index(
+        "run_migrations"
+    )
+
+
+@pytest.mark.parametrize(
+    ("connection_kwargs", "message"),
+    [
+        ({"current_user": "crm_migrate"}, "did not take effect"),
+        (
+            {"util_exists": True, "version_table_exists": True, "version_row_visible": False},
+            "shows no row",
+        ),
+    ],
+    ids=["role-not-switched", "rows-hidden"],
+)
+def test_a_stop_rolls_back_and_runs_no_revision(
+    env_module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    connection_kwargs: dict[str, Any],
+    message: str,
+) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(env_module, "context", FakeAlembicContext(events))
+
+    with pytest.raises(RuntimeError, match=message):
+        env_module._run_migrations(
+            RecordingConnection(events, **connection_kwargs), switch_to_owner=True
+        )
+
+    assert "run_migrations" not in events
+    assert events[-1] == "rollback"

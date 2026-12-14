@@ -12,9 +12,10 @@ Database identities (R-10): this module builds the API's ``crm_app`` engine. The
 Every engine is built by ``create_identity_engine``: ``hide_parameters=True`` and
 ``echo=False`` always (roadmap 4.1.7.1), and an ``application_name`` per identity.
 
-The settings that hold each identity's credentials are not defined yet (RB-02). The
-``crm_auth`` and ``crm_platform`` builders therefore take ``DatabaseCredentials`` from
-their caller; the composition root supplies them once RB-02 names the settings.
+The settings that hold each identity's credentials exist since RB-02
+(``Settings.db_login``). The ``crm_auth`` and ``crm_platform`` builders take
+``DatabaseCredentials`` from their caller; wiring the composition root to those settings
+is F2b.
 """
 
 import asyncio

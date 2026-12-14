@@ -8,6 +8,8 @@ import json
 import logging
 from uuid import uuid4
 
+import pytest
+
 from g1crm.shared.logging import (
     ALLOWED_FIELDS,
     INVALID,
@@ -141,6 +143,25 @@ def test_log_t_10_settings_and_secret_str_never_reveal_the_password() -> None:
         log.logger.info(settings)
 
     log.assert_absent(FAKE_DB_PASSWORD)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "db_migrate_password",
+        "db_app_password",
+        "db_auth_password",
+        "db_platform_password",
+        "db_worker_password",
+        "db_scheduler_password",
+    ],
+)
+def test_log_per_role_database_password_keys_are_masked(key: str) -> None:
+    """RB-02 settings: a plain-string value under one of these keys is never logged."""
+    with capture() as log:
+        log.logger.info("Login", extra={"login": {key: "plain-role-secret"}})
+
+    log.assert_absent("plain-role-secret")
 
 
 def test_log_t_11_secret_keys_are_masked_at_any_depth() -> None:
