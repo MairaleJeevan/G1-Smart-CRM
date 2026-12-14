@@ -281,6 +281,8 @@ function MyTasksCard() {
     ).values(),
   ].slice(0, 6)
   const loading = overdue.isPending || today.isPending || upcoming.isPending
+  // One failed group would leave the list incomplete: show the failure, never "no tasks".
+  const failed = [overdue, today, upcoming].find((group) => group.isError)
   return (
     <Card>
       <CardHeader
@@ -293,7 +295,16 @@ function MyTasksCard() {
         }
       />
       <CardBody>
-        {loading ? (
+        {failed ? (
+          <QueryError
+            error={failed.error}
+            onRetry={() => {
+              for (const group of [overdue, today, upcoming]) {
+                if (group.isError) void group.refetch()
+              }
+            }}
+          />
+        ) : loading ? (
           <Skeleton className="h-32" />
         ) : tasks.length ? (
           <ul className="divide-y divide-border">
@@ -368,6 +379,8 @@ function SalesPerformanceCard() {
           <Skeleton className="h-40" />
         ) : report.isError ? (
           <QueryError error={report.error} onRetry={() => void report.refetch()} />
+        ) : report.data.rows.length === 0 ? (
+          <EmptyState title="No sales figures for this period" />
         ) : (
           <BarList
             label="Won value by salesperson"

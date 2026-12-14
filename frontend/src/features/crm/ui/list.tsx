@@ -18,6 +18,9 @@ import { cn } from '@/lib/utils'
 
 import { Skeleton } from '@/features/demo/components'
 
+import { OptionsLoadError } from './load-state'
+import type { OptionsQuery } from './options'
+
 export interface Column<T> {
   readonly key: string
   readonly header: string
@@ -343,14 +346,25 @@ export function FilterSelect({
   options,
   onChange,
   allLabel = 'All',
+  optionsQuery,
+  optionsLabel,
 }: {
   readonly label: string
   readonly value: string
   readonly options: readonly Option[]
   readonly onChange: (value: string) => void
   readonly allLabel?: string
+  /**
+   * The request the options come from, when they are loaded: a failure is shown with a
+   * retry instead of a silently shorter list. The "all" choice keeps working meanwhile.
+   */
+  readonly optionsQuery?: OptionsQuery
+  /** Plural noun for the error text, for example "owners". Defaults to the label. */
+  readonly optionsLabel?: string
 }) {
   const id = useId()
+  const errorId = `${id}-options-error`
+  const failed = optionsQuery?.isError === true
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
@@ -362,6 +376,8 @@ export function FilterSelect({
         onChange={(event) => {
           onChange(event.target.value)
         }}
+        aria-describedby={failed ? errorId : undefined}
+        aria-busy={optionsQuery?.isPending === true ? true : undefined}
         className="w-full sm:w-44"
       >
         <option value="">{allLabel}</option>
@@ -371,6 +387,15 @@ export function FilterSelect({
           </option>
         ))}
       </Select>
+      {optionsQuery?.isError ? (
+        <div className="w-full sm:w-44">
+          <OptionsLoadError
+            id={errorId}
+            what={optionsLabel ?? `${label.toLowerCase()} options`}
+            query={optionsQuery}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

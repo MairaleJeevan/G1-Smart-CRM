@@ -17,6 +17,7 @@ import type { OpportunityView, Stage } from '../../api/schemas'
 import { formatDate, formatDateTime, formatMoney } from '../../format'
 import { ArchivedBadge, OwnerCell, RecordLinkView, StageBadge } from '../../ui/badges'
 import { DetailGrid, DetailHeader, DetailItem, DetailSkeleton } from '../../ui/detail'
+import { OptionsLoadError } from '../../ui/load-state'
 import { ArchiveAction, AssignAction } from '../shared/RecordActions'
 import { ActivityTimeline, HistoryPanel, TasksPanel } from '../shared/RecordPanels'
 import { DealFormDialog, LostReasonDialog } from './DealDialogs'
@@ -187,6 +188,14 @@ function DealDetail({ deal }: { readonly deal: OpportunityView }) {
             </p>
           ) : null}
         </nav>
+      ) : stages.isError ? (
+        // Without the stages the track and the Mark won / Mark lost actions cannot be shown.
+        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5">
+          <OptionsLoadError id="deal-stages-error" what="the pipeline stages" query={stages} />
+          <p className="mt-1 text-xs text-red-800">
+            Stage changes are unavailable until the stages load.
+          </p>
+        </div>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-3">

@@ -314,6 +314,8 @@ function AllTasks({ onEdit }: { readonly onEdit: (task: Task) => void }) {
           options={(users.data ?? [])
             .filter((u) => u.role !== 'viewer')
             .map((u) => ({ value: u.id, label: u.full_name }))}
+          optionsQuery={users}
+          optionsLabel="assignees"
           onChange={(value) => {
             url.set({ assignee: value })
           }}

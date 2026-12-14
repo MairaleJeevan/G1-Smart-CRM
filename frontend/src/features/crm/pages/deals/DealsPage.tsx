@@ -155,6 +155,8 @@ export function DealsPage() {
           options={(users.data ?? [])
             .filter((u) => u.role !== 'viewer')
             .map((u) => ({ value: u.id, label: u.full_name }))}
+          optionsQuery={users}
+          optionsLabel="owners"
           onChange={(value) => {
             url.set({ owner: value })
           }}
@@ -178,6 +180,8 @@ export function DealsPage() {
               label="Stage"
               value={url.get('stage')}
               options={(stages.data ?? []).map((s) => ({ value: s.id, label: s.name }))}
+              optionsQuery={stages}
+              optionsLabel="stages"
               onChange={(value) => {
                 url.set({ stage: value })
               }}
@@ -286,7 +290,7 @@ function DealBoard({ ownerId }: { readonly ownerId: string }) {
   return (
     <>
       <div className="-mx-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
-        <div className="flex min-w-max gap-4" aria-label="Pipeline board">
+        <div role="group" className="flex min-w-max gap-4" aria-label="Pipeline board">
           {pipeline.data.columns.map((column) => {
             const cards = all.filter((d) => d.stage.id === column.stage.id)
             return (

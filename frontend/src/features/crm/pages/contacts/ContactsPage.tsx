@@ -120,6 +120,8 @@ export function ContactsPage() {
           label="Company"
           value={company}
           options={(companies.data?.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+          optionsQuery={companies}
+          optionsLabel="companies"
           onChange={(value) => {
             url.set({ company: value })
           }}
@@ -131,6 +133,8 @@ export function ContactsPage() {
           options={(users.data ?? [])
             .filter((u) => u.role !== 'viewer')
             .map((u) => ({ value: u.id, label: u.full_name }))}
+          optionsQuery={users}
+          optionsLabel="owners"
           onChange={(value) => {
             url.set({ owner: value })
           }}

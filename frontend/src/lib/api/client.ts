@@ -58,6 +58,25 @@ export interface ApiClient {
    * the open body. A failure before the stream opens is an ordinary ERR-01 `ApiError`.
    */
   stream(path: string, options?: RequestOptions): Promise<ReadableStream<Uint8Array>>
+  /**
+   * A file download (for example the CSV export, LLD 3.8.13): resolves to the body and the
+   * file name of its `Content-Disposition`. A failure is an ordinary ERR-01 `ApiError`, so
+   * the UI can show it with its reference ID instead of saving an error body as a file.
+   */
+  download(path: string, accept: string, options?: RequestOptions): Promise<DownloadedFile>
+}
+
+export interface DownloadedFile {
+  readonly blob: Blob
+  /** From `Content-Disposition`, or `null` when the response names no file. */
+  readonly filename: string | null
+}
+
+/** The `filename` of a `Content-Disposition` header (quoted or plain); no path parts. */
+export function dispositionFilename(header: string | null): string | null {
+  const match = /filename\s*=\s*(?:"([^"]*)"|([^;\s]+))/i.exec(header ?? '')
+  const name = (match?.[1] ?? match?.[2] ?? '').split(/[\\/]/).pop()?.trim() ?? ''
+  return name.length > 0 ? name : null
 }
 
 type FetchFn = (input: string, init: RequestInit) => Promise<Response>
@@ -187,6 +206,19 @@ export function createApiClient(
         throw unexpected(response, 'The server returned an unexpected response.')
       }
       return response.body
+    },
+
+    async download(path, accept, options = {}) {
+      const response = await send(path, options, accept)
+      const type = (response.headers.get('content-type') ?? '').toLowerCase()
+      const expected = accept.toLowerCase().split(';')[0]?.trim() ?? ''
+      if (response.status === 204 || !type.startsWith(expected)) {
+        throw unexpected(response, 'The server returned an unexpected response.')
+      }
+      return {
+        blob: await response.blob(),
+        filename: dispositionFilename(response.headers.get('content-disposition')),
+      }
     },
   }
 }

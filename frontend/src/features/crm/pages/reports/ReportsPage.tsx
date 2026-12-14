@@ -1,14 +1,11 @@
-import { Download } from 'lucide-react'
-
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { Button } from '@/components/ui/button'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { QueryError } from '@/features/demo/components'
 
-import { performanceExportUrl, type RangeParams } from '../../api/client'
+import { crmApi, performanceExportUrl, type RangeParams } from '../../api/client'
 import { useLeadReport, usePerformanceReport, usePipelineReport } from '../../api/hooks'
 import { LEAD_STATUSES, type PerformanceReport } from '../../api/schemas'
 import {
@@ -19,6 +16,7 @@ import {
   formatPercent,
 } from '../../format'
 import { BarList, SegmentBar, StatTile } from '../../ui/charts'
+import { DownloadLink } from '../../ui/download'
 import { DataTable, TableSkeleton } from '../../ui/list'
 import { RangeFilter } from '../../ui/RangeFilter'
 import { useRangeParams } from '../../ui/range-params'
@@ -84,12 +82,12 @@ function PerformanceTab({ params }: { readonly params: RangeParams }) {
         <p className="text-sm text-muted-foreground">
           Won and lost deals are credited to the owner at close. Select a column header to sort.
         </p>
-        <Button variant="outline" size="sm" asChild>
-          <a href={performanceExportUrl(params)} download>
-            <Download aria-hidden="true" />
-            Download CSV
-          </a>
-        </Button>
+        <DownloadLink
+          href={performanceExportUrl(params)}
+          label="Download CSV"
+          fallbackName="sales-performance.csv"
+          fetchFile={() => crmApi.reports.performanceCsv(params)}
+        />
       </div>
       <DataTable
         label="Sales performance by salesperson"

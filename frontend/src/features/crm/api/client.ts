@@ -439,6 +439,12 @@ export function createCrmApi(client: ApiClient) {
           ...signalOption(signal),
           query: query(params),
         }),
+      /** The same CSV as `performanceExportUrl`, fetched so a failure can be shown. */
+      performanceCsv: (params: RangeParams & { sort?: string }, signal?: AbortSignal) =>
+        client.download('/reports/sales-performance/export', 'text/csv', {
+          ...signalOption(signal),
+          query: query(params),
+        }),
     },
   }
 }

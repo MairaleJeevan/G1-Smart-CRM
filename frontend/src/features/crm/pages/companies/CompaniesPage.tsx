@@ -137,6 +137,8 @@ export function CompaniesPage() {
           label="Industry"
           value={industry}
           options={industries.map((i) => ({ value: i, label: i }))}
+          optionsQuery={all}
+          optionsLabel="industries"
           onChange={(value) => {
             url.set({ industry: value })
           }}
@@ -157,6 +159,8 @@ export function CompaniesPage() {
           options={(users.data ?? [])
             .filter((u) => u.role !== 'viewer')
             .map((u) => ({ value: u.id, label: u.full_name }))}
+          optionsQuery={users}
+          optionsLabel="owners"
           onChange={(value) => {
             url.set({ owner: value })
           }}

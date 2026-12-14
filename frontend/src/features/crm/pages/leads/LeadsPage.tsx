@@ -176,6 +176,8 @@ export function LeadsPage() {
               .filter((u) => u.role !== 'viewer')
               .map((u) => ({ value: u.id, label: u.full_name })),
           ]}
+          optionsQuery={users}
+          optionsLabel="owners"
           onChange={(value) => {
             url.set({ owner: value })
           }}
