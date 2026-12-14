@@ -29,11 +29,23 @@ Version table (LLD Section 2.3.12, proposed decision D2-27)
     ``"public"``, so its own exclusion of the version table would not apply; ``include_name``
     excludes it explicitly, or autogenerate would propose to drop it.
 
-Migration connection (LLD 2.8.4, D2-27)
+Before connecting (F3a hardening, Project Owner approved 2026-12-14)
+    - M3: in production the migration login is required; there is no fallback to the
+      development account.
+    - With the migration login, ``G1CRM_DB_MIGRATE_USER`` must be exactly ``crm_migrate``
+      (M2) and ``G1CRM_DB_NAME`` must not be a development or system database (H1).
+
+Migration connection (LLD 2.8.4, D2-27; hardening M2 and H1)
     Inside the migration transaction, before Alembic reads or creates its version table:
-    - Step 2, only with the migration login: ``SET ROLE crm_owner``, then a check that
-      ``current_user = 'crm_owner'``; otherwise the run stops. The local development
-      account has no ``crm_owner`` role, so step 2 is skipped for it (2.8.4, last notes).
+    - With the migration login only:
+      - M2: ``session_user`` and ``current_user`` are exactly ``crm_migrate``, the login is
+        not a superuser, and it may ``SET ROLE crm_owner``; otherwise the run stops.
+      - H1: the server-reported database is not protected and carries the exact bootstrap
+        provenance marker as its comment; otherwise the run stops.
+      - Step 2: ``SET ROLE crm_owner``, then a check that ``current_user = 'crm_owner'``
+        and ``session_user`` is still ``crm_migrate``; otherwise the run stops.
+    - The local development account has no ``crm_owner`` role and no marker, so these
+      checks are skipped for it (2.8.4, last notes).
     - Step 4, always: stop if ``public.alembic_version`` exists but shows no row while the
       ``util`` schema exists (under forced RLS a missing policy hides rows instead of
       failing). A new database, with neither the table nor ``util``, is accepted.
@@ -57,6 +69,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from g1crm.shared.db.base import Base
 from g1crm.shared.db.engine import DatabaseCredentials, build_database_url, build_identity_url
+from g1crm.shared.db.target_guard import (
+    DATABASE_PROVENANCE_SQL,
+    check_database_provenance,
+    refuse_protected_database,
+)
 from g1crm.shared.settings import Settings
 
 # --------------------------------------------------------------------------- models
@@ -81,7 +98,14 @@ VERSION_TABLE_SCHEMA = "public"
 MIGRATION_ROLE = "crm_migrate"
 OWNER_ROLE = "crm_owner"
 SET_OWNER_ROLE_SQL = "SET ROLE crm_owner"
-CURRENT_USER_SQL = "SELECT current_user"
+# M2: who is logged in, before SET ROLE. Fixed text; no value comes from configuration.
+# pg_has_role(..., 'SET') needs PostgreSQL 16 or later, as the bootstrap script does.
+MIGRATION_LOGIN_SQL = (
+    "SELECT session_user, current_user, r.rolsuper, "
+    "pg_has_role(session_user, 'crm_owner', 'SET') "
+    "FROM pg_roles AS r WHERE r.rolname = session_user"
+)
+CURRENT_USER_SQL = "SELECT current_user, session_user"
 VERSION_STATE_SQL = (
     "SELECT to_regnamespace('util') IS NOT NULL AS util_exists, "
     "to_regclass('public.alembic_version') IS NOT NULL AS version_table_exists"
@@ -162,18 +186,32 @@ def refuse_url_in_alembic_config() -> None:
 
 class MigrationTarget(NamedTuple):
     url: URL
-    switch_to_owner: bool  # LLD 2.8.4 step 2 applies
+    migration_login: bool  # crm_migrate: M2, H1 and LLD 2.8.4 step 2 apply
 
 
 def migration_target(settings: Settings) -> MigrationTarget:
-    """Choose the login: the migration role when configured, else the development account."""
+    """Choose the login: the migration role when configured, else the development account.
+
+    Checks made here, before any connection: M3 (no development fallback in production),
+    M2 (the migration user is exactly crm_migrate) and H1 (no protected database name).
+    """
     login = settings.db_login(MIGRATION_ROLE)
     if login is not None and settings.db_host is not None and settings.db_name is not None:
         user, password = login
+        if user != MIGRATION_ROLE:
+            raise RuntimeError(
+                "G1CRM_DB_MIGRATE_USER must be exactly crm_migrate (LLD 2.5.1); stopping."
+            )
+        refuse_protected_database(settings.db_name)
         credentials = DatabaseCredentials(user=user, password=password)
-        return MigrationTarget(build_identity_url(settings, credentials), switch_to_owner=True)
+        return MigrationTarget(build_identity_url(settings, credentials), migration_login=True)
+    if settings.is_production:
+        raise RuntimeError(
+            "Production migrations need G1CRM_DB_MIGRATE_USER and G1CRM_DB_MIGRATE_PASSWORD; "
+            "the development account is never used in production."
+        )
     if settings.database_configured:
-        return MigrationTarget(build_database_url(settings), switch_to_owner=False)
+        return MigrationTarget(build_database_url(settings), migration_login=False)
     raise RuntimeError(
         "Database settings are missing: set G1CRM_DB_HOST, G1CRM_DB_NAME and either "
         "G1CRM_DB_MIGRATE_USER/G1CRM_DB_MIGRATE_PASSWORD or, for local development, "
@@ -187,11 +225,32 @@ def configured_settings() -> Settings:
     return settings
 
 
+def verify_migration_login(connection: Connection) -> None:
+    """M2: the session is crm_migrate, not a superuser, and may SET ROLE crm_owner."""
+    row = connection.execute(text(MIGRATION_LOGIN_SQL)).one_or_none()
+    if row is None:
+        raise RuntimeError("The migration login's role could not be read; stopping.")
+    session_user, current_user, is_superuser, can_set_owner = row
+    if session_user != MIGRATION_ROLE or current_user != MIGRATION_ROLE:
+        raise RuntimeError("The migration session is not logged in as crm_migrate; stopping.")
+    if is_superuser is not False:
+        raise RuntimeError("The migration login is a superuser; stopping (LLD 2.5.1).")
+    if can_set_owner is not True:
+        raise RuntimeError("The migration login cannot SET ROLE crm_owner; stopping.")
+
+
+def verify_database_provenance(connection: Connection) -> None:
+    """H1: the database is not protected and was created by the bootstrap script."""
+    row = connection.execute(text(DATABASE_PROVENANCE_SQL)).one_or_none()
+    current_database, comment = row if row is not None else (None, None)
+    check_database_provenance(current_database, comment)
+
+
 def switch_to_owner_role(connection: Connection) -> None:
     """LLD 2.8.4 step 2: ``SET ROLE crm_owner`` and verify it; otherwise stop."""
     connection.execute(text(SET_OWNER_ROLE_SQL))
-    current = connection.execute(text(CURRENT_USER_SQL)).scalar_one()
-    if current != OWNER_ROLE:
+    current_user, session_user = connection.execute(text(CURRENT_USER_SQL)).one()
+    if current_user != OWNER_ROLE or session_user != MIGRATION_ROLE:
         raise RuntimeError(
             "SET ROLE crm_owner did not take effect on the migration connection; "
             "stopping before the version table is read (LLD 2.8.4 step 2)."
@@ -226,13 +285,16 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def _run_migrations(connection: Connection, *, switch_to_owner: bool) -> None:
+def _run_migrations(connection: Connection, *, migration_login: bool) -> None:
     context.configure(connection=connection, **_configure_options())
     with context.begin_transaction():
-        # Before Alembic reads or creates its version table (LLD 2.8.4 steps 2 and 4).
-        if switch_to_owner:
-            switch_to_owner_role(connection)
-        check_version_table_visible(connection)
+        # Before Alembic reads or creates its version table. Any stop raises, which rolls
+        # this transaction back before a revision runs.
+        if migration_login:
+            verify_migration_login(connection)  # M2
+            verify_database_provenance(connection)  # H1
+            switch_to_owner_role(connection)  # LLD 2.8.4 step 2
+        check_version_table_visible(connection)  # LLD 2.8.4 step 4
         context.run_migrations()
 
 
@@ -244,7 +306,7 @@ async def run_migrations_online() -> None:
     logger.info("Database target: %s:%s/%s as %s", url.host, url.port, url.database, url.username)
     logger.info(
         "Migration login: %s",
-        "migration role, SET ROLE crm_owner" if target.switch_to_owner else "development account",
+        "migration role, SET ROLE crm_owner" if target.migration_login else "development account",
     )
     engine = create_async_engine(
         url,
@@ -256,7 +318,7 @@ async def run_migrations_online() -> None:
     )
     try:
         async with engine.connect() as connection:
-            await connection.run_sync(_run_migrations, switch_to_owner=target.switch_to_owner)
+            await connection.run_sync(_run_migrations, migration_login=target.migration_login)
     finally:
         await engine.dispose()
 

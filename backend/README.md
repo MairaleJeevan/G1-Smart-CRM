@@ -11,7 +11,7 @@ FastAPI backend for G1 Smart CRM. Package `g1crm`, `src` layout, as defined in L
 - the shared SQLAlchemy declarative `Base` with the LLD Section 2.1.2 naming conventions, and tests that enforce the explicit-name rules (LLD v0.9, N-1 to N-3);
 - Alembic, prepared for async use, with no models and no migrations.
 
-There are no tables, database roles, row-level security, tenant context or authentication yet. Those wait for the approval of LLD Sections 2 and 3.
+There are no tables, row-level security, tenant context or authentication yet. LLD Sections 2 and 3 were approved by the Project Owner on 2026-12-11. The database roles are created by `ops/db/bootstrap_roles.sql` (section 2a); the tables and row-level security come with the F3 migrations, which are not written yet.
 
 ## Layout
 
@@ -121,7 +121,7 @@ These are created by the bootstrap script at the **repository root**, `ops/db/bo
 |---|---|---|
 | Created by | The commands in section 2 | `ops/db/bootstrap_roles.sql`, run by an operator with the server's administrative role |
 | Owner | The development account (for example `g1crm_dev`) | `crm_owner` (NOLOGIN) |
-| Used for | Running the API locally; the current `tests/integration/` connectivity tests | Migrations as `crm_migrate`, row-level security and the T-DB tests (later steps) |
+| Used for | Running the API locally | Migrations as `crm_migrate`, the `tests/integration/` tests, row-level security and the T-DB tests (later steps) |
 | Example name | `g1crm_dev` / `g1_smart_crm_dev` | A new, separate name, for example `g1crm_bootstrap_test` |
 
 - The script refuses the development database names. It accepts an existing database only when it is owned by `crm_owner` **and** carries the provenance marker the script writes when it creates it. It never changes the development database. Running it requires the superuser attribute. See `ops/db/README.md` for the operator requirements and for recovery when a run stops between creating the database and marking it.
@@ -152,7 +152,9 @@ mypy
 lint-imports
 ```
 
-`python -m pytest` runs every test that needs no PostgreSQL server. The real-PostgreSQL tests are reported as **skipped**. To run them against the local database from section 2:
+`python -m pytest` runs every test that needs no PostgreSQL server. The real-PostgreSQL tests are reported as **skipped**.
+
+They run only against a database created by `ops/db/bootstrap_roles.sql` (section 2a), **never the development database**. Before any of them runs, a guard (`tests/support/db_target.py`) refuses the development and system database names (`g1_smart_crm_dev`, `g1crm_dev`, `postgres`, `template0`, `template1`) without connecting, then refuses any database whose comment is not the exact bootstrap marker. Set every `G1CRM_DB_*` value they need in the process environment for that run, so that nothing is taken from `.env`. To run them:
 
 Command Prompt:
 
@@ -178,7 +180,7 @@ The integration tests create no tables or roles and change no data. They check:
 
 ## 5. Alembic
 
-Alembic reads the same `G1CRM_DB_*` settings; `alembic.ini` contains no URL. Run it from the `backend` folder. There are **no migrations yet**: the schema waits for the approval of LLD Section 2.
+Alembic reads the same `G1CRM_DB_*` settings; `alembic.ini` contains no URL. Run it from the `backend` folder. There are **no migration revisions yet**: they are written in roadmap phase F3a (LLD Section 2 was approved on 2026-12-11).
 
 ```bat
 alembic current
@@ -189,7 +191,11 @@ How `migrations/env.py` behaves:
 
 - **URL.** Built from `G1CRM_DB_*` only. If `sqlalchemy.url` is set in `alembic.ini` (or passed in another way), Alembic stops with an error instead of choosing one of the two. Online runs log the target (`host:port/database as user`), never the password. Without database settings, online runs stop with an error.
 - **Login.** When `G1CRM_DB_MIGRATE_USER` and `G1CRM_DB_MIGRATE_PASSWORD` are set, migrations connect as that login (`crm_migrate`, RB-02). Otherwise they use the local development account `G1CRM_DB_USER`/`G1CRM_DB_PASSWORD`.
-- **`SET ROLE crm_owner`** (LLD 2.8.4 step 2), only with the migration login: run before Alembic reads or creates its version table, then checked (`current_user = 'crm_owner'`). If the role did not change, the run stops. The development account has no `crm_owner` role, so this step is skipped for it.
+- **Before connecting** (F3a hardening, approved 2026-12-14):
+  - in production the migration login is required; there is no fallback to the development account (M3);
+  - with the migration login, `G1CRM_DB_MIGRATE_USER` must be exactly `crm_migrate` (M2), and `G1CRM_DB_NAME` must not be `g1_smart_crm_dev`, `g1crm_dev`, `postgres`, `template0` or `template1` (H1).
+- **Identity and provenance** (M2, H1), only with the migration login, inside the migration transaction: the session must be `crm_migrate`, not a superuser and able to `SET ROLE crm_owner`; the server-reported database must not be protected and its comment must be exactly `g1crm-bootstrap v1: created by ops/db/bootstrap_roles.sql`. Otherwise the run stops and nothing is applied.
+- **`SET ROLE crm_owner`** (LLD 2.8.4 step 2), only with the migration login: run before Alembic reads or creates its version table, then checked (`current_user = 'crm_owner'` and `session_user` still `crm_migrate`). If the role did not change, the run stops. The development account has no `crm_owner` role and its database has no bootstrap marker, so this step and the identity and provenance checks are skipped for it.
 - **Hidden version rows** (LLD 2.8.4 step 4), always: if `public.alembic_version` exists but shows no row while the `util` schema exists, the run stops, because a missing row-level-security policy may be hiding applied revisions. A new database, with neither, is accepted. Both checks run in the migration transaction, so a stop applies nothing.
 - **Offline mode** (`--sql`) only renders PostgreSQL SQL. It needs no credentials and never connects.
 - **Metadata.** `target_metadata` is `Base.metadata` from `g1crm/shared/db/base.py`.

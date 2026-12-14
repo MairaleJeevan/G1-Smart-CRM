@@ -1,9 +1,9 @@
 # G1 SMART CRM
 # FOUNDATION IMPLEMENTATION ROADMAP (F1–F7)
 
-**Document Version:** 0.3 (proposed)
+**Document Version:** 0.4 (proposed)
 **Date:** 2026-12-14
-**Status:** Proposed for Project Owner review. **Not approved.** This document plans work. It changes no design decision, and it authorizes no implementation. v0.2 applies the Project Owner's review comments on v0.1. v0.3 records the Project Owner's approval of RB-01 and RB-02 in the decision register; nothing else changes (revision history in Section 12).
+**Status:** Proposed for Project Owner review. **Not approved.** This document plans work. It changes no design decision, and it authorizes no implementation. v0.2 applies the Project Owner's review comments on v0.1. v0.3 records the Project Owner's approval of RB-01 and RB-02 in the decision register. v0.4 brings Section 1 in line with it (revision history in Section 12).
 **Governing design:** `docs/04-LLD.md` v1.10. Where this roadmap and the LLD differ, the LLD wins.
 **Reference documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1), 04-LLD.md (v1.10)
 **Approving authority:** the Project Owner (LLD "Approval Authority (v1.0)")
@@ -52,9 +52,9 @@ The roadmap never chooses an answer to an open decision. Where the LLD states an
 
 3. **What needs a Project Owner decision before it starts.**
    - **F2b and F3:**
-     - authorization to create and use a local, disposable, bootstrapped PostgreSQL database (RB-01);
-     - interim settings for the per-role database credentials, because Section 8 is unwritten (RB-02).
-     - **Until the Project Owner explicitly authorizes both RB-01 and RB-02, no phase connects to PostgreSQL, executes SQL, runs the bootstrap script or runs Alembic against a database** (Section 8.0).
+     - authorization to create and use a local, disposable, bootstrapped PostgreSQL database (RB-01): **approved by the Project Owner on 2026-12-14**, for a new, local, disposable database only, never the development database;
+     - interim settings for the per-role database credentials, because Section 8 is unwritten (RB-02): **approved by the Project Owner on 2026-12-14** (the six pairs are listed in 4.2.10 and Section 7).
+     - **Until the Project Owner explicitly authorizes both RB-01 and RB-02, no phase connects to PostgreSQL, executes SQL, runs the bootstrap script or runs Alembic against a database** (Section 8.0). Both are now authorized; each run of the bootstrap script or of migrations still waits for the Project Owner's explicit go-ahead.
    - **F3:**
      - a decision on how revision `0004_identity` relates to the Section 4 draft's function gaps G4-1 to G4-8 (RB-04);
      - decisions on the queue-function gaps G5-1, G5-4, G5-6 and G5-7 before the queue part of revision `0012` (RB-05).
@@ -1501,3 +1501,4 @@ In parallel with F1, and with no implementation, the Project Owner can decide RB
 | 0.1 | 2026-12-12 | First proposal | Not approved |
 | 0.2 | 2026-12-12 | Project Owner review comments applied: <br>(1) RB-03 shows the conflicting LLD texts verbatim and isolates the Viewer/task case (fail-closed, neither interpretation); RB-03 no longer blocks F1. <br>(2) F1 logging plan strengthened: LOG-T-01 to LOG-T-14 for exception messages, chained exceptions, tracebacks and locals, structured fields, sensitive values and headers, plus follow-on tests in F2 and F4. <br>(3) ContextFactory boundary: the import-linter contract and the AST test are mandatory controls; the guard token is only a misuse safeguard. <br>(4) UUIDv7 compatibility tests UUID-T-01 to UUID-T-07 for application IDs and the existing `util.uuid_v7()` default; corrects the v0.1 statement that `db/base.py` would reuse `shared/ids.py`. <br>(5) New gate 8.0: no PostgreSQL connection, SQL, bootstrap or Alembic run until RB-01 and RB-02 are explicitly authorized. <br>(6) AI-1 preservation stated in 8.1. <br>No LLD decision changed, no open decision resolved, no dependency added, no code changed. | Not approved |
 | 0.3 | 2026-12-14 | Decision register only: RB-01 (new, local, disposable PostgreSQL database; never the development database) and RB-02 (the six interim per-role setting pairs) recorded as approved by the Project Owner, in Sections 4.2.10 and 7 (register) and assumption A-R2. No LLD decision changed, no other open decision resolved. Running the bootstrap script or migrations still waits for the Project Owner's explicit go-ahead. | RB-01 and RB-02: Approved (2026-12-14). Rest of the roadmap: Not approved |
+| 0.4 | 2026-12-14 | Section 1, item 3: RB-01 and RB-02 described as approved, consistent with the register (review finding L3). No decision changed. | RB-01 and RB-02: Approved (2026-12-14). Rest of the roadmap: Not approved |

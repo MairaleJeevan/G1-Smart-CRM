@@ -1,8 +1,12 @@
 """REAL PostgreSQL integration tests. No mocks.
 
 Skipped unless ``G1CRM_RUN_DB_TESTS=1``. They connect with the G1CRM_DB_* settings
-(environment or .env) of the local development account. They create no table, role or
-other object, and change no data.
+(environment or .env). They create no table, role or other object, and change no data.
+
+Target guard (F3a hardening H1): before any test, ``verify_test_database`` refuses the
+development and system databases by name, then refuses any database whose comment is not
+the exact bootstrap provenance marker. These tests therefore run only against a database
+created by ``ops/db/bootstrap_roles.sql``, never the development database.
 """
 
 import asyncio
@@ -22,6 +26,7 @@ from g1crm.api.app import create_app
 from g1crm.shared.db.engine import Database, build_database_url
 from g1crm.shared.db.session import session_scope
 from g1crm.shared.settings import Settings
+from tests.support.db_target import verify_test_database
 
 pytestmark = [
     pytest.mark.integration,
@@ -32,11 +37,12 @@ pytestmark = [
 ]
 
 
-@pytest.fixture
-def settings() -> Settings:
+@pytest_asyncio.fixture
+async def settings() -> Settings:
     loaded = Settings()
     if not loaded.database_configured:
         pytest.fail("G1CRM_RUN_DB_TESTS=1 but G1CRM_DB_* settings are not configured")
+    await verify_test_database(loaded)  # H1: never the development or a system database
     return loaded
 
 
