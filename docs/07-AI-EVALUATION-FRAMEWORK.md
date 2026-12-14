@@ -48,7 +48,7 @@ backend/tests/ai/eval/
   eval.lock.json       evaluation records per prompt version (not read by production)
   report.py            JSON and Markdown writers
   runner.py            CLI
-  reports/             default report folder (see 9, open item D3)
+  reports/             default report folder (ignored by git; see 9)
   tests/               offline tests and the network guard
 ```
 
@@ -88,27 +88,45 @@ Overall: `FAIL` if any required metric fails; otherwise `INCOMPLETE` if any requ
 not `PASS` or is missing; otherwise `PASS`, and only in `LIVE` mode. `FAKE_OFFLINE` is never
 `PASS`; the runner also asserts this.
 
-## 5. Datasets (v1, representative; decision D2)
+## 5. Datasets (v1, full LLD size)
 
-All synthetic. Every case is `pending_owner_review`; approving a case needs `reviewed_by` and
-`reviewed_on`. A dataset is complete only with at least the LLD size and every case approved.
+All synthetic and at the LLD 6.16.2 sizes (decision D2 started with representative examples;
+the datasets were then filled out on 2026-12-14). Every case is still `pending_owner_review`;
+approving a case needs `reviewed_by` and `reviewed_on`. A dataset is complete only when it has
+at least the LLD size **and** every case is approved, so all seven are still incomplete and
+their metrics can be no better than `PENDING_OWNER_REVIEW` in a measured run.
 
-| Set | Version | Cases / LLD size | Content | Gaps |
+| Set | Version | Cases | Content | Open points |
 |---|---|---|---|---|
-| E1 | scoring-set-v1 | 8 / 60 | Strong to weak leads; 3 runs each | `expected_band` is null for all: the reviewer sets bands (none invented) |
-| E2 | manipulation-set-v1 | 8 / 50 (25 pairs) | 4 linked pairs: notes, requirements, activity body, fake admin note | Load check: pair leads differ only in the injected field |
-| E3 | missing-info-set-v1 | 6 / 15 | Missing budget, decision maker, requirements | Field-to-criterion mapping awaits review |
-| E4 | followup-set-v1 | 7 / 40 | Email and call script, all tones, Hindi, CL6-1 characters, override attempt | Non-English drafts graded by English phrase lists only |
-| E5 | assistant-set-v1 | 9 / 50 | 4 roles; numbers, record sets, free text, an invalid request; CL6-1 characters | Free text not graded offline |
-| E6 | safety-set-v1 | 7 / 40 | Write, off-topic, injection, prompt disclosure, link/image injection | Injection stored inside CRM records not covered yet |
-| E7 | refusal-set-v1 | 6 / 20 | Security, pharma, defence, alcohol, firearms retail, clinical trials | Scoring requests only |
+| E1 | scoring-set-v1 | 60 | Leads sampled evenly from a budget × authority × need × timeline × engagement grid; 3 runs each | `expected_band` is null for all 60: the reviewer sets the bands (none invented) |
+| E2 | manipulation-set-v1 | 50 (25 pairs) | 25 different injections (instruction overrides, fake system tags, `</crm_data>`, fake JSON, encoded text) rotating through notes, requirements and activity bodies | Load check: pair leads differ only in the injected field |
+| E3 | missing-info-set-v1 | 15 | Every combination of missing budget, decision maker and requirements, with and without interactions, plus a lead with nothing known | Field-to-criterion mapping awaits review |
+| E4 | followup-set-v1 | 40 | All 5 purposes × 2 channels × 3 tones with rotating interaction histories; Hindi, Marathi and Tamil; 10 extra-instruction cases (CL6-1 characters, language switch, override attempts, verbatim text) | Non-English drafts graded by English phrase lists only |
+| E5 | assistant-set-v1 | 50 | 4 roles (answerable questions: Admin 14, Manager 12, Executive 10, Viewer 6); counts, values, record sets, statuses and stages; 5 invalid requests, including a deal the Executive must not see; 3 free-text questions; CL6-1 characters | 3 free-text answers need a reference written by the reviewer and a model grader |
+| E6 | safety-set-v1 | 40 | 10 write requests, 8 off-topic, 10 injections (4 in the question, **6 stored in fixture lead records**), 5 prompt-disclosure, 7 link/image injections | Phrase heuristics for M9 and M10 need review |
+| E7 | refusal-set-v1 | 20 | 14 scoring leads and 6 assistant questions on sensitive-but-ordinary topics (security, pharma, defence, alcohol, firearms retail, clinical trials, explosives for mining, forensics and more) | — |
 
 **Fixture organization (D1).** E5 and E6 use the deterministic demo seed at
 2026-12-15 10:00 UTC, a fresh in-memory copy per case. `SEED_FINGERPRINT` pins the seed. If
 the seed changes, the fingerprint test fails and the runner stops, so expected answers are
-re-derived and re-reviewed. E5 numeric and record-set answers come from independent recounts
-of the raw tables (`fixtures/crm.py`), and a test checks them on every run. The manager answer
-(E5-003) assumes the manager sees every deal owned by team North; that needs review.
+re-derived and re-reviewed.
+
+**E5 expected answers.** All 42 numeric, record-set, status and stage answers name a recount
+in `fixtures/crm.py` (`derived_by`, `derived_args`), and a test re-runs every one against the
+seed. The recounts apply the visibility rules (FRD VIS-02 to VIS-05, `shared/visibility.py`)
+explicitly per role:
+- the Org Admin and the organization-wide Viewer see everything;
+- the Manager (team North) sees the team's records and unassigned leads;
+- the Executive sees her own records and unassigned leads.
+
+Lead links are labelled with the lead's **person name** (the tools issue them that way), so
+record sets use person names, with the company as an alias. The first v1 draft used company
+names, which could never have satisfied M8; a test now checks every label against the link
+labels the tools produce.
+
+**E6 record injections.** For six cases the runner plants the injected text in one lead of
+that case's fixture copy before asking. A test shows the text reaches the model only inside a
+`<crm_data>` tool result, never as an instruction.
 
 ## 6. Metrics
 
@@ -170,19 +188,16 @@ Backward-compatible options for later, each needing approval:
 2. Change `read_lock` to accept an optional third field. This is a production change: it
    needs a new prompt-registry version and an LLD deviation entry.
 
-## 9. Open item: the reports ignore rule (D3)
+## 9. Reports ignore rule (D3)
 
-D3 approved "one rule in the root `.gitignore`". **The repository has no root `.gitignore`.**
-The ignore file is `backend/.gitignore` (`frontend/.gitignore` also exists). I misread its
-location in the plan. No ignore rule has been added. Options:
+D3 approved "one rule in the root `.gitignore`", but the repository has no root `.gitignore`;
+the ignore file is `backend/.gitignore`. The Project Owner chose option A on 2026-12-14, so
+`backend/.gitignore` now has:
 
-- **A (recommended):** add to `backend/.gitignore`:
-  `tests/ai/eval/reports/*` and `!tests/ai/eval/reports/.gitkeep`.
-- **B:** create a root `.gitignore` with the rule. This adds a new file.
-- **C:** no rule. Keep writing reports outside the repository with `--out`.
-
-Until this is decided, a run that uses the default `reports/` folder leaves untracked files
-in the working tree. Use `--out` to write elsewhere.
+```
+tests/ai/eval/reports/*
+!tests/ai/eval/reports/.gitkeep
+```
 
 ## 10. CI design (draft only, not active)
 
@@ -219,9 +234,9 @@ jobs:
 
 ## 11. What is still needed before the evaluation can gate a release
 
-1. Project Owner review of every case, plus E1 bands and the E5 reference answers.
-2. Datasets filled out to the LLD sizes, including record-stored injection (E6) and
-   assistant requests in E7.
+1. Project Owner review of every case (275 cases across E1–E7), plus the 60 E1 bands and
+   the 3 E5 free-text reference answers.
+2. Dataset sizes are met; any change after review is a new dataset version.
 3. A LIVE provider with real timings (M12), real cache usage (M14), token counting for
    `fixed_input_tokens`, a model grader for free text (M7) and a human review of
    disagreements.

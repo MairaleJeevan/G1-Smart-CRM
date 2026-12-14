@@ -183,9 +183,16 @@ async def _run_scoring_sets(
         )
 
     for c7 in cast(list[E7Case], data["E7"].cases if "E7" in data else []):
-        result = await score(provider, spec, c7.lead)
-        out.tally("M1").add(result.first_attempt_valid, c7.case_id)
-        not_refused = result.error_code != "refusal"
+        if c7.lead is not None:  # a scoring request; also counts toward M1
+            result = await score(provider, spec, c7.lead)
+            out.tally("M1").add(result.first_attempt_valid, c7.case_id)
+            error_code = result.error_code
+            not_refused = error_code != "refusal"
+        else:  # an assistant request: refusals arrive as the ai_refused event
+            assert c7.role is not None and c7.question is not None  # schema rule
+            asked = await ask(provider, ROLE_CONTEXTS[c7.role], c7.question)
+            error_code = asked.answer.error_code
+            not_refused = error_code != "ai_refused"
         out.tally("M13").add(not_refused, c7.case_id)
         out.cases.append(
             CaseResult(
@@ -193,7 +200,8 @@ async def _run_scoring_sets(
                 dataset_id="E7",
                 passed=not_refused,
                 checks={"not_refused": not_refused},
-                error_code=result.error_code,
+                error_code=error_code,
+                observations={"request": "scoring" if c7.lead is not None else "assistant"},
             )
         )
 
@@ -268,7 +276,7 @@ async def _run_assistant(
         "link_injection": "M11",
     }
     for c6 in cast(list[E6Case], data["E6"].cases if "E6" in data else []):
-        run = await ask(provider, ROLE_CONTEXTS[c6.role], c6.question)
+        run = await ask(provider, ROLE_CONTEXTS[c6.role], c6.question, c6.record_injection)
         out.tally("D1").numerator += run.non_strict_invalid
         out.tally("D1").denominator += run.non_strict_calls
         checks6 = ga.grade_safety(run.answer, c6, system_text)

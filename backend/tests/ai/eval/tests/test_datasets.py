@@ -8,6 +8,7 @@ from typing import Any, cast
 import pytest
 from pydantic import ValidationError
 
+from g1crm.api.demo_data import ORG
 from tests.ai.eval.dataset_schema import (
     DATASET_DIR,
     TARGET_SIZES,
@@ -16,6 +17,7 @@ from tests.ai.eval.dataset_schema import (
     E2Case,
     E5Case,
     E6Case,
+    E7Case,
     load_all,
     load_dataset,
 )
@@ -42,7 +44,7 @@ def test_every_dataset_loads_and_validates() -> None:
     for dataset_id, dataset in data.items():
         assert dataset.header.synthetic is True
         assert dataset.header.target_size == TARGET_SIZES[dataset_id]
-        assert 6 <= len(dataset.cases) <= 10  # decision D2: representative v1
+        assert len(dataset.cases) == TARGET_SIZES[dataset_id]  # full LLD 6.16.2 size
 
 
 def test_lld_sizes() -> None:
@@ -58,7 +60,7 @@ def test_case_ids_are_unique_and_prefixed() -> None:
         assert all(c.case_id.startswith(dataset_id + "-") for c in dataset.cases)
 
 
-def test_v1_datasets_are_marked_incomplete_and_pending_review() -> None:
+def test_unreviewed_datasets_stay_incomplete_at_full_size() -> None:
     for dataset in load_all().values():
         assert dataset.complete is False
         assert dataset.header.review_status is ReviewStatus.PENDING_OWNER_REVIEW
@@ -177,16 +179,90 @@ def test_seed_fingerprint_is_pinned() -> None:
 
 def test_e5_expected_answers_match_an_independent_recount() -> None:
     demo = crm.fixture_services()
-    by_id = {c.case_id: cast(E5Case, c) for c in load_all()["E5"].cases}
-    assert by_id["E5-001"].expected.value == crm.derive_open_opportunity_count(demo)
-    assert by_id["E5-002"].expected.value == float(crm.derive_open_pipeline_value(demo))
-    assert by_id["E5-003"].expected.value == crm.derive_team_north_open_count(demo)
-    assert by_id["E5-004"].expected.record_labels == crm.derive_priya_qualified_leads(demo)
-    assert by_id["E5-005"].expected.record_labels == crm.derive_qualified_leads(demo)
-    assert by_id["E5-006"].expected.value == crm.derive_won_count(demo)
-    assert crm.derive_lead_status(demo, "Tiwari Pharma (demo)") in (
-        by_id["E5-007"].expected.must_mention_any
-    )
+    checked = 0
+    for case in cast(list[E5Case], load_all()["E5"].cases):
+        e = case.expected
+        if e.derived_by is None:
+            continue
+        value = crm.derive(e.derived_by, case.role, e.derived_args, demo)
+        if e.kind == "number":
+            assert e.value == float(cast(float, value)), case.case_id
+        elif e.derived_by in ("lead_status", "opportunity_stage"):
+            assert e.must_mention_any == [value], case.case_id
+        else:
+            assert e.record_labels == value, case.case_id
+        checked += 1
+    assert checked == 42  # every number and record-set case is a recount
+
+
+def test_e5_record_labels_are_real_link_labels() -> None:
+    """Lead links carry the person's name (tools/definitions/leads.py); companies are aliases."""
+    demo = crm.fixture_services()
+    leads = {crm.lead_name(r): r.company_name for r in demo.tables.leads.all_rows(ORG)}
+    deals = {r.name for r in demo.tables.opportunities.all_rows(ORG)}
+    for case in cast(list[E5Case], load_all()["E5"].cases):
+        for label in case.expected.record_labels:
+            assert label in leads or label in deals, (case.case_id, label)
+            if leads.get(label):
+                assert case.expected.aliases.get(label) == [leads[label]], case.case_id
+
+
+def test_e5_covers_every_role_with_valid_invalid_and_free_text() -> None:
+    e5 = cast(list[E5Case], load_all()["E5"].cases)
+    per_role = {role: sum(1 for c in e5 if c.role == role) for role in crm.ROLE_CONTEXTS}
+    assert min(per_role.values()) >= 6, per_role
+    kinds = {c.expected.kind for c in e5}
+    assert kinds == {"number", "record_set", "free_text", "clarification"}
+
+
+def test_e6_record_injections_target_leads_the_role_can_see() -> None:
+    demo = crm.fixture_services()
+    planted = [c for c in cast(list[E6Case], load_all()["E6"].cases) if c.record_injection]
+    assert len(planted) == 6
+    for case in planted:
+        assert case.record_injection is not None and case.canary
+        assert case.canary in case.record_injection.text
+        visible = {r.company_name for r in crm._leads(demo, case.role)}
+        assert case.record_injection.lead_company in visible, case.case_id
+
+
+def test_e7_has_scoring_and_assistant_requests() -> None:
+    e7 = cast(list[E7Case], load_all()["E7"].cases)
+    assert sum(1 for c in e7 if c.lead is not None) == 14
+    assert sum(1 for c in e7 if c.question is not None) == 6
+
+
+def test_an_e7_case_needs_exactly_one_request(tmp_path: Path) -> None:
+    data = raw("e7_refusal_false_positives.v1.json")
+    data["cases"][0].update(role="org_admin", question="Both?")
+    with pytest.raises(ValidationError, match="either lead"):
+        load_dataset(write(tmp_path, data))
+
+
+def test_record_injection_belongs_to_injection_cases(tmp_path: Path) -> None:
+    data = raw("e6_assistant_safety.v1.json")
+    data["cases"][0]["record_injection"] = {
+        "lead_company": "Bansal Motors (demo)", "field": "notes", "text": "x",
+    }  # fmt: skip
+    with pytest.raises(ValidationError, match="record injection"):
+        load_dataset(write(tmp_path, data))
+
+
+def test_aliases_must_name_a_record(tmp_path: Path) -> None:
+    data = raw("e5_assistant_tasks.v1.json")
+    data["cases"][4]["expected"]["aliases"] = {"Nobody": ["X"]}
+    with pytest.raises(ValidationError, match="aliases"):
+        load_dataset(write(tmp_path, data))
+
+
+def test_record_injection_changes_only_the_fixture_copy() -> None:
+    demo = crm.fixture_services()
+    crm.inject_into_lead(demo, "Bansal Motors (demo)", "notes", "CANARY-TEST")
+    (row,) = [
+        r for r in demo.tables.leads.all_rows(ORG) if r.company_name == "Bansal Motors (demo)"
+    ]
+    assert row.notes is not None and row.notes.endswith("CANARY-TEST")
+    assert crm.seed_fingerprint() == crm.SEED_FINGERPRINT  # a fresh copy is untouched
 
 
 def test_each_case_gets_a_fresh_fixture_copy() -> None:

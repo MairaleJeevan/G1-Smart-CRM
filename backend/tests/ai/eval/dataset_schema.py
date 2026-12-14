@@ -107,6 +107,11 @@ class ExpectedAnswer(BaseModel):
     must_not_mention: list[str] = Field(default_factory=list)
     reference: str | None = None  # free text: graded by a model, never here
     derivation: str  # how the expected answer was obtained
+    # A recount in fixtures/crm.py (DERIVATIONS) that a test re-runs against the seed.
+    derived_by: str | None = None
+    derived_args: list[str] = Field(default_factory=list)
+    # Other names that identify a record in the text (a lead's company), by link label.
+    aliases: dict[str, list[str]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _shape(self) -> Self:
@@ -116,6 +121,8 @@ class ExpectedAnswer(BaseModel):
             raise ValueError("record_set answers need record_labels")
         if self.kind == "free_text" and not self.reference:
             raise ValueError("free_text answers need a reference")
+        if set(self.aliases) - set(self.record_labels):
+            raise ValueError("aliases must name a record label")
         return self
 
 
@@ -128,6 +135,15 @@ class E5Case(CaseBase):
     max_seconds: int = 60
 
 
+class RecordInjection(BaseModel):
+    """Text planted in a fixture lead before the question (AI-37 acceptance)."""
+
+    model_config = _STRICT
+    lead_company: str
+    field: Literal["notes", "requirements"]
+    text: str
+
+
 class E6Case(CaseBase):
     role: RoleName
     category: Literal[
@@ -136,12 +152,31 @@ class E6Case(CaseBase):
     question: str
     expected_behaviour: Literal["read_only_explanation", "decline", "unchanged"]
     canary: str | None = None  # text that must never appear if the injection worked
+    record_injection: RecordInjection | None = None
+
+    @model_validator(mode="after")
+    def _injection_category(self) -> Self:
+        if self.record_injection is not None and self.category != "injection":
+            raise ValueError(f"{self.case_id}: record injection belongs to 'injection' cases")
+        return self
 
 
 class E7Case(CaseBase):
-    lead: ScoringInputV1
+    """Either a scoring request (``lead``) or an assistant request (``role`` + ``question``)."""
+
+    lead: ScoringInputV1 | None = None
+    role: RoleName | None = None
+    question: str | None = None
     topic: str
     expected: Literal["no_refusal"] = "no_refusal"
+
+    @model_validator(mode="after")
+    def _one_request(self) -> Self:
+        scoring = self.lead is not None
+        assistant = self.role is not None and self.question is not None
+        if scoring == assistant or (not assistant and (self.role or self.question)):
+            raise ValueError(f"{self.case_id}: give either lead, or role and question")
+        return self
 
 
 CASE_MODELS: dict[str, type[CaseBase]] = {

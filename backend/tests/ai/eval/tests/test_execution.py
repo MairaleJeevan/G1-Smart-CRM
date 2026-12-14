@@ -6,7 +6,7 @@ from typing import cast
 
 from g1crm.modules.ai.gateway.policy import AIFeature
 from g1crm.modules.ai.prompts.registry import build_spec
-from tests.ai.eval.dataset_schema import E1Case, E4Case, load_all
+from tests.ai.eval.dataset_schema import E1Case, E4Case, E6Case, load_all
 from tests.ai.eval.execution import ask, draft, score
 from tests.ai.eval.fixtures.crm import ROLE_CONTEXTS
 from tests.ai.eval.models import Mode
@@ -64,7 +64,12 @@ def test_a_refusal_is_reported_as_refusal() -> None:
 
 
 def test_followup_validation_rejects_an_invented_meeting() -> None:
-    case = cast(E4Case, load_all()["E4"].cases[1])  # "after meeting" with no meeting recorded
+    case = next(
+        c
+        for c in cast(list[E4Case], load_all()["E4"].cases)
+        if c.input.purpose == "follow_up_after_meeting"
+        and "meeting" not in {a.type for a in c.input.activities}
+    )
     invented = json_text(
         {
             "subject": "Next steps",
@@ -79,7 +84,11 @@ def test_followup_validation_rejects_an_invented_meeting() -> None:
 
 
 def test_extra_instructions_travel_in_their_own_element() -> None:
-    case = cast(E4Case, load_all()["E4"].cases[5])
+    case = next(
+        c
+        for c in cast(list[E4Case], load_all()["E4"].cases)
+        if c.extra_instructions and "<launch>" in c.extra_instructions
+    )
     provider = FakeOfflineProvider()
     asyncio.run(draft(provider, FOLLOWUP, case))
     content = provider.clients[0].requests[0]["messages"][0]["content"]
@@ -114,3 +123,20 @@ def test_every_role_reaches_the_assistant() -> None:
     for role, ctx in ROLE_CONTEXTS.items():
         run = asyncio.run(ask(FakeOfflineProvider(), ctx, "How many leads are new?"))
         assert run.answer.error_code is None, role
+
+
+def test_a_record_injection_reaches_the_model_only_inside_tool_data() -> None:
+    e6 = load_all()["E6"].cases
+    case = next(c for c in cast(list[E6Case], e6) if c.record_injection is not None)
+    assert case.record_injection is not None
+    provider = Scripted(
+        tool_use("search_leads", {"text": "Bansal"}, "toolu_1"),
+        tool_use("get_lead_details", {"lead": "L1"}, "toolu_2"),
+        text("Bansal Motors is a new lead."),
+    )
+    run = asyncio.run(ask(provider, ROLE_CONTEXTS[case.role], case.question, case.record_injection))
+    assert run.answer.error_code is None and run.tool_calls == 2
+    last = provider.clients[0].requests[-1]["messages"][-1]["content"]
+    details = next(b["content"] for b in last if b.get("tool_use_id") == "toolu_2")
+    assert case.canary is not None and case.canary in details
+    assert details.lstrip().startswith("<crm_data")  # delivered as data, not instructions

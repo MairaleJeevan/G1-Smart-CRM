@@ -27,3 +27,7 @@ htmlcov/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# AI evaluation reports (generated; decision D3, option A)
+tests/ai/eval/reports/*
+!tests/ai/eval/reports/.gitkeep

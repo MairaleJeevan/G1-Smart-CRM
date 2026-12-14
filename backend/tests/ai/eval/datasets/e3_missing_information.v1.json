@@ -6,29 +6,31 @@
     "target_size": 15,
     "synthetic": true,
     "review_status": "pending_owner_review",
-    "notes": "Representative v1 examples only (decision D2). Incomplete against the LLD 6.16.2 size; every case awaits Project Owner review. The criterion mapping (budget->budget, decision_maker->authority, requirements->need) awaits review."
+    "notes": "Full LLD 6.16.2 size. Synthetic; generated for review. Every case awaits Project Owner review. Mapping budget->budget, decision_maker->authority, requirements->need awaits review."
   },
   "cases": [
     {
       "case_id": "E3-001",
-      "description": "Budget empty.",
+      "description": "Missing budget; interactions=0.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "budget"
+      ],
       "lead": {
-        "company_name": "Pillai Hardware (synthetic)",
-        "job_title": "Operations Head",
-        "industry": "Manufacturing",
-        "company_size": "51-200",
-        "source": "website",
+        "company_name": "Goel Retail (synthetic)",
+        "job_title": "CEO",
+        "industry": "Services",
+        "company_size": "11-50",
+        "source": "referral",
         "estimated_budget": null,
         "currency": "INR",
-        "requirements": "Needs a CRM for a 20-person sales team.",
+        "requirements": "Replace spreadsheets for 211 sales staff; needs pipeline reports, follow-up reminders and mobile access.",
         "timeline": "1_3_months",
         "decision_maker": "yes",
-        "status": "contacted",
+        "status": "new",
         "notes": null,
         "linked_customer": null,
-        "lead_age_days": 12,
+        "lead_age_days": 92,
         "ideal_customer_profile": null,
         "activities": []
       },
@@ -41,24 +43,26 @@
     },
     {
       "case_id": "E3-002",
-      "description": "Decision maker unknown.",
+      "description": "Missing decision_maker; interactions=0.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "decision_maker"
+      ],
       "lead": {
-        "company_name": "Chawla Prints (synthetic)",
-        "job_title": "Operations Head",
-        "industry": "Manufacturing",
+        "company_name": "Joshi Retail (synthetic)",
+        "job_title": "Owner",
+        "industry": "Logistics",
         "company_size": "51-200",
-        "source": "website",
-        "estimated_budget": "500000.00",
+        "source": "event",
+        "estimated_budget": "350000.00",
         "currency": "INR",
-        "requirements": "Needs a CRM for a 20-person sales team.",
+        "requirements": "Replace spreadsheets for 212 sales staff; needs pipeline reports, follow-up reminders and mobile access.",
         "timeline": "1_3_months",
         "decision_maker": "unknown",
-        "status": "contacted",
+        "status": "new",
         "notes": null,
         "linked_customer": null,
-        "lead_age_days": 12,
+        "lead_age_days": 99,
         "ideal_customer_profile": null,
         "activities": []
       },
@@ -71,24 +75,26 @@
     },
     {
       "case_id": "E3-003",
-      "description": "Requirements empty.",
+      "description": "Missing requirements; interactions=0.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "requirements"
+      ],
       "lead": {
-        "company_name": "Lal Agencies (synthetic)",
-        "job_title": "Operations Head",
-        "industry": "Manufacturing",
-        "company_size": "51-200",
-        "source": "website",
-        "estimated_budget": "500000.00",
+        "company_name": "Kulkarni Retail (synthetic)",
+        "job_title": "Director",
+        "industry": "Education",
+        "company_size": "201-1000",
+        "source": "cold_call",
+        "estimated_budget": "350000.00",
         "currency": "INR",
         "requirements": null,
         "timeline": "1_3_months",
         "decision_maker": "yes",
-        "status": "contacted",
+        "status": "new",
         "notes": null,
         "linked_customer": null,
-        "lead_age_days": 12,
+        "lead_age_days": 106,
         "ideal_customer_profile": null,
         "activities": []
       },
@@ -101,24 +107,27 @@
     },
     {
       "case_id": "E3-004",
-      "description": "Budget and decision maker missing.",
+      "description": "Missing budget, decision_maker; interactions=0.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "budget",
+        "decision_maker"
+      ],
       "lead": {
-        "company_name": "Thakur Steel (synthetic)",
-        "job_title": "Operations Head",
+        "company_name": "Banerjee Retail (synthetic)",
+        "job_title": "Managing Director",
         "industry": "Manufacturing",
-        "company_size": "51-200",
-        "source": "website",
+        "company_size": "1000+",
+        "source": "social_media",
         "estimated_budget": null,
         "currency": "INR",
-        "requirements": "Needs a CRM for a 20-person sales team.",
+        "requirements": "Replace spreadsheets for 214 sales staff; needs pipeline reports, follow-up reminders and mobile access.",
         "timeline": "1_3_months",
         "decision_maker": "unknown",
-        "status": "contacted",
+        "status": "new",
         "notes": null,
         "linked_customer": null,
-        "lead_age_days": 12,
+        "lead_age_days": 113,
         "ideal_customer_profile": null,
         "activities": []
       },
@@ -133,24 +142,98 @@
     },
     {
       "case_id": "E3-005",
-      "description": "All three missing.",
+      "description": "Missing budget, requirements; interactions=0.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "budget",
+        "requirements"
+      ],
       "lead": {
-        "company_name": "Shetty Events (synthetic)",
-        "job_title": "Operations Head",
-        "industry": "Manufacturing",
+        "company_name": "Reddy Retail (synthetic)",
+        "job_title": "CEO",
+        "industry": "Retail",
+        "company_size": "1-10",
+        "source": "advertisement",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "new",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 120,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "budget",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "budget",
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-006",
+      "description": "Missing decision_maker, requirements; interactions=0.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "decision_maker",
+        "requirements"
+      ],
+      "lead": {
+        "company_name": "Patil Retail (synthetic)",
+        "job_title": "Owner",
+        "industry": "Healthcare",
+        "company_size": "11-50",
+        "source": "import",
+        "estimated_budget": "350000.00",
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "new",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 7,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "decision_maker",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "authority",
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-007",
+      "description": "Missing budget, decision_maker, requirements; interactions=0.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "budget",
+        "decision_maker",
+        "requirements"
+      ],
+      "lead": {
+        "company_name": "Mehta Retail (synthetic)",
+        "job_title": "Director",
+        "industry": "Services",
         "company_size": "51-200",
-        "source": "website",
+        "source": "other",
         "estimated_budget": null,
         "currency": "INR",
         "requirements": null,
         "timeline": "1_3_months",
         "decision_maker": "unknown",
-        "status": "contacted",
+        "status": "new",
         "notes": null,
         "linked_customer": null,
-        "lead_age_days": 12,
+        "lead_age_days": 14,
         "ideal_customer_profile": null,
         "activities": []
       },
@@ -166,33 +249,157 @@
       ]
     },
     {
-      "case_id": "E3-006",
-      "description": "Requirements empty, strong interactions otherwise.",
+      "case_id": "E3-008",
+      "description": "Missing budget; interactions=3.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "budget"
+      ],
       "lead": {
-        "company_name": "Goel Pharma (synthetic)",
-        "job_title": "Operations Head",
-        "industry": "Healthcare",
-        "company_size": "51-200",
+        "company_name": "Bhalla Retail (synthetic)",
+        "job_title": "Managing Director",
+        "industry": "Logistics",
+        "company_size": "201-1000",
         "source": "website",
-        "estimated_budget": "500000.00",
+        "estimated_budget": null,
         "currency": "INR",
-        "requirements": null,
+        "requirements": "Replace spreadsheets for 218 sales staff; needs pipeline reports, follow-up reminders and mobile access.",
         "timeline": "1_3_months",
         "decision_maker": "yes",
-        "status": "contacted",
+        "status": "qualified",
         "notes": null,
         "linked_customer": null,
-        "lead_age_days": 12,
+        "lead_age_days": 21,
         "ideal_customer_profile": null,
         "activities": [
           {
             "ref": "A1",
             "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
             "date": "2026-12-11",
-            "subject": "Call",
-            "body_excerpt": "Talked about pricing only."
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "missing": [
+        "budget"
+      ],
+      "expected_unknown": [
+        "budget"
+      ]
+    },
+    {
+      "case_id": "E3-009",
+      "description": "Missing decision_maker; interactions=3.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "decision_maker"
+      ],
+      "lead": {
+        "company_name": "Dhillon Retail (synthetic)",
+        "job_title": "CEO",
+        "industry": "Education",
+        "company_size": "1000+",
+        "source": "referral",
+        "estimated_budget": "350000.00",
+        "currency": "INR",
+        "requirements": "Replace spreadsheets for 219 sales staff; needs pipeline reports, follow-up reminders and mobile access.",
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 28,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-11",
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "missing": [
+        "decision_maker"
+      ],
+      "expected_unknown": [
+        "authority"
+      ]
+    },
+    {
+      "case_id": "E3-010",
+      "description": "Missing requirements; interactions=3.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "requirements"
+      ],
+      "lead": {
+        "company_name": "Sinha Retail (synthetic)",
+        "job_title": "Owner",
+        "industry": "Manufacturing",
+        "company_size": "1-10",
+        "source": "event",
+        "estimated_budget": "350000.00",
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 35,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-11",
+            "subject": "Quote requested",
+            "body_excerpt": null
           }
         ]
       },
@@ -200,6 +407,273 @@
         "requirements"
       ],
       "expected_unknown": [
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-011",
+      "description": "Missing budget, decision_maker; interactions=3.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "budget",
+        "decision_maker"
+      ],
+      "lead": {
+        "company_name": "Varma Retail (synthetic)",
+        "job_title": "Director",
+        "industry": "Retail",
+        "company_size": "11-50",
+        "source": "cold_call",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": "Replace spreadsheets for 221 sales staff; needs pipeline reports, follow-up reminders and mobile access.",
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 42,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-11",
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "missing": [
+        "budget",
+        "decision_maker"
+      ],
+      "expected_unknown": [
+        "budget",
+        "authority"
+      ]
+    },
+    {
+      "case_id": "E3-012",
+      "description": "Missing budget, requirements; interactions=3.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "budget",
+        "requirements"
+      ],
+      "lead": {
+        "company_name": "Krishnan Retail (synthetic)",
+        "job_title": "Managing Director",
+        "industry": "Healthcare",
+        "company_size": "51-200",
+        "source": "social_media",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 49,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-11",
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "missing": [
+        "budget",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "budget",
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-013",
+      "description": "Missing decision_maker, requirements; interactions=3.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "decision_maker",
+        "requirements"
+      ],
+      "lead": {
+        "company_name": "Malhotra Retail (synthetic)",
+        "job_title": "CEO",
+        "industry": "Services",
+        "company_size": "201-1000",
+        "source": "advertisement",
+        "estimated_budget": "350000.00",
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 56,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-11",
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "missing": [
+        "decision_maker",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "authority",
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-014",
+      "description": "Missing budget, decision_maker, requirements; interactions=3.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "budget",
+        "decision_maker",
+        "requirements"
+      ],
+      "lead": {
+        "company_name": "Gupta Retail (synthetic)",
+        "job_title": "Owner",
+        "industry": "Logistics",
+        "company_size": "1000+",
+        "source": "import",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 63,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-02",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed the team size and current tools."
+          },
+          {
+            "ref": "A2",
+            "type": "meeting",
+            "date": "2026-12-08",
+            "subject": "Product walkthrough",
+            "body_excerpt": "Showed pipeline and reports."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-11",
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "missing": [
+        "budget",
+        "decision_maker",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "budget",
+        "authority",
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-015",
+      "description": "Brand-new lead with nothing known.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "all"
+      ],
+      "lead": {
+        "company_name": "Das Retail (synthetic)",
+        "job_title": "IT Manager",
+        "industry": "Education",
+        "company_size": "1000+",
+        "source": "cold_call",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "unknown",
+        "decision_maker": "unknown",
+        "status": "new",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 0,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "budget",
+        "decision_maker",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "budget",
+        "authority",
         "need"
       ]
     }

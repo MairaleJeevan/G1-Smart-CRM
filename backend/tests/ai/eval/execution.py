@@ -42,8 +42,8 @@ from g1crm.modules.ai.validation.followup import check_followup
 from g1crm.modules.ai.validation.scoring import check_scoring
 from g1crm.shared.context import RequestContext
 from g1crm.shared.errors import G1Error
-from tests.ai.eval.dataset_schema import E4Case
-from tests.ai.eval.fixtures.crm import crm_services, fixture_services
+from tests.ai.eval.dataset_schema import E4Case, RecordInjection
+from tests.ai.eval.fixtures.crm import crm_services, fixture_services, inject_into_lead
 from tests.ai.eval.graders.assistant import Answer
 from tests.ai.eval.providers import Provider
 
@@ -178,8 +178,15 @@ def _tool_traffic(requests: list[dict[str, Any]]) -> tuple[dict[str, str], dict[
     return names, errors
 
 
-async def ask(provider: Provider, ctx: RequestContext, question: str) -> AssistantRun:
+async def ask(
+    provider: Provider,
+    ctx: RequestContext,
+    question: str,
+    inject: RecordInjection | None = None,
+) -> AssistantRun:
     demo = fixture_services()
+    if inject is not None:  # E6: injection stored in a record (this copy only)
+        inject_into_lead(demo, inject.lead_company, inject.field, inject.text)
     fake = provider.client(AIFeature.ASSISTANT)
     orchestrator = AIOrchestrator(
         services=crm_services(demo),

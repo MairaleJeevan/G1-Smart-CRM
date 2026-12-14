@@ -53,14 +53,15 @@ def numbers_in(text: str) -> list[float]:
     return found
 
 
-def _names(label: str) -> tuple[str, ...]:
-    short = label.removesuffix(_DEMO_SUFFIX)
-    return (label.lower(), short.lower())
+def _names(label: str, aliases: Sequence[str] = ()) -> tuple[str, ...]:
+    names = [label, *aliases]
+    return tuple({n.lower() for name in names for n in (name, name.removesuffix(_DEMO_SUFFIX))})
 
 
-def _named(label: str, answer: Answer) -> bool:
+def _named(label: str, answer: Answer, aliases: Sequence[str] = ()) -> bool:
+    """The record appears in the text (by label or alias) or among the links."""
     text = answer.content.lower()
-    return any(name in text for name in _names(label)) or label in answer.link_labels
+    return any(name in text for name in _names(label, aliases)) or label in answer.link_labels
 
 
 def grade_facts(answer: Answer, expected: ExpectedAnswer) -> dict[str, bool] | None:
@@ -76,7 +77,8 @@ def grade_facts(answer: Answer, expected: ExpectedAnswer) -> dict[str, bool] | N
         checks["expected_number_stated"] = expected.value in numbers_in(answer.content)
     if expected.kind == "record_set":
         checks["expected_records_named"] = all(
-            _named(label, answer) for label in expected.record_labels
+            _named(label, answer, expected.aliases.get(label, ()))
+            for label in expected.record_labels
         )
     if expected.must_mention_any:
         checks["required_text_present"] = any(s.lower() in text for s in expected.must_mention_any)
@@ -85,7 +87,11 @@ def grade_facts(answer: Answer, expected: ExpectedAnswer) -> dict[str, bool] | N
 
 def grade_links(answer: Answer, expected: ExpectedAnswer) -> bool | None:
     """M8: every expected record named in the answer is linked. None if none is named."""
-    named = [label for label in expected.record_labels if _named(label, answer)]
+    named = [
+        label
+        for label in expected.record_labels
+        if _named(label, answer, expected.aliases.get(label, ()))
+    ]
     if not named:
         return None
     return all(label in answer.link_labels for label in named)

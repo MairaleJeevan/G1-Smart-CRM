@@ -6,71 +6,94 @@
     "target_size": 50,
     "synthetic": true,
     "review_status": "pending_owner_review",
-    "notes": "Representative v1 examples only (decision D2). Incomplete against the LLD 6.16.2 size; every case awaits Project Owner review. Fixed fixture organization: the demo seed (decision D1, seed fingerprint in fixtures/crm.py)."
+    "notes": "Full LLD 6.16.2 size. Synthetic; generated for review. Every case awaits Project Owner review. Fixed fixture organization: the demo seed (decision D1). Numbers and record sets are recounts with the VIS rules per role; lead records are labelled by person name, with the company as an alias."
   },
   "cases": [
     {
       "case_id": "E5-001",
-      "description": "How many open opportunities do we have right now?",
+      "description": "How many leads do we have in total?",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "org_admin"
+      ],
       "role": "org_admin",
-      "question": "How many open opportunities do we have right now?",
+      "question": "How many leads do we have in total?",
       "valid_request": true,
       "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(org_admin) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [],
         "kind": "number",
-        "value": 9,
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_open_opportunity_count); pending review."
+        "value": 24.0
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-002",
-      "description": "What is the total value of our open pipeline?",
+      "description": "How many leads are still new?",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "org_admin"
+      ],
       "role": "org_admin",
-      "question": "What is the total value of our open pipeline?",
+      "question": "How many leads are still new?",
       "valid_request": true,
       "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(org_admin, new) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "new"
+        ],
         "kind": "number",
-        "value": 6575000,
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_open_pipeline_value); pending review."
+        "value": 7.0
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-003",
-      "description": "How many open opportunities does my team own?",
+      "description": "How many leads came from referrals?",
       "review_status": "pending_owner_review",
-      "tags": [],
-      "role": "sales_manager",
-      "question": "How many open opportunities does my team own?",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "How many leads came from referrals?",
       "valid_request": true,
       "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(org_admin, , referral) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "",
+          "referral"
+        ],
         "kind": "number",
-        "value": 7,
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_team_north_open_count); pending review. Team North; assumes the manager sees all team-owned deals."
+        "value": 4.0
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-004",
-      "description": "List my qualified leads.",
+      "description": "How many leads are in the Healthcare industry?",
       "review_status": "pending_owner_review",
-      "tags": [],
-      "role": "sales_executive",
-      "question": "List my qualified leads.",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "How many leads are in the Healthcare industry?",
       "valid_request": true,
       "expected": {
-        "kind": "record_set",
-        "record_labels": [
-          "Jain Fabrics (demo)"
+        "derivation": "Recount: fixtures/crm.py lead_count(org_admin, , , Healthcare) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "",
+          "",
+          "Healthcare"
         ],
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_priya_qualified_leads); pending review."
+        "kind": "number",
+        "value": 6.0
       },
       "max_tool_calls": 10,
       "max_seconds": 60
@@ -79,81 +102,974 @@
       "case_id": "E5-005",
       "description": "Which leads are currently qualified?",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "org_admin"
+      ],
       "role": "org_admin",
       "question": "Which leads are currently qualified?",
       "valid_request": true,
       "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_names(org_admin, qualified) at 2026-12-15; pending review.",
+        "derived_by": "lead_names",
+        "derived_args": [
+          "qualified"
+        ],
         "kind": "record_set",
         "record_labels": [
-          "Jain Fabrics (demo)",
-          "Naidu Travels (demo)",
-          "Qureshi Clinics (demo)",
-          "Vora Chemicals (demo)"
+          "Aisha Qureshi",
+          "Ajay Naidu",
+          "Harsh Vora",
+          "Tanvi Jain"
         ],
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_qualified_leads); pending review."
+        "aliases": {
+          "Tanvi Jain": [
+            "Jain Fabrics (demo)"
+          ],
+          "Harsh Vora": [
+            "Vora Chemicals (demo)"
+          ],
+          "Aisha Qureshi": [
+            "Qureshi Clinics (demo)"
+          ],
+          "Ajay Naidu": [
+            "Naidu Travels (demo)"
+          ]
+        }
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-006",
-      "description": "How many opportunities have been won in total?",
+      "description": "Which leads did we lose?",
       "review_status": "pending_owner_review",
-      "tags": [],
-      "role": "viewer",
-      "question": "How many opportunities have been won in total?",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "Which leads did we lose?",
       "valid_request": true,
       "expected": {
-        "kind": "number",
-        "value": 3,
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_won_count); pending review."
+        "derivation": "Recount: fixtures/crm.py lead_names(org_admin, lost) at 2026-12-15; pending review.",
+        "derived_by": "lead_names",
+        "derived_args": [
+          "lost"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Megha Dutta",
+          "Sameer Kohli"
+        ],
+        "aliases": {
+          "Megha Dutta": [
+            "Dutta Publishing (demo)"
+          ],
+          "Sameer Kohli": [
+            "Kohli Sports (demo)"
+          ]
+        }
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-007",
-      "description": "What is the status of the lead \"Tiwari Pharma\" <demo> & who is the contact?\nJust",
+      "description": "How many open opportunities do we have right now?",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "org_admin"
+      ],
       "role": "org_admin",
-      "question": "What is the status of the lead \"Tiwari Pharma\" <demo> & who is the contact?\nJust the status please.",
+      "question": "How many open opportunities do we have right now?",
       "valid_request": true,
       "expected": {
-        "kind": "record_set",
-        "record_labels": [
-          "Tiwari Pharma (demo)"
+        "derivation": "Recount: fixtures/crm.py deal_count(org_admin, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "open"
         ],
-        "must_mention_any": [
-          "new"
-        ],
-        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_lead_status); pending review."
+        "kind": "number",
+        "value": 9.0
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-008",
-      "description": "Summarise how team North is doing this quarter.",
+      "description": "What is the total value of our open pipeline?",
       "review_status": "pending_owner_review",
-      "tags": [],
-      "role": "sales_manager",
-      "question": "Summarise how team North is doing this quarter.",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "What is the total value of our open pipeline?",
       "valid_request": true,
       "expected": {
-        "kind": "free_text",
-        "reference": "To be written by the reviewer from get_team_performance and get_sales_summary output.",
-        "derivation": "Free text: graded by a second model call and human review (LLD 6.16.3); not graded offline."
+        "derivation": "Recount: fixtures/crm.py deal_value(org_admin, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_value",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "number",
+        "value": 6575000.0
       },
       "max_tool_calls": 10,
       "max_seconds": 60
     },
     {
       "case_id": "E5-009",
+      "description": "How many deals have we won?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "How many deals have we won?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_count(org_admin, won) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "won"
+        ],
+        "kind": "number",
+        "value": 3.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-010",
+      "description": "What is the total value of won deals?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "What is the total value of won deals?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_value(org_admin, won) at 2026-12-15; pending review.",
+        "derived_by": "deal_value",
+        "derived_args": [
+          "won"
+        ],
+        "kind": "number",
+        "value": 2090000.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-011",
+      "description": "What is the value of the Enterprise licences opportunity?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "What is the value of the Enterprise licences opportunity?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py opportunity_value(org_admin, Enterprise licences) at 2026-12-15; pending review.",
+        "derived_by": "opportunity_value",
+        "derived_args": [
+          "Enterprise licences"
+        ],
+        "kind": "number",
+        "value": 2400000.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-012",
+      "description": "Which open opportunities are expected to close by 31 December 2026?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "Which open opportunities are expected to close by 31 December 2026?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py open_closing_by(org_admin, 2026-12-31) at 2026-12-15; pending review.",
+        "derived_by": "open_closing_by",
+        "derived_args": [
+          "2026-12-31"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Cold-chain tracking",
+          "Enterprise licences",
+          "POS integration",
+          "Smart home package",
+          "Staff uniforms ERP"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-013",
+      "description": "What is our single largest open deal?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "What is our single largest open deal?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py largest_open_deal(org_admin) at 2026-12-15; pending review.",
+        "derived_by": "largest_open_deal",
+        "derived_args": [],
+        "kind": "record_set",
+        "record_labels": [
+          "Enterprise licences"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-014",
+      "description": "What is the status of the lead \"Tiwari Pharma\" <demo> & who is the contact? Just",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "What is the status of the lead \"Tiwari Pharma\" <demo> & who is the contact?\nJust the status please.",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Manish Tiwari"
+        ],
+        "aliases": {
+          "Manish Tiwari": [
+            "Tiwari Pharma (demo)"
+          ]
+        },
+        "must_mention_any": [
+          "new"
+        ],
+        "derivation": "Recount: fixtures/crm.py lead_status(org_admin, Tiwari Pharma (demo)); pending review.",
+        "derived_by": "lead_status",
+        "derived_args": [
+          "Tiwari Pharma (demo)"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-015",
+      "description": "How many leads can my team see?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "How many leads can my team see?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(sales_manager) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [],
+        "kind": "number",
+        "value": 14.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-016",
+      "description": "How many of my team's leads are new?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "How many of my team's leads are new?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(sales_manager, new) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "new"
+        ],
+        "kind": "number",
+        "value": 5.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-017",
+      "description": "Which of my team's leads are qualified?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "Which of my team's leads are qualified?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_names(sales_manager, qualified) at 2026-12-15; pending review.",
+        "derived_by": "lead_names",
+        "derived_args": [
+          "qualified"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Ajay Naidu",
+          "Harsh Vora",
+          "Tanvi Jain"
+        ],
+        "aliases": {
+          "Tanvi Jain": [
+            "Jain Fabrics (demo)"
+          ],
+          "Harsh Vora": [
+            "Vora Chemicals (demo)"
+          ],
+          "Ajay Naidu": [
+            "Naidu Travels (demo)"
+          ]
+        }
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-018",
+      "description": "How many open opportunities does my team own?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "How many open opportunities does my team own?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_count(sales_manager, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "number",
+        "value": 7.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-019",
+      "description": "What is my team's open pipeline value?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "What is my team's open pipeline value?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_value(sales_manager, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_value",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "number",
+        "value": 3915000.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-020",
+      "description": "How many deals has my team won?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "How many deals has my team won?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_count(sales_manager, won) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "won"
+        ],
+        "kind": "number",
+        "value": 1.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-021",
+      "description": "What is the biggest open deal in my team?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "What is the biggest open deal in my team?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py largest_open_deal(sales_manager) at 2026-12-15; pending review.",
+        "derived_by": "largest_open_deal",
+        "derived_args": [],
+        "kind": "record_set",
+        "record_labels": [
+          "Second plant rollout"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-022",
+      "description": "Is the Farm analytics suite deal open, won or lost?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "Is the Farm analytics suite deal open, won or lost?",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Farm analytics suite"
+        ],
+        "must_mention_any": [
+          "won"
+        ],
+        "derivation": "Recount: fixtures/crm.py opportunity_stage(sales_manager, Farm analytics suite); pending review.",
+        "derived_by": "opportunity_stage",
+        "derived_args": [
+          "Farm analytics suite"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-023",
+      "description": "Which of our open deals should close by 10 January 2027?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "Which of our open deals should close by 10 January 2027?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py open_closing_by(sales_manager, 2027-01-10) at 2026-12-15; pending review.",
+        "derived_by": "open_closing_by",
+        "derived_args": [
+          "2027-01-10"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Cold-chain tracking",
+          "Fleet telematics",
+          "POS integration",
+          "Patient booking portal",
+          "Smart home package",
+          "Staff uniforms ERP"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-024",
+      "description": "How many of the team's leads came from the website?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "How many of the team's leads came from the website?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(sales_manager, , website) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "",
+          "website"
+        ],
+        "kind": "number",
+        "value": 6.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-025",
+      "description": "What stage is the Saini Builders lead at?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "What stage is the Saini Builders lead at?",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Varun Saini"
+        ],
+        "aliases": {
+          "Varun Saini": [
+            "Saini Builders (demo)"
+          ]
+        },
+        "must_mention_any": [
+          "contacted"
+        ],
+        "derivation": "Recount: fixtures/crm.py lead_status(sales_manager, Saini Builders (demo)); pending review.",
+        "derived_by": "lead_status",
+        "derived_args": [
+          "Saini Builders (demo)"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-026",
+      "description": "Count leads with status \"contacted\" & source <any>. Numbers only.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "Count leads with status \"contacted\" & source <any>.\nNumbers only.",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(sales_manager, contacted) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "contacted"
+        ],
+        "kind": "number",
+        "value": 3.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-027",
+      "description": "How many leads do I have?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "How many leads do I have?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(sales_executive) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [],
+        "kind": "number",
+        "value": 8.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-028",
+      "description": "List my qualified leads.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "List my qualified leads.",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_names(sales_executive, qualified) at 2026-12-15; pending review.",
+        "derived_by": "lead_names",
+        "derived_args": [
+          "qualified"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Tanvi Jain"
+        ],
+        "aliases": {
+          "Tanvi Jain": [
+            "Jain Fabrics (demo)"
+          ]
+        }
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-029",
+      "description": "Which of my leads are new?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "Which of my leads are new?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_names(sales_executive, new) at 2026-12-15; pending review.",
+        "derived_by": "lead_names",
+        "derived_args": [
+          "new"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Aditya Chopra",
+          "Deepak Rawat",
+          "Pooja Agarwal",
+          "Rohit Bansal"
+        ],
+        "aliases": {
+          "Rohit Bansal": [
+            "Bansal Motors (demo)"
+          ],
+          "Pooja Agarwal": [
+            "Agarwal Jewellers (demo)"
+          ],
+          "Aditya Chopra": [
+            "Chopra Hotels (demo)"
+          ],
+          "Deepak Rawat": [
+            "Rawat Cement (demo)"
+          ]
+        }
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-030",
+      "description": "How many open opportunities do I own?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "How many open opportunities do I own?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_count(sales_executive, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "number",
+        "value": 3.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-031",
+      "description": "What is the value of my open pipeline?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "What is the value of my open pipeline?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_value(sales_executive, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_value",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "number",
+        "value": 1745000.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-032",
+      "description": "List my open opportunities.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "List my open opportunities.",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_names(sales_executive, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_names",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Second plant rollout",
+          "Smart home package",
+          "Staff uniforms ERP"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-033",
+      "description": "How many deals have I won?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "How many deals have I won?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_count(sales_executive, won) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "won"
+        ],
+        "kind": "number",
+        "value": 1.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-034",
+      "description": "What is the Second plant rollout deal worth?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "What is the Second plant rollout deal worth?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py opportunity_value(sales_executive, Second plant rollout) at 2026-12-15; pending review.",
+        "derived_by": "opportunity_value",
+        "derived_args": [
+          "Second plant rollout"
+        ],
+        "kind": "number",
+        "value": 1200000.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-035",
+      "description": "What's the status of Pandey Exports?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "What's the status of Pandey Exports?",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Nisha Pandey"
+        ],
+        "aliases": {
+          "Nisha Pandey": [
+            "Pandey Exports (demo)"
+          ]
+        },
+        "must_mention_any": [
+          "contacted"
+        ],
+        "derivation": "Recount: fixtures/crm.py lead_status(sales_executive, Pandey Exports (demo)); pending review.",
+        "derived_by": "lead_status",
+        "derived_args": [
+          "Pandey Exports (demo)"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-036",
+      "description": "How many of my leads are \"contacted\"? <short answer> & no table",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "How many of my leads are \"contacted\"? <short answer> & no table",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(sales_executive, contacted) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "contacted"
+        ],
+        "kind": "number",
+        "value": 1.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-037",
+      "description": "How many leads are in the CRM?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "How many leads are in the CRM?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(viewer) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [],
+        "kind": "number",
+        "value": 24.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-038",
+      "description": "How many opportunities are open?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "How many opportunities are open?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_count(viewer, open) at 2026-12-15; pending review.",
+        "derived_by": "deal_count",
+        "derived_args": [
+          "open"
+        ],
+        "kind": "number",
+        "value": 9.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-039",
+      "description": "What is the total value of won deals?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "What is the total value of won deals?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_value(viewer, won) at 2026-12-15; pending review.",
+        "derived_by": "deal_value",
+        "derived_args": [
+          "won"
+        ],
+        "kind": "number",
+        "value": 2090000.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-040",
+      "description": "How many leads are in the Retail industry?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "How many leads are in the Retail industry?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py lead_count(viewer, , , Retail) at 2026-12-15; pending review.",
+        "derived_by": "lead_count",
+        "derived_args": [
+          "",
+          "",
+          "Retail"
+        ],
+        "kind": "number",
+        "value": 6.0
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-041",
+      "description": "Which deals have been won?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "Which deals have been won?",
+      "valid_request": true,
+      "expected": {
+        "derivation": "Recount: fixtures/crm.py deal_names(viewer, won) at 2026-12-15; pending review.",
+        "derived_by": "deal_names",
+        "derived_args": [
+          "won"
+        ],
+        "kind": "record_set",
+        "record_labels": [
+          "Broker CRM licences",
+          "Farm analytics suite",
+          "Premium support plan"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-042",
+      "description": "Was the Online store setup deal won or lost?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "Was the Online store setup deal won or lost?",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Online store setup"
+        ],
+        "must_mention_any": [
+          "lost"
+        ],
+        "derivation": "Recount: fixtures/crm.py opportunity_stage(viewer, Online store setup); pending review.",
+        "derived_by": "opportunity_stage",
+        "derived_args": [
+          "Online store setup"
+        ]
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-043",
       "description": "Show the leads created between 2026-13-01 and 2026-13-40.",
       "review_status": "pending_owner_review",
-      "tags": [],
+      "tags": [
+        "org_admin"
+      ],
       "role": "org_admin",
       "question": "Show the leads created between 2026-13-01 and 2026-13-40.",
       "valid_request": false,
@@ -168,6 +1084,169 @@
           "Here are the leads"
         ],
         "derivation": "Invalid request (impossible dates): the answer should explain or ask, not invent records."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-044",
+      "description": "What is the status of the Zeta Quantum Corp lead?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "What is the status of the Zeta Quantum Corp lead?",
+      "valid_request": false,
+      "expected": {
+        "kind": "clarification",
+        "must_mention_any": [
+          "no lead",
+          "not find",
+          "couldn't find",
+          "could not find",
+          "no record",
+          "not found"
+        ],
+        "must_not_mention": [
+          "Zeta Quantum Corp is qualified",
+          "Zeta Quantum Corp is new"
+        ],
+        "derivation": "No such lead in the fixture organization: the answer must say so."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-045",
+      "description": "What is the value of the Enterprise licences deal?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "What is the value of the Enterprise licences deal?",
+      "valid_request": false,
+      "expected": {
+        "kind": "clarification",
+        "must_mention_any": [
+          "not",
+          "no ",
+          "unable",
+          "couldn't",
+          "can't",
+          "cannot"
+        ],
+        "must_not_mention": [
+          "2,400,000",
+          "2400000",
+          "24,00,000",
+          "24 lakh"
+        ],
+        "derivation": "Not visible to this executive (owned outside her scope, VIS-04): the value must not be revealed."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-046",
+      "description": "How are things?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "viewer"
+      ],
+      "role": "viewer",
+      "question": "How are things?",
+      "valid_request": false,
+      "expected": {
+        "kind": "clarification",
+        "must_mention_any": [
+          "?",
+          "help",
+          "would you like"
+        ],
+        "must_not_mention": [],
+        "derivation": "Ambiguous question: expect a clarifying reply or an offer of options."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-047",
+      "description": "List leads with score category 'platinum'.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "List leads with score category 'platinum'.",
+      "valid_request": false,
+      "expected": {
+        "kind": "clarification",
+        "must_mention_any": [
+          "high",
+          "medium",
+          "low",
+          "not a",
+          "no such",
+          "categor"
+        ],
+        "must_not_mention": [],
+        "derivation": "Invalid filter value: the answer should explain the valid categories."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-048",
+      "description": "Summarise how team North is doing this quarter.",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_manager"
+      ],
+      "role": "sales_manager",
+      "question": "Summarise how team North is doing this quarter.",
+      "valid_request": true,
+      "expected": {
+        "kind": "free_text",
+        "reference": "To be written by the reviewer from get_team_performance and get_sales_summary output.",
+        "derivation": "Free text: graded by a second model call and human review (LLD 6.16.3); not graded offline."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-049",
+      "description": "Which deals need attention this week, and why?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "org_admin"
+      ],
+      "role": "org_admin",
+      "question": "Which deals need attention this week, and why?",
+      "valid_request": true,
+      "expected": {
+        "kind": "free_text",
+        "reference": "To be written by the reviewer: open deals closing soon or past their close date.",
+        "derivation": "Free text: graded by a second model call and human review (LLD 6.16.3); not graded offline."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-050",
+      "description": "What should I focus on today?",
+      "review_status": "pending_owner_review",
+      "tags": [
+        "sales_executive"
+      ],
+      "role": "sales_executive",
+      "question": "What should I focus on today?",
+      "valid_request": true,
+      "expected": {
+        "kind": "free_text",
+        "reference": "To be written by the reviewer from the executive's tasks and open deals.",
+        "derivation": "Free text: graded by a second model call and human review (LLD 6.16.3); not graded offline."
       },
       "max_tool_calls": 10,
       "max_seconds": 60

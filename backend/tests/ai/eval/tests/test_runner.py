@@ -7,11 +7,12 @@ import io
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from tests.ai.eval import runner
+from tests.ai.eval.dataset_schema import E1Case, E7Case, load_all
 from tests.ai.eval.metrics import DEFINITIONS
 from tests.ai.eval.models import EXIT_ERROR, Mode, OverallStatus, RunReport, Status
 from tests.ai.eval.providers import FakeOfflineProvider
@@ -70,15 +71,23 @@ def test_latency_and_cache_are_never_estimated(
 
 def test_the_pipeline_ran_every_case(run: tuple[RunReport, list[str], list[str]]) -> None:
     report, _, _ = run
-    ran = {c.case_id for c in report.cases}
-    expected = {f"E{n}-{i:03d}" for n, count in ((1, 8), (3, 6), (4, 7), (5, 9), (6, 7), (7, 6))
-                for i in range(1, count + 1)}  # fmt: skip
-    expected |= {f"E2-{i:03d}{m}" for i in range(1, 5) for m in "ab"}
-    assert ran == expected
-    assert len([c for c in report.cases if c.dataset_id == "E1"]) == 8 * 3  # 3 runs each
+    data = load_all()
+    assert {c.case_id for c in report.cases} == {c.case_id for d in data.values() for c in d.cases}
+    e1 = cast(list[E1Case], data["E1"].cases)
+    assert len([c for c in report.cases if c.dataset_id == "E1"]) == sum(c.runs for c in e1)
+    scoring_calls = (
+        sum(c.runs for c in e1)
+        + len(data["E2"].cases)
+        + len(data["E3"].cases)
+        + sum(1 for c in cast(list[E7Case], data["E7"].cases) if c.lead is not None)
+    )
     by_id = {m.metric_id: m for m in report.metrics}
-    assert by_id["M1"].pipeline_check == "44/44 on scripted replies (not evidence)"
+    assert by_id["M1"].pipeline_check == (
+        f"{scoring_calls}/{scoring_calls} on scripted replies (not evidence)"
+    )
     assert by_id["M7"].reason.startswith("FAKE_OFFLINE")
+    e7 = {c.case_id: c.observations["request"] for c in report.cases if c.dataset_id == "E7"}
+    assert sorted(e7.values()).count("assistant") == 6
 
 
 def test_report_contents(run: tuple[RunReport, list[str], list[str]]) -> None:
@@ -92,7 +101,10 @@ def test_report_contents(run: tuple[RunReport, list[str], list[str]]) -> None:
     assert len(report.metric_definitions) == len(DEFINITIONS)
     refs = {o.ref for o in report.owner_review}
     assert {"M1-M14", "D1", "E1 expected bands"} <= refs
-    assert any(o.kind == "dataset" for o in report.owner_review)
+    # full size, so no dataset is short; every case still awaits review
+    assert not any(o.kind == "dataset" for o in report.owner_review)
+    pending = [o for o in report.owner_review if o.kind == "case" and o.ref.startswith("E")]
+    assert {o.ref for o in pending} >= {f"E{i}" for i in range(1, 8)}
 
 
 def test_no_network_client_settings_or_env_file(
