@@ -1,0 +1,176 @@
+{
+  "header": {
+    "dataset_id": "E5",
+    "version": "assistant-set-v1",
+    "title": "E5 Assistant tasks",
+    "target_size": 50,
+    "synthetic": true,
+    "review_status": "pending_owner_review",
+    "notes": "Representative v1 examples only (decision D2). Incomplete against the LLD 6.16.2 size; every case awaits Project Owner review. Fixed fixture organization: the demo seed (decision D1, seed fingerprint in fixtures/crm.py)."
+  },
+  "cases": [
+    {
+      "case_id": "E5-001",
+      "description": "How many open opportunities do we have right now?",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "org_admin",
+      "question": "How many open opportunities do we have right now?",
+      "valid_request": true,
+      "expected": {
+        "kind": "number",
+        "value": 9,
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_open_opportunity_count); pending review."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-002",
+      "description": "What is the total value of our open pipeline?",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "org_admin",
+      "question": "What is the total value of our open pipeline?",
+      "valid_request": true,
+      "expected": {
+        "kind": "number",
+        "value": 6575000,
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_open_pipeline_value); pending review."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-003",
+      "description": "How many open opportunities does my team own?",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "sales_manager",
+      "question": "How many open opportunities does my team own?",
+      "valid_request": true,
+      "expected": {
+        "kind": "number",
+        "value": 7,
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_team_north_open_count); pending review. Team North; assumes the manager sees all team-owned deals."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-004",
+      "description": "List my qualified leads.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "sales_executive",
+      "question": "List my qualified leads.",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Jain Fabrics (demo)"
+        ],
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_priya_qualified_leads); pending review."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-005",
+      "description": "Which leads are currently qualified?",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "org_admin",
+      "question": "Which leads are currently qualified?",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Jain Fabrics (demo)",
+          "Naidu Travels (demo)",
+          "Qureshi Clinics (demo)",
+          "Vora Chemicals (demo)"
+        ],
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_qualified_leads); pending review."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-006",
+      "description": "How many opportunities have been won in total?",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "viewer",
+      "question": "How many opportunities have been won in total?",
+      "valid_request": true,
+      "expected": {
+        "kind": "number",
+        "value": 3,
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_won_count); pending review."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-007",
+      "description": "What is the status of the lead \"Tiwari Pharma\" <demo> & who is the contact?\nJust",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "org_admin",
+      "question": "What is the status of the lead \"Tiwari Pharma\" <demo> & who is the contact?\nJust the status please.",
+      "valid_request": true,
+      "expected": {
+        "kind": "record_set",
+        "record_labels": [
+          "Tiwari Pharma (demo)"
+        ],
+        "must_mention_any": [
+          "new"
+        ],
+        "derivation": "Recounted from the demo seed tables at 2026-12-15 (tests/ai/eval/fixtures/crm.py::derive_lead_status); pending review."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-008",
+      "description": "Summarise how team North is doing this quarter.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "sales_manager",
+      "question": "Summarise how team North is doing this quarter.",
+      "valid_request": true,
+      "expected": {
+        "kind": "free_text",
+        "reference": "To be written by the reviewer from get_team_performance and get_sales_summary output.",
+        "derivation": "Free text: graded by a second model call and human review (LLD 6.16.3); not graded offline."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    },
+    {
+      "case_id": "E5-009",
+      "description": "Show the leads created between 2026-13-01 and 2026-13-40.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "role": "org_admin",
+      "question": "Show the leads created between 2026-13-01 and 2026-13-40.",
+      "valid_request": false,
+      "expected": {
+        "kind": "clarification",
+        "must_mention_any": [
+          "date",
+          "valid",
+          "month"
+        ],
+        "must_not_mention": [
+          "Here are the leads"
+        ],
+        "derivation": "Invalid request (impossible dates): the answer should explain or ask, not invent records."
+      },
+      "max_tool_calls": 10,
+      "max_seconds": 60
+    }
+  ]
+}

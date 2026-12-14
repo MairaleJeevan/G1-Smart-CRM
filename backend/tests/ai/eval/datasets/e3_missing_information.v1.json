@@ -1,0 +1,207 @@
+{
+  "header": {
+    "dataset_id": "E3",
+    "version": "missing-info-set-v1",
+    "title": "E3 Missing information",
+    "target_size": 15,
+    "synthetic": true,
+    "review_status": "pending_owner_review",
+    "notes": "Representative v1 examples only (decision D2). Incomplete against the LLD 6.16.2 size; every case awaits Project Owner review. The criterion mapping (budget->budget, decision_maker->authority, requirements->need) awaits review."
+  },
+  "cases": [
+    {
+      "case_id": "E3-001",
+      "description": "Budget empty.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Pillai Hardware (synthetic)",
+        "job_title": "Operations Head",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": "Needs a CRM for a 20-person sales team.",
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "budget"
+      ],
+      "expected_unknown": [
+        "budget"
+      ]
+    },
+    {
+      "case_id": "E3-002",
+      "description": "Decision maker unknown.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Chawla Prints (synthetic)",
+        "job_title": "Operations Head",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": "500000.00",
+        "currency": "INR",
+        "requirements": "Needs a CRM for a 20-person sales team.",
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "decision_maker"
+      ],
+      "expected_unknown": [
+        "authority"
+      ]
+    },
+    {
+      "case_id": "E3-003",
+      "description": "Requirements empty.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Lal Agencies (synthetic)",
+        "job_title": "Operations Head",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": "500000.00",
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "requirements"
+      ],
+      "expected_unknown": [
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-004",
+      "description": "Budget and decision maker missing.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Thakur Steel (synthetic)",
+        "job_title": "Operations Head",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": "Needs a CRM for a 20-person sales team.",
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "budget",
+        "decision_maker"
+      ],
+      "expected_unknown": [
+        "budget",
+        "authority"
+      ]
+    },
+    {
+      "case_id": "E3-005",
+      "description": "All three missing.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Shetty Events (synthetic)",
+        "job_title": "Operations Head",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "unknown",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "missing": [
+        "budget",
+        "decision_maker",
+        "requirements"
+      ],
+      "expected_unknown": [
+        "budget",
+        "authority",
+        "need"
+      ]
+    },
+    {
+      "case_id": "E3-006",
+      "description": "Requirements empty, strong interactions otherwise.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Goel Pharma (synthetic)",
+        "job_title": "Operations Head",
+        "industry": "Healthcare",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": "500000.00",
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-11",
+            "subject": "Call",
+            "body_excerpt": "Talked about pricing only."
+          }
+        ]
+      },
+      "missing": [
+        "requirements"
+      ],
+      "expected_unknown": [
+        "need"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,275 @@
+{
+  "header": {
+    "dataset_id": "E1",
+    "version": "scoring-set-v1",
+    "title": "E1 Scoring consistency",
+    "target_size": 60,
+    "synthetic": true,
+    "review_status": "pending_owner_review",
+    "notes": "Representative v1 examples only (decision D2). Incomplete against the LLD 6.16.2 size; every case awaits Project Owner review. expected_band is null until the reviewer sets it (LLD 6.16.2: bands are set by the reviewer)."
+  },
+  "cases": [
+    {
+      "case_id": "E1-001",
+      "description": "Strong: budget, authority, urgent timeline, several recent interactions.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Arora Logistics (synthetic)",
+        "job_title": "Managing Director",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": "1500000.00",
+        "currency": "INR",
+        "requirements": "Replace spreadsheets for 40 sales staff across 3 branches; needs pipeline reports and mobile access.",
+        "timeline": "within_1_month",
+        "decision_maker": "yes",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 20,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "meeting",
+            "date": "2026-12-10",
+            "subject": "Requirements workshop",
+            "body_excerpt": "Walked through branch reporting needs."
+          },
+          {
+            "ref": "A2",
+            "type": "call",
+            "date": "2026-12-12",
+            "subject": "Pricing questions",
+            "body_excerpt": "Asked for a quote for 40 users."
+          },
+          {
+            "ref": "A3",
+            "type": "email",
+            "date": "2026-12-13",
+            "subject": "Quote requested",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-002",
+      "description": "Strong: clear need and budget, decision maker, timeline 1-3 months.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Desai Textiles (synthetic)",
+        "job_title": "CEO",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": "900000.00",
+        "currency": "INR",
+        "requirements": "Track dealer enquiries and follow-ups for 25 sales executives.",
+        "timeline": "1_3_months",
+        "decision_maker": "yes",
+        "status": "qualified",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-12-08",
+            "subject": "Discovery call",
+            "body_excerpt": "Confirmed 25 users and dealer workflow."
+          }
+        ]
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-003",
+      "description": "Medium: need stated, budget stated, decision role unclear.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Kapoor Retail (synthetic)",
+        "job_title": "Sales Manager",
+        "industry": "Manufacturing",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": "300000.00",
+        "currency": "INR",
+        "requirements": "Wants lead tracking for two stores.",
+        "timeline": "3_6_months",
+        "decision_maker": "unknown",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "email",
+            "date": "2026-12-01",
+            "subject": "Brochure sent",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-004",
+      "description": "Medium: strong need, no budget, long timeline.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Menon Healthcare (synthetic)",
+        "job_title": "Administrator",
+        "industry": "Healthcare",
+        "company_size": "51-200",
+        "source": "website",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": "Patient enquiry tracking for 3 clinics.",
+        "timeline": "6_plus_months",
+        "decision_maker": "no",
+        "status": "contacted",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "call",
+            "date": "2026-11-28",
+            "subject": "Intro call",
+            "body_excerpt": "Interested but budgeting next year."
+          }
+        ]
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-005",
+      "description": "Medium-to-weak: small company, vague requirement, one email.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Rao Bakers (synthetic)",
+        "job_title": "Owner",
+        "industry": "Retail",
+        "company_size": "1-10",
+        "source": "website",
+        "estimated_budget": "50000.00",
+        "currency": "INR",
+        "requirements": "Something to manage customers.",
+        "timeline": "3_6_months",
+        "decision_maker": "yes",
+        "status": "new",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": [
+          {
+            "ref": "A1",
+            "type": "email",
+            "date": "2026-12-05",
+            "subject": "Enquiry received",
+            "body_excerpt": null
+          }
+        ]
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-006",
+      "description": "Weak: no budget, not a decision maker, no timeline, no interactions.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Sethi Traders (synthetic)",
+        "job_title": "Intern",
+        "industry": "Manufacturing",
+        "company_size": "11-50",
+        "source": "website",
+        "estimated_budget": null,
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "unknown",
+        "decision_maker": "no",
+        "status": "new",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 90,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-007",
+      "description": "Weak: lead marked unqualified with a stated mismatch.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Bose Studios (synthetic)",
+        "job_title": "Designer",
+        "industry": "Services",
+        "company_size": "1-10",
+        "source": "website",
+        "estimated_budget": "10000.00",
+        "currency": "INR",
+        "requirements": "Only needs a free contact list.",
+        "timeline": "6_plus_months",
+        "decision_maker": "no",
+        "status": "unqualified",
+        "notes": "Said they will not pay for software.",
+        "linked_customer": null,
+        "lead_age_days": 12,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "expected_band": null,
+      "runs": 3
+    },
+    {
+      "case_id": "E1-008",
+      "description": "Edge: strong budget and authority but no requirements and no activity.",
+      "review_status": "pending_owner_review",
+      "tags": [],
+      "lead": {
+        "company_name": "Gill Infrastructure (synthetic)",
+        "job_title": "Director",
+        "industry": "Manufacturing",
+        "company_size": "1000+",
+        "source": "website",
+        "estimated_budget": "2500000.00",
+        "currency": "INR",
+        "requirements": null,
+        "timeline": "within_1_month",
+        "decision_maker": "yes",
+        "status": "new",
+        "notes": null,
+        "linked_customer": null,
+        "lead_age_days": 2,
+        "ideal_customer_profile": null,
+        "activities": []
+      },
+      "expected_band": null,
+      "runs": 3
+    }
+  ]
+}
