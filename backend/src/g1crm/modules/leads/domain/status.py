@@ -48,6 +48,17 @@ class DecisionMaker(StrEnum):
     UNKNOWN = "unknown"
 
 
+class AIScoreStatus(StrEnum):
+    """``leads.ai_score_status`` (LLD 2.3.4; AI-01, AI-10, AI-12)."""
+
+    NOT_SCORED = "not_scored"
+    SCORING = "scoring"
+    SCORED = "scored"
+    FAILED = "failed"
+    LIMIT_REACHED = "limit_reached"
+    AI_DISABLED = "ai_disabled"
+
+
 # FRD 6.2. Qualified → Converted happens only through conversion (LEAD-10), never through a
 # plain status change, so it is not listed here.
 STATUS_CHANGES: Final[Mapping[LeadStatus, frozenset[LeadStatus]]] = {

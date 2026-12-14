@@ -66,6 +66,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     MetaData,
     Table,
     Uuid,
@@ -93,6 +94,10 @@ _SORT_TENANT_ID: Final = -10
 _SORT_COMMON: Final = 100
 
 _VALUE_PATTERN: Final = re.compile(r"^[a-z0-9_+\-]+$")
+
+# LLD Section 2.1.6, as SQL string literals for CHECK constraints.
+EMAIL_FORMAT_SQL: Final = r"'^[^@\s]+@[^@\s]+$'"
+E164_FORMAT_SQL: Final = r"'^\+[1-9][0-9]{6,14}$'"
 
 
 class Base(AsyncAttrs, DeclarativeBase):
@@ -127,6 +132,21 @@ def value_set_check(column: str, values: Iterable[StrEnum]) -> str:
     if not members or any(not _VALUE_PATTERN.match(value) for value in members):
         raise ValueError(f"unsafe or empty value set for {column}")
     return f"{column} IN ({', '.join(f"'{value}'" for value in members)})"
+
+
+def tenant_fk(column: str, target: str, name: str, **kwargs: Any) -> ForeignKeyConstraint:
+    """Composite foreign key ``(organization_id, <column>) -> <target>(organization_id, id)``.
+
+    LLD 2.1.4: every reference between tenant rows; a row can never point at another
+    organization's row. ``name`` is explicit (2.1.2, N-1). ``kwargs`` pass ``ondelete``,
+    ``deferrable`` and ``use_alter`` through.
+    """
+    return ForeignKeyConstraint(
+        ["organization_id", column],
+        [f"{target}.organization_id", f"{target}.id"],
+        name=name,
+        **kwargs,
+    )
 
 
 class TenantMixin:

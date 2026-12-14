@@ -67,6 +67,8 @@ classmethod-decorators = ["sqlalchemy.orm.declared_attr", "declared_attr"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
+# Migration revisions carry frozen DDL text, kept exactly as compiled (LLD 2.8.2).
+"migrations/versions/*" = ["E501"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]

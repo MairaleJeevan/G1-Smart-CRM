@@ -20,6 +20,10 @@ PRODUCTION_ROOT = Path(g1crm.__file__).resolve().parent
 DIALECT = postgresql.dialect()  # type: ignore[no-untyped-call]
 EXPECTED_DEFAULT = str(uuid_v7_default())
 
+# LLD 2.3.3: platform_settings has one row; its key is ``id boolean DEFAULT true CHECK (id)``,
+# not an identifier. The only exception.
+NOT_AN_IDENTIFIER = {"platform.platform_settings"}
+
 
 def _import_all_models() -> list[str]:
     imported: list[str] = []
@@ -36,7 +40,9 @@ def _tables_with_id_key() -> list[Table]:
     return [
         table
         for table in Base.metadata.sorted_tables
-        if "id" in table.columns and table.columns["id"].primary_key
+        if "id" in table.columns
+        and table.columns["id"].primary_key
+        and table.fullname not in NOT_AN_IDENTIFIER
     ]
 
 

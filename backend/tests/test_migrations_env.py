@@ -85,11 +85,28 @@ def test_alembic_ini_contains_no_database_url() -> None:
     assert "postgresql" not in ALEMBIC_INI.read_text(encoding="utf-8")
 
 
-def test_no_revision_exists_yet() -> None:
-    script = ScriptDirectory.from_config(alembic_config())
+# LLD 2.8.2 order of the revisions written so far. 0004 (RB-04) and 0012 (RB-05) are excluded.
+EXPECTED_CHAIN = [
+    "0001_foundation",
+    "0002_organization",
+    "0003_platform",
+    "0005_customers",
+    "0006_leads_sales",
+    "0007_work",
+    "0008_dataio_notifications",
+    "0009_audit",
+    "0010_ai",
+    "0011_jobs",
+]
 
-    assert script.get_heads() == []
-    assert [p.name for p in (MIGRATIONS / "versions").iterdir() if p.suffix == ".py"] == []
+
+def test_only_the_approved_revisions_exist_in_lld_order() -> None:
+    script = ScriptDirectory.from_config(alembic_config())
+    chain = [rev.revision for rev in script.walk_revisions("base", "heads")][::-1]
+
+    assert script.get_heads() == [EXPECTED_CHAIN[-1]]
+    assert chain == EXPECTED_CHAIN
+    assert not any(r.startswith(("0004", "0012")) for r in chain)
 
 
 # --------------------------------------------------------------------------- env.py
@@ -103,6 +120,15 @@ def test_env_offline_mode_needs_no_credentials_and_uses_base_metadata() -> None:
     assert isinstance(module.target_metadata, MetaData)
     assert module.MODEL_MODULES == (
         "g1crm.modules.organization.repository.models",
+        "g1crm.modules.platform.repository.models",
+        "g1crm.modules.customers.repository.models",
+        "g1crm.modules.leads.repository.models",
+        "g1crm.modules.sales.repository.models",
+        "g1crm.modules.work.repository.models",
+        "g1crm.modules.dataio.repository.models",
+        "g1crm.modules.notifications.repository.models",
+        "g1crm.modules.audit.repository.models",
+        "g1crm.modules.ai.repository.models",
         "g1crm.shared.jobs.models",
     )
     assert set(module.target_metadata.tables) == {
@@ -110,6 +136,28 @@ def test_env_offline_mode_needs_no_credentials_and_uses_base_metadata() -> None:
         "users",
         "teams",
         "pipeline_stages",
+        "platform.platform_users",
+        "platform.platform_audit",
+        "platform.platform_settings",
+        "platform.health_metrics",
+        "platform.organization_closures",
+        "customers",
+        "contacts",
+        "leads",
+        "opportunities",
+        "tasks",
+        "activities",
+        "imports",
+        "exports",
+        "notifications",
+        "audit_entries",
+        "security_events",
+        "ai_score_records",
+        "ai_conversations",
+        "ai_messages",
+        "ai_logs",
+        "ai_log_tool_calls",
+        "ai_usage",
         "jobs",
     }
     assert "password" not in sql.lower()
@@ -136,8 +184,9 @@ def test_env_schema_filter_covers_default_and_model_schemas_only() -> None:
     module, _ = run_env(alembic_config(), as_sql=True)
 
     assert module.include_name(None, "schema", {}) is True
-    # No registered model uses another schema yet, so none is compared.
-    assert module.managed_schemas() == frozenset()
+    # The platform models use the platform schema (LLD 2.3.3); auth has no model yet.
+    assert module.managed_schemas() == frozenset({"platform"})
+    assert module.include_name("platform", "schema", {}) is True
     assert module.include_name("auth", "schema", {}) is False
     assert module.include_name("some_table", "table", {"schema_name": None}) is True
 

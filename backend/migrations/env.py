@@ -86,7 +86,16 @@ from g1crm.shared.settings import Settings
 #     )
 MODEL_MODULES: tuple[str, ...] = (
     "g1crm.modules.organization.repository.models",
-    "g1crm.shared.jobs.models",  # public.jobs (LLD 2.3.11); references organizations, users
+    "g1crm.modules.platform.repository.models",  # platform schema (LLD 2.3.3)
+    "g1crm.modules.customers.repository.models",
+    "g1crm.modules.leads.repository.models",
+    "g1crm.modules.sales.repository.models",
+    "g1crm.modules.work.repository.models",
+    "g1crm.modules.dataio.repository.models",
+    "g1crm.modules.notifications.repository.models",
+    "g1crm.modules.audit.repository.models",
+    "g1crm.modules.ai.repository.models",
+    "g1crm.shared.jobs.models",  # public.jobs (LLD 2.3.11)
 )
 
 MIGRATION_APPLICATION_NAME = "g1crm-migrate"

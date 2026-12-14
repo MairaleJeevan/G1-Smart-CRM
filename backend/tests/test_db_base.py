@@ -249,17 +249,50 @@ def test_base_metadata_has_no_default_schema() -> None:
     assert Base.metadata.schema is None
 
 
-def test_only_the_organization_tables_are_registered() -> None:
-    """Step 3C: the organization module; F2a: ``public.jobs`` (LLD 2.3.11). Update this test
-    when other modules arrive. Both models modules are imported, so the result does not
-    depend on test order."""
-    importlib.import_module("g1crm.modules.organization.repository.models")
-    importlib.import_module("g1crm.shared.jobs.models")
+def test_only_the_lld_tables_are_registered() -> None:
+    """Every models module of ``migrations/env.py`` is imported, so the result does not
+    depend on test order. The ``auth`` tables (LLD 2.3.2) are missing: RB-04."""
+    for module in (
+        "g1crm.modules.organization.repository.models",
+        "g1crm.modules.platform.repository.models",
+        "g1crm.modules.customers.repository.models",
+        "g1crm.modules.leads.repository.models",
+        "g1crm.modules.sales.repository.models",
+        "g1crm.modules.work.repository.models",
+        "g1crm.modules.dataio.repository.models",
+        "g1crm.modules.notifications.repository.models",
+        "g1crm.modules.audit.repository.models",
+        "g1crm.modules.ai.repository.models",
+        "g1crm.shared.jobs.models",
+    ):
+        importlib.import_module(module)
     assert set(Base.metadata.tables) == {
         "organizations",
         "users",
         "teams",
         "pipeline_stages",
+        "platform.platform_users",
+        "platform.platform_audit",
+        "platform.platform_settings",
+        "platform.health_metrics",
+        "platform.organization_closures",
+        "customers",
+        "contacts",
+        "leads",
+        "opportunities",
+        "tasks",
+        "activities",
+        "imports",
+        "exports",
+        "notifications",
+        "audit_entries",
+        "security_events",
+        "ai_score_records",
+        "ai_conversations",
+        "ai_messages",
+        "ai_logs",
+        "ai_log_tool_calls",
+        "ai_usage",
         "jobs",
     }
 
