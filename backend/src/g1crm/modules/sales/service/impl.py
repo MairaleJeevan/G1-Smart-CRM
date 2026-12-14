@@ -32,7 +32,7 @@ from g1crm.modules.sales.domain.records import (
     enter_stage,
     is_close_date_overdue,
 )
-from g1crm.modules.sales.repository.memory import OpportunityRepository
+from g1crm.modules.sales.repository.port import OpportunityRepository
 from g1crm.modules.sales.service.dtos import (
     CountValue,
     OpportunityAssign,
@@ -118,8 +118,8 @@ class OpportunityServiceImpl:
         self._leads = leads
 
     # ------------------------------------------------------------------ helpers
-    def _visible(self, ctx: RequestContext, opportunity_id: UUID) -> OpportunityRecord:
-        record = self._repo.get(self._policy.scope_for(ctx), opportunity_id)
+    async def _visible(self, ctx: RequestContext, opportunity_id: UUID) -> OpportunityRecord:
+        record = await self._repo.get(self._policy.scope_for(ctx), opportunity_id)
         if record is None:
             raise NotFound(NOT_FOUND)
         require_readable(ctx, record.archived_at, NOT_FOUND)
@@ -254,9 +254,9 @@ class OpportunityServiceImpl:
     # ------------------------------------------------------------------ reads
     @read_only
     async def get(self, ctx: RequestContext, opportunity_id: UUID) -> OpportunityView:
-        return await self._view(ctx, self._visible(ctx, opportunity_id))
+        return await self._view(ctx, await self._visible(ctx, opportunity_id))
 
-    def _filtered(self, ctx: RequestContext, f: OpportunityFilter) -> list[OpportunityRecord]:
+    async def _filtered(self, ctx: RequestContext, f: OpportunityFilter) -> list[OpportunityRecord]:
         check_archived_filter(ctx, f.archived)
         if f.value_min is not None and f.value_max is not None and f.value_min > f.value_max:
             raise ValidationFailed(
@@ -265,7 +265,7 @@ class OpportunityServiceImpl:
             )
         return [
             r
-            for r in self._repo.visible(self._policy.scope_for(ctx))
+            for r in await self._repo.visible(self._policy.scope_for(ctx))
             if archived_matches(r.archived_at, f.archived)
             and (not f.stage_ids or r.stage_id in f.stage_ids)
             and (not f.statuses or r.stage_type in f.statuses)
@@ -289,7 +289,7 @@ class OpportunityServiceImpl:
         page: PageRequest,
         sort: SortSpec,
     ) -> Page[OpportunitySummary]:
-        rows = self._filtered(ctx, filters)
+        rows = await self._filtered(ctx, filters)
         stages = await self._stages(ctx)
         names = await self._directory.names(ctx, frozenset(r.owner_id for r in rows))
         keys: dict[str, Any] = {
@@ -313,7 +313,7 @@ class OpportunityServiceImpl:
     ) -> PipelineSummary:
         stages = await self._pipeline.list_stages(ctx)
         totals: dict[UUID, CountValue] = defaultdict(_zero)
-        for r in self._repo.visible(self._policy.scope_for(ctx)):
+        for r in await self._repo.visible(self._policy.scope_for(ctx)):
             if (
                 r.archived_at is None
                 and r.is_open
@@ -342,7 +342,7 @@ class OpportunityServiceImpl:
         by_stage: dict[UUID, CountValue] = defaultdict(_zero)
         by_owner: dict[UUID, OwnerSales] = {}
         upcoming_rows: list[OpportunityRecord] = []
-        for r in self._repo.visible(self._policy.scope_for(ctx)):
+        for r in await self._repo.visible(self._policy.scope_for(ctx)):
             if r.archived_at is not None:
                 continue
             credited = r.owner_at_close_id or r.owner_id
@@ -386,17 +386,17 @@ class OpportunityServiceImpl:
 
     @read_only
     async def history(self, ctx: RequestContext, opportunity_id: UUID) -> History:
-        self._visible(ctx, opportunity_id)
+        await self._visible(ctx, opportunity_id)
         return list(
             await self._audit.history(ctx, RecordKey(RecordType.OPPORTUNITY, opportunity_id))
         )
 
     @read_only
     async def link(self, ctx: RequestContext, opportunity_id: UUID) -> RecordLink:
-        record = self._repo.peek(ctx.organization_id, opportunity_id)
+        record = await self._repo.peek(ctx.organization_id, opportunity_id)
         if record is None:
             raise NotFound(NOT_FOUND)
-        visible = self._repo.get(self._policy.scope_for(ctx), opportunity_id) is not None
+        visible = await self._repo.get(self._policy.scope_for(ctx), opportunity_id) is not None
         return RecordLink(
             type=RecordType.OPPORTUNITY,
             id=record.id,
@@ -409,7 +409,7 @@ class OpportunityServiceImpl:
     async def require_linkable(
         self, ctx: RequestContext, opportunity_id: UUID, field: str
     ) -> RecordLink:
-        record = self._repo.get(self._policy.scope_for(ctx), opportunity_id)
+        record = await self._repo.get(self._policy.scope_for(ctx), opportunity_id)
         if record is None:
             raise not_found_field(field, "opportunity")
         if record.archived_at is not None:
@@ -418,23 +418,19 @@ class OpportunityServiceImpl:
 
     @read_only
     async def owner_of(self, ctx: RequestContext, opportunity_id: UUID) -> UUID | None:
-        record = self._repo.peek(ctx.organization_id, opportunity_id)
+        record = await self._repo.peek(ctx.organization_id, opportunity_id)
         return record.owner_id if record else None
 
     @read_only
     async def has_open_for_customer(self, ctx: RequestContext, customer_id: UUID) -> bool:
-        return any(
-            r.customer_id == customer_id and r.is_open and r.archived_at is None
-            for r in self._repo.all_rows(ctx.organization_id)
-        )
+        return await self._repo.has_open_for_customer(ctx.organization_id, customer_id)
 
     @read_only
     async def contact_used_with_other_customer(
         self, ctx: RequestContext, contact_id: UUID, customer_id: UUID | None
     ) -> bool:
-        return any(
-            r.primary_contact_id == contact_id and r.customer_id not in (None, customer_id)
-            for r in self._repo.all_rows(ctx.organization_id)
+        return await self._repo.contact_used_with_other_customer(
+            ctx.organization_id, contact_id, customer_id
         )
 
     # ------------------------------------------------------------------ writes
@@ -474,10 +470,10 @@ class OpportunityServiceImpl:
             lost_reason=data.lost_reason,
             now=now,
         )
-        if owner == ctx.user_id:
-            self._repo.add(self._policy.scope_for(ctx), record)
-        else:  # owner chosen by an Org Admin or set by conversion (LEAD-13): checked above
-            self._repo.table.insert(record)
+        # The owner may be outside the caller's scope (chosen by an Org Admin, or set by
+        # conversion, LEAD-13): checked above. ``add`` checks the organization and the
+        # read-only scope, never the owner.
+        await self._repo.add(self._policy.scope_for(ctx), record)
         await self._record_audit(ctx, record.id, AuditAction.CREATED)
         return await self._view(ctx, record)
 
@@ -488,7 +484,7 @@ class OpportunityServiceImpl:
         data: OpportunityUpdate,
         expected_updated_at: datetime,
     ) -> OpportunityView:
-        record = self._visible(ctx, opportunity_id)
+        record = await self._visible(ctx, opportunity_id)
         require_changeable(ctx, record.archived_at, NOT_FOUND)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -509,7 +505,7 @@ class OpportunityServiceImpl:
             changed.associated_lead_id,
             changed=moved | ({"lead"} if lead_moved else set()),
         )
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         before = {k: getattr(record, k) for k in changes}
         await self._record_audit(ctx, record.id, AuditAction.UPDATED, before, changes)
         return await self._view(ctx, changed)
@@ -517,7 +513,7 @@ class OpportunityServiceImpl:
     async def move_stage(
         self, ctx: RequestContext, opportunity_id: UUID, data: StageMove
     ) -> OpportunityView:
-        record = self._visible(ctx, opportunity_id)
+        record = await self._visible(ctx, opportunity_id)
         require_changeable(ctx, record.archived_at, NOT_FOUND)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, data.expected_updated_at)
@@ -534,7 +530,7 @@ class OpportunityServiceImpl:
             lost_reason=data.lost_reason,
             now=self._clock.now(),
         )
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         before: dict[str, object] = {"stage": stages[record.stage_id].name}
         after: dict[str, object] = {"stage": stage.name}
         if changed.lost_reason != record.lost_reason:
@@ -546,7 +542,7 @@ class OpportunityServiceImpl:
     async def assign(
         self, ctx: RequestContext, opportunity_id: UUID, data: OpportunityAssign
     ) -> OpportunityView:
-        record = self._visible(ctx, opportunity_id)
+        record = await self._visible(ctx, opportunity_id)
         require_changeable(ctx, record.archived_at, NOT_FOUND)
         ctx.require(Permission.RECORD_ASSIGN)
         if ctx.role not in (Role.ORG_ADMIN, Role.SALES_MANAGER):
@@ -557,7 +553,7 @@ class OpportunityServiceImpl:
             return await self._view(ctx, record)
         # owner_at_close is not changed (FRD D2).
         changed = dataclasses.replace(record, owner_id=data.owner_id, updated_at=self._clock.now())
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         names = await self._directory.names(ctx, frozenset({record.owner_id, data.owner_id}))
         await self._record_audit(
             ctx,
@@ -572,7 +568,7 @@ class OpportunityServiceImpl:
         self, ctx: RequestContext, opportunity_id: UUID, *, archive: bool
     ) -> OpportunityView:
         scope = self._policy.scope_for(ctx)
-        record = self._repo.get(scope, opportunity_id)
+        record = await self._repo.get(scope, opportunity_id)
         if record is None:
             raise NotFound(NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)
@@ -583,7 +579,7 @@ class OpportunityServiceImpl:
             archived_by=ctx.user_id if archive else None,
             updated_at=now,
         )
-        self._repo.save(scope, changed)
+        await self._repo.save(scope, changed)
         await self._record_audit(
             ctx, record.id, AuditAction.ARCHIVED if archive else AuditAction.RESTORED
         )
@@ -605,21 +601,15 @@ class OpportunityServiceImpl:
         moved = 0
         now = self._clock.now()
         names = await self._directory.names(ctx, frozenset({previous_owner_id, new_owner_id}))
-        for record in list(self._repo.all_rows(ctx.organization_id)):
-            if (
-                record.customer_id == customer_id
-                and record.is_open
-                and record.owner_id == previous_owner_id
-            ):
-                self._repo.table.replace(
-                    dataclasses.replace(record, owner_id=new_owner_id, updated_at=now)
-                )
-                await self._record_audit(
-                    ctx,
-                    record.id,
-                    AuditAction.ASSIGNED,
-                    {"owner": names[previous_owner_id]},
-                    {"owner": names[new_owner_id]},
-                )
-                moved += 1
+        for record in await self._repo.reassign_open_for_customer(
+            ctx.organization_id, customer_id, previous_owner_id, new_owner_id, now
+        ):
+            await self._record_audit(
+                ctx,
+                record.id,
+                AuditAction.ASSIGNED,
+                {"owner": names[previous_owner_id]},
+                {"owner": names[new_owner_id]},
+            )
+            moved += 1
         return moved

@@ -1,21 +1,26 @@
 """``AuditServiceImpl`` (imported only by composition roots)."""
 
-from g1crm.modules.audit.repository.memory import AuditTable
+from g1crm.modules.audit.repository.port import AuditRepository
 from g1crm.modules.audit.service.dtos import AuditEntryCreate, AuditEntryView
 from g1crm.shared.clock import Clock
 from g1crm.shared.context import RequestContext
 from g1crm.shared.ids import new_id
 from g1crm.shared.readonly import read_only
 from g1crm.shared.records import RecordKey
+from g1crm.shared.visibility import OrgScopePurpose, VisibilityPolicy
 
 
 class AuditServiceImpl:
-    def __init__(self, table: AuditTable, clock: Clock) -> None:
+    def __init__(
+        self, table: AuditRepository, clock: Clock, policy: VisibilityPolicy | None = None
+    ) -> None:
         self._table = table
         self._clock = clock
+        self._policy = policy or VisibilityPolicy()
 
     async def record(self, ctx: RequestContext, entry: AuditEntryCreate) -> None:
-        self._table.insert(
+        await self._table.append(
+            ctx.organization_id,
             AuditEntryView(
                 id=new_id(),
                 record=entry.record,
@@ -24,16 +29,12 @@ class AuditServiceImpl:
                 actor_id=ctx.actor.user_id,
                 occurred_at=self._clock.now(),
             ),
-            organization_id=ctx.organization_id,
+            actor_kind=ctx.actor.kind,
         )
 
     @read_only
     async def history(self, ctx: RequestContext, record: RecordKey) -> list[AuditEntryView]:
-        """Newest first; entries of the same instant in reverse order of recording."""
-        entries = [
-            (n, e)
-            for n, e in enumerate(self._table.rows(ctx.organization_id))
-            if e.record == record
-        ]
-        entries.sort(key=lambda pair: (pair[1].occurred_at, pair[0]), reverse=True)
-        return [e for _, e in entries]
+        """Newest first; entries of the same instant in reverse order of recording. The
+        caller has checked that the record is visible (LEAD-08, OPP-14)."""
+        scope = self._policy.org_scope(ctx, OrgScopePurpose.AUDIT_READ)
+        return await self._table.history(scope, record)

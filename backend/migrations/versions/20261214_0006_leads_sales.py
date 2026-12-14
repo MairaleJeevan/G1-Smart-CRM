@@ -321,6 +321,7 @@ OPPORTUNITIES_UPDATE = (
     "name",
     "customer_id",
     "primary_contact_id",
+    "associated_lead_id",  # a business field; editable through OPP-API-05
     "value",
     "expected_close_date",
     "stage_id",

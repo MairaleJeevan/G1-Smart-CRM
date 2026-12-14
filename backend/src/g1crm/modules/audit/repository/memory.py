@@ -1,12 +1,23 @@
 """In-memory audit trail. **Demo only** (see ``g1crm.shared.inmemory``).
 
-Entries are append-only: there is no update and no delete (AUD-01).
+Entries are append-only: there is no update and no delete (AUD-01). The async methods
+match ``port.AuditRepository``; ``insert``, ``rows``, ``snapshot`` and ``restore`` serve
+demo seeding, the demo reset and test fixtures.
 """
 
 from collections.abc import Iterator
 from uuid import UUID
 
 from g1crm.modules.audit.domain.entries import AuditEntryView
+from g1crm.shared.context import ActorKind
+from g1crm.shared.db.scoped import ScopeViolation
+from g1crm.shared.records import RecordKey
+from g1crm.shared.visibility import OrgScope, OrgScopePurpose
+
+
+def require_audit_read(scope: OrgScope) -> None:
+    if not isinstance(scope, OrgScope) or scope.purpose is not OrgScopePurpose.AUDIT_READ:
+        raise ScopeViolation("Reading the audit trail needs OrgScopePurpose.AUDIT_READ.")
 
 
 class AuditTable:
@@ -18,6 +29,19 @@ class AuditTable:
 
     def rows(self, organization_id: UUID) -> Iterator[AuditEntryView]:
         return (entry for org, entry in self._rows if org == organization_id)
+
+    async def append(
+        self, organization_id: UUID, entry: AuditEntryView, *, actor_kind: ActorKind
+    ) -> None:
+        self.insert(entry, organization_id=organization_id)
+
+    async def history(self, scope: OrgScope, record: RecordKey) -> list[AuditEntryView]:
+        require_audit_read(scope)
+        entries = [
+            (n, e) for n, e in enumerate(self.rows(scope.organization_id)) if e.record == record
+        ]
+        entries.sort(key=lambda pair: (pair[1].occurred_at, pair[0]), reverse=True)
+        return [e for _, e in entries]
 
     def snapshot(self) -> list[tuple[UUID, AuditEntryView]]:
         return list(self._rows)
