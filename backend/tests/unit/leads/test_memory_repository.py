@@ -80,45 +80,48 @@ def repo() -> InMemoryLeadRepository:
     return InMemoryLeadRepository([MINE, TEAMS, UNASSIGNED, STRANGERS, FOREIGN])
 
 
-def visible(s: VisibilityScope) -> set[UUID]:
-    return {r.id for r in repo().visible(s)}
+async def visible(s: VisibilityScope) -> set[UUID]:
+    return {r.id for r in await repo().visible(s)}
 
 
-def test_visibility_per_scope_kind() -> None:
-    assert visible(scope(ScopeKind.ORGANIZATION)) == {
+@pytest.mark.asyncio
+async def test_visibility_per_scope_kind() -> None:
+    assert await visible(scope(ScopeKind.ORGANIZATION)) == {
         MINE.id,
         TEAMS.id,
         UNASSIGNED.id,
         STRANGERS.id,
     }
     executive = scope(ScopeKind.OWNERS, frozenset({ME}), unassigned=True)
-    assert visible(executive) == {MINE.id, UNASSIGNED.id}
+    assert await visible(executive) == {MINE.id, UNASSIGNED.id}
     manager = scope(ScopeKind.OWNERS, frozenset({ME, TEAMMATE}), unassigned=True)
-    assert visible(manager) == {MINE.id, TEAMS.id, UNASSIGNED.id}
+    assert await visible(manager) == {MINE.id, TEAMS.id, UNASSIGNED.id}
     team_viewer = scope(ScopeKind.OWNERS, frozenset({ME, TEAMMATE}), read_only=True)
-    assert visible(team_viewer) == {MINE.id, TEAMS.id}
-    assert visible(scope(ScopeKind.NONE, read_only=True)) == set()
+    assert await visible(team_viewer) == {MINE.id, TEAMS.id}
+    assert await visible(scope(ScopeKind.NONE, read_only=True)) == set()
 
 
-def test_another_organization_is_never_visible() -> None:
+@pytest.mark.asyncio
+async def test_another_organization_is_never_visible() -> None:
     r = repo()
-    assert r.get(scope(ScopeKind.ORGANIZATION), FOREIGN.id) is None
-    assert FOREIGN.id not in visible(scope(ScopeKind.ORGANIZATION))
+    assert await r.get(scope(ScopeKind.ORGANIZATION), FOREIGN.id) is None
+    assert FOREIGN.id not in await visible(scope(ScopeKind.ORGANIZATION))
     other = scope(ScopeKind.ORGANIZATION, org=OTHER_ORG)
-    assert visible(other) == {FOREIGN.id}
+    assert await visible(other) == {FOREIGN.id}
     assert {r.id for r in r.all_rows(ORG)} == {MINE.id, TEAMS.id, UNASSIGNED.id, STRANGERS.id}
 
 
-def test_writes_refuse_read_only_scopes_other_orgs_and_invisible_leads() -> None:
+@pytest.mark.asyncio
+async def test_writes_refuse_read_only_scopes_other_orgs_and_invisible_leads() -> None:
     r = repo()
     with pytest.raises(PermissionDenied):
-        r.add(scope(ScopeKind.ORGANIZATION, read_only=True), lead(None))
+        await r.add(scope(ScopeKind.ORGANIZATION, read_only=True), lead(None))
     with pytest.raises(ScopeViolation):
-        r.add(scope(ScopeKind.ORGANIZATION), lead(None, org=OTHER_ORG))
+        await r.add(scope(ScopeKind.ORGANIZATION), lead(None, org=OTHER_ORG))
     executive = scope(ScopeKind.OWNERS, frozenset({ME}), unassigned=True)
     with pytest.raises(ScopeViolation):
-        r.save(executive, dataclasses.replace(STRANGERS, first_name="X"))
+        await r.save(executive, dataclasses.replace(STRANGERS, first_name="X"))
     with pytest.raises(ScopeViolation):
-        r.add(scope(ScopeKind.ORGANIZATION), MINE)  # duplicate ID
-    saved = r.save(executive, dataclasses.replace(MINE, first_name="Changed"))
-    assert r.get(executive, MINE.id) == saved
+        await r.add(scope(ScopeKind.ORGANIZATION), MINE)  # duplicate ID
+    saved = await r.save(executive, dataclasses.replace(MINE, first_name="Changed"))
+    assert await r.get(executive, MINE.id) == saved

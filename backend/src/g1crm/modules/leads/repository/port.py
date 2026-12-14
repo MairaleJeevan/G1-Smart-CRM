@@ -1,37 +1,61 @@
-"""The lead repository interface.
+"""The lead repository interface (LLD 1.7). Async.
 
-``LeadRepository`` is what the lead service depends on. In the demo it is implemented by the
-in-memory repository (``memory.py``). The PostgreSQL implementation (a ``ScopedRepository``
-over the ``leads`` table of LLD 2.3.4, F3/F6) will implement the same methods. Every method
-that reads or writes on behalf of a user takes the caller's ``VisibilityScope`` first
-(LLD 1.7). ``all_rows`` and ``peek`` are organization-wide and serve only integrity checks
-and labels of linked records (LEAD-07 duplicates, VIS-09 links).
+``LeadServiceImpl`` depends on ``LeadRepository``. Two implementations:
+
+- ``memory.py``: the in-memory demo repository (``g1crm.shared.inmemory``);
+- ``sql.py``: PostgreSQL over the ``leads`` table (LLD 2.3.4, revision 0006).
+
+Every read or write on behalf of a user takes the caller's ``VisibilityScope`` first.
+Duplicate checks take an ``OrgScope`` with ``OrgScopePurpose.DUPLICATE_CHECK`` (T-ARCH-08).
+
+``LeadLookup.peek`` reads across the organization without record visibility (to name a
+linked lead the caller cannot see, VIS-09, or read its owner). It has no approved
+``OrgScopePurpose``: the demo implements it; ``sql.py`` does not, until the Project Owner
+decides how it is scoped. Until then the PostgreSQL repository cannot replace the demo one.
 """
 
-from collections.abc import Iterator
 from typing import Protocol
 from uuid import UUID
 
 from g1crm.modules.leads.domain.records import LeadRecord
-from g1crm.shared.visibility import VisibilityScope
+from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 
-class LeadRepository(Protocol):
-    def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
-        """The lead if it exists and is visible in ``scope``; otherwise ``None``."""
+class LeadStore(Protocol):
+    async def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
+        """The lead if it exists and is visible in ``scope`` (archived included)."""
         ...
 
-    def visible(self, scope: VisibilityScope) -> Iterator[LeadRecord]: ...
+    async def visible(
+        self, scope: VisibilityScope, *, include_archived: bool = True
+    ) -> list[LeadRecord]: ...
 
-    def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None: ...
+    async def find_duplicates(
+        self,
+        scope: OrgScope,
+        *,
+        email: str | None,
+        phone_e164: str | None,
+        exclude_id: UUID | None = None,
+    ) -> list[LeadRecord]:
+        """LEAD-07: active leads with the same email (ignoring case) or normalized phone."""
+        ...
 
-    def all_rows(self, organization_id: UUID) -> Iterator[LeadRecord]: ...
+    async def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord: ...
 
-    def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord: ...
-
-    def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
+    async def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
         """Replace a visible lead with a changed copy."""
         ...
 
 
-__all__ = ["LeadRecord", "LeadRepository"]
+class LeadLookup(Protocol):
+    """Organization-wide read without visibility (VIS-09). Scope undecided: demo only."""
+
+    async def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None: ...
+
+
+class LeadRepository(LeadStore, LeadLookup, Protocol):
+    """What the lead service needs: the store and the (demo-only) lookup."""
+
+
+__all__ = ["LeadLookup", "LeadRecord", "LeadRepository", "LeadStore"]

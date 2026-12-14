@@ -1,8 +1,11 @@
 """In-memory lead repository. **Demo only**: process memory, no persistence, no database.
 
-It applies the same visibility rules as the SQL repository will (LLD 1.6; FRD VIS-02 to
-VIS-05): organization first, then the scope kind, owners and unassigned leads. Data is lost
-when the process stops. It must never be wired outside demo mode.
+It applies the same visibility rules as the SQL repository (LLD 1.6; FRD VIS-02 to VIS-05):
+organization first, then the scope kind, owners and unassigned leads. Data is lost when the
+process stops. It must never be wired outside demo mode.
+
+The methods match ``port.LeadRepository`` (async). ``all_rows`` stays synchronous: it serves
+demo seeding and test fixtures only, never a service.
 """
 
 from collections.abc import Iterable, Iterator
@@ -12,7 +15,7 @@ from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.shared.db.scoped import ScopeViolation
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.inmemory import InMemoryTable
-from g1crm.shared.visibility import ScopeKind, VisibilityScope
+from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeKind, VisibilityScope
 
 
 def is_visible(scope: VisibilityScope, record: LeadRecord) -> bool:
@@ -29,6 +32,11 @@ def is_visible(scope: VisibilityScope, record: LeadRecord) -> bool:
             return False
 
 
+def _normalized_email(email: str | None) -> str | None:
+    """As the ``email_normalized`` column: ``lower(btrim(email))``."""
+    return email.strip().lower() if email is not None else None
+
+
 class InMemoryLeadRepository:
     def __init__(self, records: Iterable[LeadRecord] = ()) -> None:
         self.table: InMemoryTable[LeadRecord] = InMemoryTable(records)
@@ -39,27 +47,61 @@ class InMemoryLeadRepository:
         if record.organization_id != scope.organization_id:
             raise ScopeViolation("The lead belongs to another organization.")
 
-    def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
+    def _get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
         record = self.table.get(scope.organization_id, lead_id)
         return record if record is not None and is_visible(scope, record) else None
 
-    def visible(self, scope: VisibilityScope) -> Iterator[LeadRecord]:
-        return (r for r in self.table.rows(scope.organization_id) if is_visible(scope, r))
+    async def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
+        return self._get(scope, lead_id)
 
-    def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None:
+    async def visible(
+        self, scope: VisibilityScope, *, include_archived: bool = True
+    ) -> list[LeadRecord]:
+        return [
+            r
+            for r in self.table.rows(scope.organization_id)
+            if is_visible(scope, r) and (include_archived or r.archived_at is None)
+        ]
+
+    async def find_duplicates(
+        self,
+        scope: OrgScope,
+        *,
+        email: str | None,
+        phone_e164: str | None,
+        exclude_id: UUID | None = None,
+    ) -> list[LeadRecord]:
+        if not isinstance(scope, OrgScope) or scope.purpose is not OrgScopePurpose.DUPLICATE_CHECK:
+            raise ScopeViolation("A duplicate check needs OrgScopePurpose.DUPLICATE_CHECK.")
+        wanted = _normalized_email(email)
+        if wanted is None and phone_e164 is None:
+            return []
+        return [
+            r
+            for r in self.table.rows(scope.organization_id)
+            if r.id != exclude_id
+            and r.archived_at is None
+            and (
+                (wanted is not None and _normalized_email(r.email) == wanted)
+                or (phone_e164 is not None and r.phone_e164 == phone_e164)
+            )
+        ]
+
+    async def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None:
         return self.table.get(organization_id, lead_id)
 
     def all_rows(self, organization_id: UUID) -> Iterator[LeadRecord]:
+        """Every lead of the organization. Demo seeding and test fixtures only."""
         return self.table.rows(organization_id)
 
-    def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
+    async def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
         self._writable(scope, record)
         return self.table.insert(record)
 
-    def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
+    async def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
         """Replace a lead visible in ``scope``. A changed owner may leave the scope: the
         check is on the stored lead, so an assignment out of the caller's scope is saved."""
         self._writable(scope, record)
-        if self.get(scope, record.id) is None:
+        if self._get(scope, record.id) is None:
             raise ScopeViolation("Only a visible, existing lead can be saved.")
         return self.table.replace(record)

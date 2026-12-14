@@ -90,7 +90,7 @@ from g1crm.shared.records import (
     local_date,
 )
 from g1crm.shared.search import matches_words
-from g1crm.shared.visibility import VisibilityPolicy
+from g1crm.shared.visibility import OrgScopePurpose, VisibilityPolicy
 
 OWNER_FIELD: Final = "body.owner_id"
 CUSTOMER_FIELD: Final = "body.customer_id"
@@ -151,8 +151,8 @@ class LeadServiceImpl:
         self._policy = policy or VisibilityPolicy()
 
     # ------------------------------------------------------------------ helpers
-    def _visible(self, ctx: RequestContext, lead_id: UUID) -> LeadRecord:
-        record = self._repo.get(self._policy.scope_for(ctx), lead_id)
+    async def _visible(self, ctx: RequestContext, lead_id: UUID) -> LeadRecord:
+        record = await self._repo.get(self._policy.scope_for(ctx), lead_id)
         if record is None:
             raise NotFound(NOT_FOUND)
         require_readable(ctx, record.archived_at, NOT_FOUND)
@@ -265,7 +265,7 @@ class LeadServiceImpl:
     # ------------------------------------------------------------------ reads
     @read_only
     async def get(self, ctx: RequestContext, lead_id: UUID) -> LeadView:
-        return await self._view(ctx, self._visible(ctx, lead_id))
+        return await self._view(ctx, await self._visible(ctx, lead_id))
 
     @read_only
     async def list(
@@ -276,7 +276,7 @@ class LeadServiceImpl:
         tz = ctx.timezone
         rows = [
             r
-            for r in self._repo.visible(self._policy.scope_for(ctx))
+            for r in await self._repo.visible(self._policy.scope_for(ctx))
             if archived_matches(r.archived_at, f.archived)
             and (not f.statuses or r.status in f.statuses)
             and (
@@ -328,7 +328,11 @@ class LeadServiceImpl:
 
     @read_only
     async def status_counts(self, ctx: RequestContext) -> LeadStatusCounts:
-        rows = [r for r in self._repo.visible(self._policy.scope_for(ctx)) if r.archived_at is None]
+        rows = [
+            r
+            for r in await self._repo.visible(self._policy.scope_for(ctx))
+            if r.archived_at is None
+        ]
         return self._counts(rows)
 
     @read_only
@@ -339,7 +343,7 @@ class LeadServiceImpl:
         are excluded (DASH-03)."""
         rows = [
             r
-            for r in self._repo.visible(self._policy.scope_for(ctx))
+            for r in await self._repo.visible(self._policy.scope_for(ctx))
             if r.archived_at is None
             and period.contains(r.created_at)
             and (not owner_ids or r.owner_id in owner_ids)
@@ -364,25 +368,29 @@ class LeadServiceImpl:
 
     @read_only
     async def history(self, ctx: RequestContext, lead_id: UUID) -> History:
-        self._visible(ctx, lead_id)
+        await self._visible(ctx, lead_id)
         return list(await self._audit.history(ctx, RecordKey(RecordType.LEAD, lead_id)))
 
     async def _lead_matches(
         self, ctx: RequestContext, point: ContactPoint, exclude_lead_id: UUID | None
     ) -> Matches:
         scope = self._policy.scope_for(ctx)
-        email = point.email.lower() if point.email else None
+        email = point.email.strip().lower() if point.email else None
+        found = await self._repo.find_duplicates(
+            self._policy.org_scope(ctx, OrgScopePurpose.DUPLICATE_CHECK),
+            email=email,
+            phone_e164=point.phone_e164,
+            exclude_id=exclude_lead_id,
+        )
         matches: Matches = []
-        for r in self._repo.all_rows(ctx.organization_id):
-            if r.id == exclude_lead_id or r.archived_at is not None:
-                continue
+        for r in found:
             on = []
-            if email is not None and (r.email or "").lower() == email:
+            if email is not None and (r.email or "").strip().lower() == email:
                 on.append("email")
             if point.phone_e164 is not None and r.phone_e164 == point.phone_e164:
                 on.append("phone")
             if on:
-                visible = self._repo.get(scope, r.id) is not None
+                visible = await self._repo.get(scope, r.id) is not None
                 matches.append(
                     DuplicateMatch(
                         type=RecordType.LEAD,
@@ -421,10 +429,10 @@ class LeadServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, lead_id: UUID) -> RecordLink:
-        record = self._repo.peek(ctx.organization_id, lead_id)
+        record = await self._repo.peek(ctx.organization_id, lead_id)
         if record is None:
             raise NotFound(NOT_FOUND)
-        visible = self._repo.get(self._policy.scope_for(ctx), lead_id) is not None
+        visible = await self._repo.get(self._policy.scope_for(ctx), lead_id) is not None
         return RecordLink(
             type=RecordType.LEAD,
             id=record.id,
@@ -442,7 +450,7 @@ class LeadServiceImpl:
     async def require_linkable_lead(
         self, ctx: RequestContext, lead_id: UUID, field: str
     ) -> RecordLink:
-        record = self._repo.get(self._policy.scope_for(ctx), lead_id)
+        record = await self._repo.get(self._policy.scope_for(ctx), lead_id)
         if record is None:
             raise not_found_field(field, "lead")
         if record.archived_at is not None:
@@ -451,7 +459,7 @@ class LeadServiceImpl:
 
     @read_only
     async def owner_of(self, ctx: RequestContext, lead_id: UUID) -> UUID | None:
-        record = self._repo.peek(ctx.organization_id, lead_id)
+        record = await self._repo.peek(ctx.organization_id, lead_id)
         return record.owner_id if record else None
 
     # ------------------------------------------------------------------ writes
@@ -499,7 +507,7 @@ class LeadServiceImpl:
             updated_at=now,
         )
         warnings = await self.check_duplicates(ctx, record.email, record.phone_raw)
-        self._repo.add(self._policy.scope_for(ctx), record)
+        await self._repo.add(self._policy.scope_for(ctx), record)
         await self._audit_change(ctx, record.id, AuditAction.CREATED)
         return await self._view(ctx, record), warnings
 
@@ -510,7 +518,7 @@ class LeadServiceImpl:
         data: LeadUpdate,
         expected_updated_at: datetime,
     ) -> tuple[LeadView, Warnings]:
-        record = self._visible(ctx, lead_id)
+        record = await self._visible(ctx, lead_id)
         self._changeable(ctx, record)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -525,7 +533,7 @@ class LeadServiceImpl:
         changed = dataclasses.replace(record, **changes, updated_at=self._clock.now())
         _email_or_phone(changed.email, changed.phone_raw)
         warnings = await self.check_duplicates(ctx, changed.email, changed.phone_raw, changed.id)
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         await self._audit_change(ctx, record.id, AuditAction.UPDATED, before, changes)
         return await self._view(ctx, changed), warnings
 
@@ -536,7 +544,7 @@ class LeadServiceImpl:
         owner_id: UUID | None,
         expected_updated_at: datetime,
     ) -> LeadView:
-        record = self._visible(ctx, lead_id)  # 404 before any permission check (A3)
+        record = await self._visible(ctx, lead_id)  # 404 before any permission check (A3)
         ctx.require(Permission.RECORD_ASSIGN)
         self._changeable(ctx, record)
         require_fresh(record.updated_at, expected_updated_at)
@@ -553,7 +561,7 @@ class LeadServiceImpl:
         if owner_id == record.owner_id:
             return await self._view(ctx, record)
         changed = dataclasses.replace(record, owner_id=owner_id, updated_at=self._clock.now())
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         ids = frozenset(u for u in (record.owner_id, owner_id) if u is not None)
         names = await self._directory.names(ctx, ids)
         await self._audit_change(
@@ -573,7 +581,7 @@ class LeadServiceImpl:
         lost_reason: str | None,
         expected_updated_at: datetime,
     ) -> LeadView:
-        record = self._visible(ctx, lead_id)
+        record = await self._visible(ctx, lead_id)
         self._changeable(ctx, record)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -585,7 +593,7 @@ class LeadServiceImpl:
             lost_reason=lost_reason if status is LeadStatus.LOST else record.lost_reason,
             updated_at=self._clock.now(),
         )
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         before: dict[str, object] = {"status": record.status}
         after: dict[str, object] = {"status": status}
         if changed.lost_reason != record.lost_reason:
@@ -597,7 +605,7 @@ class LeadServiceImpl:
     async def convert(
         self, ctx: RequestContext, lead_id: UUID, data: ConversionRequest
     ) -> ConversionResult:
-        record = self._visible(ctx, lead_id)
+        record = await self._visible(ctx, lead_id)
         ctx.require(Permission.LEAD_CONVERT)
         self._changeable(ctx, record)
         require_edit(ctx, record.owner_id)
@@ -682,7 +690,7 @@ class LeadServiceImpl:
             converted_by=ctx.user_id,
             updated_at=now,
         )
-        self._repo.save(self._policy.scope_for(ctx), changed)
+        await self._repo.save(self._policy.scope_for(ctx), changed)
         await self._audit_change(
             ctx,
             record.id,
@@ -702,7 +710,7 @@ class LeadServiceImpl:
 
     async def _set_archived(self, ctx: RequestContext, lead_id: UUID, *, archive: bool) -> LeadView:
         scope = self._policy.scope_for(ctx)
-        record = self._repo.get(scope, lead_id)
+        record = await self._repo.get(scope, lead_id)
         if record is None:
             raise NotFound(NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)
@@ -713,7 +721,7 @@ class LeadServiceImpl:
             archived_by=ctx.user_id if archive else None,
             updated_at=now,
         )
-        self._repo.save(scope, changed)
+        await self._repo.save(scope, changed)
         await self._audit_change(
             ctx, record.id, AuditAction.ARCHIVED if archive else AuditAction.RESTORED
         )
