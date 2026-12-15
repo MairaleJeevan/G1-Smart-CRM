@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Table, delete, insert, text
+from sqlalchemy import Table, delete, insert, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -253,10 +253,17 @@ async def seed(engine: AsyncEngine, *tenants: Tenant) -> None:
 
 
 async def remove(engine: AsyncEngine, *tenants: Tenant) -> None:
-    """Delete only the rows of these tenants, children first."""
+    """Delete only the rows of these tenants, children first. A converted lead and its deal
+    point at each other, so the lead lets go first."""
+    leads = table("leads")
     async with engine.begin() as connection:
         await as_owner(connection)
         for tenant in tenants:
+            await connection.execute(
+                update(leads)
+                .where(leads.c.organization_id == tenant.id)
+                .values(converted_opportunity_id=None)
+            )
             for name in reversed(list(dict.fromkeys(name for name, _ in tenant.rows))):
                 await connection.execute(
                     delete(table(name)).where(organization_column(name) == tenant.id)

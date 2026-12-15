@@ -124,13 +124,15 @@ def test_org_scope_names_its_purpose(purpose: OrgScopePurpose) -> None:
     assert POLICY.org_scope(context, purpose) == OrgScope(context.organization_id, purpose)
 
 
-def test_org_scope_purposes_are_the_lld_list() -> None:
+def test_org_scope_purposes_are_the_lld_list_and_the_two_approved_in_f6() -> None:
     assert {p.value for p in OrgScopePurpose} == {
         "organization_config",
         "duplicate_check",
         "system_job",
         "audit_read",
         "usage_metering",
+        "linked_record_label",  # Project Owner decision, F6 Part 2
+        "linked_record_integrity",
     }
 
 

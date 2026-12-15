@@ -16,7 +16,7 @@ import pytest
 
 from g1crm.modules.sales.domain.records import OpportunityRecord
 from g1crm.modules.sales.repository.memory import OpportunityRepository as DemoRepository
-from g1crm.modules.sales.repository.port import OpportunityRepository, OpportunityStore
+from g1crm.modules.sales.repository.port import OpportunityStore
 from g1crm.modules.sales.repository.sql import (
     OPPORTUNITY_UPDATE_COLUMNS,
     SqlOpportunityRepository,
@@ -25,7 +25,7 @@ from g1crm.modules.sales.repository.sql import (
 )
 from g1crm.shared.db.scoped import ScopeViolation
 from g1crm.shared.errors import PermissionDenied
-from g1crm.shared.visibility import ScopeKind, VisibilityScope
+from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeKind, VisibilityScope
 from tests.support.fake_session import FakeSession, set_columns
 from tests.test_migration_revisions import load
 
@@ -84,20 +84,15 @@ def sql_repo(session: FakeSession) -> SqlOpportunityRepository:
 
 
 def test_both_repositories_fit_the_interface() -> None:
-    demo: OpportunityRepository = DemoRepository()
+    demo: OpportunityStore = DemoRepository()
     sql: OpportunityStore = sql_repo(FakeSession())
     assert demo is not None and sql is not None
 
 
-def test_the_sql_repository_has_no_organization_wide_lookup() -> None:
-    for name in (
-        "peek",
-        "all_rows",
-        "has_open_for_customer",
-        "contact_used_with_other_customer",
-        "reassign_open_for_customer",
-    ):
+def test_no_repository_returns_a_whole_deal_without_visibility() -> None:
+    for name in ("peek", "all_rows"):
         assert not hasattr(SqlOpportunityRepository, name), name
+    assert not hasattr(DemoRepository, "peek")
 
 
 def test_record_and_row_map_both_ways() -> None:
@@ -204,16 +199,17 @@ async def test_demo_lookups_and_cust_07_reassignment() -> None:
     archived_open = deal(customer_id=uuid4(), archived_at=T1, archived_by=CREATOR)
     repo = DemoRepository([open_mine, won_mine, open_other_owner, archived_open])
 
-    assert await repo.has_open_for_customer(ORG, CUSTOMER)
-    assert not await repo.has_open_for_customer(ORG, archived_open.customer_id or uuid4())
-    assert await repo.contact_used_with_other_customer(ORG, contact, uuid4())
-    assert not await repo.contact_used_with_other_customer(ORG, contact, CUSTOMER)
+    check = OrgScope(ORG, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
+    assert await repo.has_open_for_customer(check, CUSTOMER)
+    assert not await repo.has_open_for_customer(check, archived_open.customer_id or uuid4())
+    assert await repo.contact_used_with_other_customer(check, contact, uuid4())
+    assert not await repo.contact_used_with_other_customer(check, contact, CUSTOMER)
 
-    moved = await repo.reassign_open_for_customer(ORG, CUSTOMER, OWNER, NEW_OWNER, T1)
+    moved = await repo.reassign_open_for_customer(scope(), CUSTOMER, OWNER, NEW_OWNER, T1)
 
     assert [r.id for r in moved] == [open_mine.id]  # open, same customer and owner only
     assert moved[0].owner_id == OWNER  # as it was before the move
-    after = await repo.peek(ORG, open_mine.id)
+    after = await repo.get(scope(), open_mine.id)
     assert after is not None and (after.owner_id, after.updated_at) == (NEW_OWNER, T1)
-    still_won = await repo.peek(ORG, won_mine.id)
+    still_won = await repo.get(scope(), won_mine.id)
     assert still_won is not None and still_won.owner_id == OWNER

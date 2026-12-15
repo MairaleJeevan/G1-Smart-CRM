@@ -1,6 +1,6 @@
 """The lead repository interface (LLD 1.7). Async.
 
-``LeadServiceImpl`` depends on ``LeadRepository``. Two implementations:
+``LeadServiceImpl`` depends on ``LeadStore``. Two implementations:
 
 - ``memory.py``: the in-memory demo repository (``g1crm.shared.inmemory``);
 - ``sql.py``: PostgreSQL over the ``leads`` table (LLD 2.3.4, revision 0006).
@@ -9,10 +9,8 @@ Every read or write on behalf of a user takes the caller's ``VisibilityScope`` f
 ``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
 Duplicate checks take an ``OrgScope`` with ``OrgScopePurpose.DUPLICATE_CHECK`` (T-ARCH-08).
 
-``LeadLookup.peek`` reads across the organization without record visibility (to name a
-linked lead the caller cannot see, VIS-09, or read its owner). It has no approved
-``OrgScopePurpose``: the demo implements it; ``sql.py`` does not, until the Project Owner
-decides how it is scoped. Until then the PostgreSQL repository cannot replace the demo one.
+``label_of`` (``LINKED_RECORD_LABEL``, VIS-09) reads across the organization without record
+visibility; it returns a label, never a lead.
 """
 
 from collections.abc import Sequence
@@ -20,6 +18,7 @@ from typing import Protocol
 from uuid import UUID
 
 from g1crm.modules.leads.domain.records import LeadRecord
+from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 
@@ -58,15 +57,9 @@ class LeadStore(Protocol):
         """Replace a visible lead with a changed copy."""
         ...
 
-
-class LeadLookup(Protocol):
-    """Organization-wide read without visibility (VIS-09). Scope undecided: demo only."""
-
-    async def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None: ...
+    async def label_of(self, scope: OrgScope, lead_id: UUID) -> LinkedLabel | None:
+        """VIS-09: names one linked lead, visible or not (``LINKED_RECORD_LABEL``)."""
+        ...
 
 
-class LeadRepository(LeadStore, LeadLookup, Protocol):
-    """What the lead service needs: the store and the (demo-only) lookup."""
-
-
-__all__ = ["LeadLookup", "LeadRecord", "LeadRepository", "LeadStore"]
+__all__ = ["LeadRecord", "LeadStore"]

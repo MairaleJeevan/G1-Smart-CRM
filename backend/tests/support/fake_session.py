@@ -20,6 +20,12 @@ class FakeResult:
         assert len(self._rows) <= 1
         return self._rows[0] if self._rows else None
 
+    def one_or_none(self) -> Any:
+        return self.scalar_one_or_none()
+
+    def scalar(self) -> Any:
+        return self._rows[0] if self._rows else None
+
     def scalars(self) -> "FakeResult":
         return self
 
@@ -33,6 +39,7 @@ class FakeSession:
         self.statements: list[str] = []
         self.params: list[dict[str, Any]] = []
         self.added: list[Any] = []
+        self.flushes = 0
 
     async def execute(self, statement: Any) -> FakeResult:
         compiled = statement.compile(dialect=DIALECT)
@@ -42,6 +49,9 @@ class FakeSession:
 
     def add(self, obj: Any) -> None:
         self.added.append(obj)
+
+    async def flush(self) -> None:
+        self.flushes += 1
 
 
 def set_columns(row: Any) -> set[str]:

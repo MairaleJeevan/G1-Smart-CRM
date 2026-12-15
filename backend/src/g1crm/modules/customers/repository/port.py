@@ -9,11 +9,9 @@ Every read or write on behalf of a user takes the caller's ``VisibilityScope`` f
 ``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
 Duplicate checks take an ``OrgScope`` with ``OrgScopePurpose.DUPLICATE_CHECK`` (T-ARCH-08).
 
-Two operations read or write across the organization without record visibility and have
-no approved ``OrgScopePurpose``: ``peek`` (to name a linked record the caller cannot see,
-VIS-09, or read its owner or customer) and ``ContactStore.reassign_owner`` (the CUST-07
-handler). The demo implements them; ``sql.py`` does not, until the Project Owner decides
-how they are scoped. Until then the PostgreSQL repositories cannot replace the demo ones.
+``label_of`` and ``belongs_to_customer`` read across the organization without record
+visibility, for ``LINKED_RECORD_LABEL`` (VIS-09) and ``LINKED_RECORD_INTEGRITY`` only; they
+return a label or a yes/no answer, never a record.
 """
 
 from collections.abc import Sequence
@@ -22,6 +20,7 @@ from typing import Protocol
 from uuid import UUID
 
 from g1crm.modules.customers.domain.records import ContactRecord, CustomerRecord
+from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 
@@ -60,11 +59,9 @@ class CustomerStore(Protocol):
         """Replace a visible customer with a changed copy."""
         ...
 
-
-class CustomerLookup(Protocol):
-    """Organization-wide read without visibility (VIS-09). Scope undecided: demo only."""
-
-    async def peek(self, organization_id: UUID, customer_id: UUID) -> CustomerRecord | None: ...
+    async def label_of(self, scope: OrgScope, customer_id: UUID) -> LinkedLabel | None:
+        """VIS-09: names one linked customer, visible or not (``LINKED_RECORD_LABEL``)."""
+        ...
 
 
 class ContactStore(Protocol):
@@ -98,38 +95,30 @@ class ContactStore(Protocol):
 
     async def save(self, scope: VisibilityScope, record: ContactRecord) -> ContactRecord: ...
 
+    async def label_of(self, scope: OrgScope, contact_id: UUID) -> LinkedLabel | None:
+        """VIS-09: names one linked contact, visible or not (``LINKED_RECORD_LABEL``)."""
+        ...
 
-class ContactLookup(Protocol):
-    """Organization-wide operations without visibility. Scope undecided: demo only."""
-
-    async def peek(self, organization_id: UUID, contact_id: UUID) -> ContactRecord | None: ...
+    async def belongs_to_customer(
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID
+    ) -> bool:
+        """Whether the contact exists and is of the customer (``LINKED_RECORD_INTEGRITY``)."""
+        ...
 
     async def reassign_owner(
         self,
-        organization_id: UUID,
+        scope: VisibilityScope,
         customer_id: UUID,
         previous_owner_id: UUID,
         new_owner_id: UUID,
         now: datetime,
     ) -> list[ContactRecord]:
-        """CUST-07: the customer's contacts owned by ``previous_owner_id`` move to the new
-        owner. Returns the contacts as they were before the move."""
+        """CUST-07: the customer's visible contacts owned by ``previous_owner_id`` are locked
+        and move to the new owner. Returns the contacts as they were before the move."""
         ...
 
 
-class CustomerRepository(CustomerStore, CustomerLookup, Protocol):
-    """Everything the customer service needs."""
-
-
-class ContactRepository(ContactStore, ContactLookup, Protocol):
-    """Everything the contact service needs."""
-
-
 __all__ = [
-    "ContactLookup",
-    "ContactRepository",
     "ContactStore",
-    "CustomerLookup",
-    "CustomerRepository",
     "CustomerStore",
 ]

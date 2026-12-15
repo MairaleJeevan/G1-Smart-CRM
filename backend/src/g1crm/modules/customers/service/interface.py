@@ -102,7 +102,8 @@ class CustomerService(Protocol):
 
     @read_only
     async def owner_of(self, ctx: RequestContext, customer_id: UUID) -> UUID | None:
-        """The owner of a visible customer (for related tasks and activities, R-3)."""
+        """The owner of a visible customer (for related tasks and activities, R-3), or
+        ``NotFound``. A hidden record's owner is never disclosed."""
         ...
 
     @read_only
@@ -169,7 +170,11 @@ class ContactService(Protocol):
     ) -> RecordLink: ...
 
     @read_only
-    async def customer_of(self, ctx: RequestContext, contact_id: UUID) -> UUID | None: ...
+    async def belongs_to_customer(
+        self, ctx: RequestContext, contact_id: UUID, customer_id: UUID
+    ) -> bool:
+        """FRD 3.8: a yes or no, also for a linked contact the caller cannot see."""
+        ...
 
     @read_only
     async def owner_of(self, ctx: RequestContext, contact_id: UUID) -> UUID | None: ...

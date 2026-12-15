@@ -6,9 +6,9 @@ meaning, as ``async`` methods over the ``customers`` and ``contacts`` tables:
 - ``get`` / ``visible``: through ``ScopedRepository._select``: organization, then the
   caller's visibility (VIS-07: customers and contacts are always owned). Archived records
   are included, as in the demo; the service decides what to show.
-- No ``peek``: the demo's organization-wide read used to label a linked record the caller
-  cannot see (VIS-09) has no approved ``OrgScopePurpose`` (T-ARCH-08 allows
-  ``DUPLICATE_CHECK`` only in duplicate checks). It waits for a Project Owner decision.
+- ``label_of`` (``LINKED_RECORD_LABEL``, VIS-09) and ``belongs_to_customer``
+  (``LINKED_RECORD_INTEGRITY``): through ``OrgRepository``, which reads nothing but the
+  display name, or a yes or no.
 - ``find_duplicates``: CUST-04 and LEAD-07 matches as indexed queries (LLD 2.6.2
   ``*_dup`` and ``*_name_active`` indexes), under ``OrgScopePurpose.DUPLICATE_CHECK``.
 - ``add`` / ``save``: refuse read-only scopes and other organizations. ``save`` loads the
@@ -19,11 +19,12 @@ meaning, as ``async`` methods over the ``customers`` and ``contacts`` tables:
 
 Row-level security filters every statement again in the database (HLD 6.1).
 
-Not yet used by the services: they call the synchronous demo repositories. Switching
-needs the async service refactor and a database to verify against (F3a, RB-01 run).
+The session does not autoflush, so every write flushes: later reads and event handlers of the
+same transaction see it, and foreign keys are checked in the order of the writes.
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, ClassVar, Final
 from uuid import UUID
 
@@ -37,8 +38,9 @@ from g1crm.modules.customers.domain.records import (
     normalized_name,
 )
 from g1crm.modules.customers.repository.models import Contact, Customer
-from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation
+from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation, require_purpose
 from g1crm.shared.errors import PermissionDenied
+from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeRule, VisibilityScope
 
 # Customers and contacts are always owned (VIS-07): the owner rule, no unassigned rows.
@@ -203,15 +205,19 @@ class ContactRows(ScopedRepository[Contact]):
 
 class _CustomerOrgRows(OrgRepository[Customer]):
     model = Customer
+    label_columns = ("name",)
 
 
 class _ContactOrgRows(OrgRepository[Contact]):
     model = Contact
+    label_columns = ("first_name", "last_name")
 
-
-def _require_duplicate_check(scope: OrgScope) -> None:
-    if not isinstance(scope, OrgScope) or scope.purpose is not OrgScopePurpose.DUPLICATE_CHECK:
-        raise ScopeViolation("A duplicate check needs OrgScopePurpose.DUPLICATE_CHECK.")
+    async def belongs_to_customer(
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID
+    ) -> bool:
+        return await self._holds(
+            scope, Contact.id == contact_id, Contact.customer_id == customer_id
+        )
 
 
 def _check_write(scope: VisibilityScope, organization_id: UUID) -> None:
@@ -266,7 +272,7 @@ class SqlCustomerRepository:
         exclude_id: UUID | None = None,
     ) -> list[CustomerRecord]:
         """CUST-04: active customers with the same normalized name or website domain."""
-        _require_duplicate_check(scope)
+        require_purpose(scope, OrgScopePurpose.DUPLICATE_CHECK)
         conditions: list[Any] = []
         if name is not None:
             conditions.append(Customer.name_normalized == normalized_name(name))
@@ -284,9 +290,13 @@ class SqlCustomerRepository:
         result = await self._session.execute(statement)
         return [customer_record(row) for row in result.scalars().all()]
 
+    async def label_of(self, scope: OrgScope, customer_id: UUID) -> LinkedLabel | None:
+        return await self._org_rows.label_of(scope, customer_id)
+
     async def add(self, scope: VisibilityScope, record: CustomerRecord) -> CustomerRecord:
         _check_write(scope, record.organization_id)
         await self._rows.add(scope, customer_row(record))
+        await self._session.flush()
         return record
 
     async def save(self, scope: VisibilityScope, record: CustomerRecord) -> CustomerRecord:
@@ -298,6 +308,7 @@ class SqlCustomerRepository:
         values = _customer_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        await self._session.flush()
         return record
 
 
@@ -341,7 +352,7 @@ class SqlContactRepository:
         exclude_id: UUID | None = None,
     ) -> list[ContactRecord]:
         """LEAD-07 / CUST-04: active, not erased contacts with the same email or phone."""
-        _require_duplicate_check(scope)
+        require_purpose(scope, OrgScopePurpose.DUPLICATE_CHECK)
         conditions: list[Any] = []
         if email is not None:
             conditions.append(Contact.email_normalized == email.strip().lower())
@@ -359,9 +370,39 @@ class SqlContactRepository:
         result = await self._session.execute(statement)
         return [contact_record(row) for row in result.scalars().all()]
 
+    async def label_of(self, scope: OrgScope, contact_id: UUID) -> LinkedLabel | None:
+        return await self._org_rows.label_of(scope, contact_id)
+
+    async def belongs_to_customer(
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID
+    ) -> bool:
+        return await self._org_rows.belongs_to_customer(scope, contact_id, customer_id)
+
+    async def reassign_owner(
+        self,
+        scope: VisibilityScope,
+        customer_id: UUID,
+        previous_owner_id: UUID,
+        new_owner_id: UUID,
+        now: datetime,
+    ) -> list[ContactRecord]:
+        _check_write(scope, scope.organization_id)
+        rows = await self._rows.lock_where(
+            scope,
+            Contact.customer_id == customer_id,
+            Contact.owner_id == previous_owner_id,
+            include_archived=True,
+        )
+        before = [contact_record(row) for row in rows]
+        for row in rows:
+            row.owner_id, row.updated_at = new_owner_id, now
+        await self._session.flush()
+        return before
+
     async def add(self, scope: VisibilityScope, record: ContactRecord) -> ContactRecord:
         _check_write(scope, record.organization_id)
         await self._rows.add(scope, contact_row(record))
+        await self._session.flush()
         return record
 
     async def save(self, scope: VisibilityScope, record: ContactRecord) -> ContactRecord:
@@ -372,6 +413,7 @@ class SqlContactRepository:
         values = _contact_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        await self._session.flush()
         return record
 
 

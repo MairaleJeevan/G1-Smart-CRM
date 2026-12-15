@@ -70,6 +70,15 @@ class RecordRef:
 
 
 @dataclass(frozen=True, slots=True)
+class LinkedLabel:
+    """All that ``OrgScopePurpose.LINKED_RECORD_LABEL`` may return about a record (VIS-09)."""
+
+    id: UUID
+    label: str
+    archived: bool
+
+
+@dataclass(frozen=True, slots=True)
 class DateRange:
     """Inclusive calendar dates, interpreted in a time zone (LLD 3.6, FRD D1)."""
 

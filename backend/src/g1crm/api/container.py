@@ -5,11 +5,10 @@ request shares its transaction. Event handlers receive it (``UnitOfWork.bind``).
 services are added as one ``cached_property`` each when their modules exist (F6); ``impl``
 modules are imported only here and in the worker's composition root.
 
-Composed over PostgreSQL (F6 Part 1): audit, organization settings, user directory, teams and
-pipeline stages. The CRM services and notifications are **not**: they name linked records the
-caller cannot see (VIS-09) and run organization-wide integrity checks, for which no
-``OrgScopePurpose`` is approved (T-ARCH-08), so the SQL repositories do not offer those
-reads. Asking for one raises ``ServiceNotComposed``; nothing is silently skipped.
+Composed over PostgreSQL: audit, organization, users, teams, pipeline, customers, contacts,
+opportunities, leads, notifications and reporting. ``work`` is **not** (RB-03): asking for
+``tasks`` raises ``ServiceNotComposed``, and so do the reports that count tasks (dashboard,
+sales performance, ownership summary). Nothing is silently skipped or shown as zero.
 
 X-6 (``OrganizationPlatformPort`` built by the composition root with a ``crm_platform``
 unit of work) is **deferred, pending an explicit platform transaction design** (Project
@@ -22,15 +21,22 @@ credential settings (RB-02) exist. This is an outstanding F4a dependency.
 """
 
 from functools import cached_property
+from typing import Any, cast
+from uuid import UUID
 
 from g1crm.modules.audit.repository.sql import SqlAuditRepository
 from g1crm.modules.audit.service import AuditService
 from g1crm.modules.audit.service.impl import AuditServiceImpl
-from g1crm.modules.customers.service import ContactService, CustomerService
+from g1crm.modules.customers.repository.sql import SqlContactRepository, SqlCustomerRepository
+from g1crm.modules.customers.service import ContactPoint, ContactService, CustomerService
+from g1crm.modules.customers.service.impl import ContactServiceImpl, CustomerServiceImpl
 from g1crm.modules.leads.repository.sql import SqlLeadRepository
 from g1crm.modules.leads.service import LeadService
 from g1crm.modules.leads.service.currency import LeadCurrencyUsage
+from g1crm.modules.leads.service.impl import LeadServiceImpl
+from g1crm.modules.notifications.repository.sql import SqlNotificationRepository
 from g1crm.modules.notifications.service import NotificationService
+from g1crm.modules.notifications.service.impl import NotificationServiceImpl
 from g1crm.modules.organization.repository.sql import SqlOrganizationRepository
 from g1crm.modules.organization.repository.sql_writes import SqlOrganizationWriter
 from g1crm.modules.organization.service import (
@@ -46,13 +52,19 @@ from g1crm.modules.organization.service.impl import (
     TeamServiceImpl,
     UserDirectoryImpl,
 )
+from g1crm.modules.reporting.service import ReportingService
+from g1crm.modules.reporting.service.impl import ReportingServiceImpl
 from g1crm.modules.sales.repository.sql import SqlOpportunityRepository
 from g1crm.modules.sales.service import OpportunityService
 from g1crm.modules.sales.service.currency import OpportunityCurrencyUsage
+from g1crm.modules.sales.service.impl import OpportunityServiceImpl
+from g1crm.modules.work.service import TaskService
 from g1crm.shared.clock import Clock, SystemClock
 from g1crm.shared.context import RequestContext
 from g1crm.shared.db.uow import UnitOfWork
+from g1crm.shared.envelopes import DuplicateMatch
 from g1crm.shared.events import DomainEvent, ServiceContainerProtocol
+from g1crm.shared.records import RecordLink
 from g1crm.shared.settings import Settings
 
 
@@ -69,6 +81,47 @@ class _UowEvents:
 
     async def publish(self, ctx: RequestContext, event: DomainEvent) -> None:
         self._uow.publish(event)
+
+
+class _Ports:
+    """The R-15 ports between customers, sales and leads (LLD 3.15.2). Each call looks the
+    service up in the container, because the services depend on each other in a circle."""
+
+    def __init__(self, container: "ServiceContainer") -> None:
+        self._container = container
+
+    async def has_open_for_customer(self, ctx: RequestContext, customer_id: UUID) -> bool:
+        return await self._container.opportunities.has_open_for_customer(ctx, customer_id)
+
+    async def contact_used_with_other_customer(
+        self, ctx: RequestContext, contact_id: UUID, customer_id: UUID | None
+    ) -> bool:
+        return await self._container.opportunities.contact_used_with_other_customer(
+            ctx, contact_id, customer_id
+        )
+
+    async def duplicate_matches(
+        self, ctx: RequestContext, point: ContactPoint, exclude_lead_id: UUID | None = None
+    ) -> list[DuplicateMatch]:
+        return await self._container._lead_service.duplicate_matches(ctx, point, exclude_lead_id)
+
+    async def lead_link(self, ctx: RequestContext, lead_id: UUID) -> RecordLink:
+        return await self._container.leads.link(ctx, lead_id)
+
+    async def require_linkable_lead(
+        self, ctx: RequestContext, lead_id: UUID, field: str
+    ) -> RecordLink:
+        return await self._container.leads.require_linkable_lead(ctx, lead_id, field)
+
+
+class _UncomposedTasks:
+    """Stands in reporting for the undecided work module: any use raises."""
+
+    def __init__(self, container: "ServiceContainer") -> None:
+        self._container = container
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._container.tasks, name)
 
 
 class ServiceContainer(ServiceContainerProtocol):
@@ -126,29 +179,97 @@ class ServiceContainer(ServiceContainerProtocol):
     def pipeline(self) -> PipelineService:
         return PipelineServiceImpl(self._organization_repository, writes=self._organization_writes)
 
-    # ------------------------------------------------------------------ not composed yet
-    def _not_composed(self, name: str) -> ServiceNotComposed:
-        return ServiceNotComposed(
-            f"The {name} service has no PostgreSQL composition yet: its organization-wide "
-            "reads need an approved OrgScopePurpose (T-ARCH-08)."
+    # ------------------------------------------------------------------ CRM records
+    @cached_property
+    def customers(self) -> CustomerService:
+        return self._customer_service
+
+    @cached_property
+    def _customer_service(self) -> CustomerServiceImpl:
+        session = self._uow.session
+        return CustomerServiceImpl(
+            SqlCustomerRepository(session),
+            SqlContactRepository(session),
+            self.users,
+            self.audit,
+            _UowEvents(self._uow),
+            _Ports(self),
+            self._clock,
         )
 
-    @property
-    def customers(self) -> CustomerService:
-        raise self._not_composed("customers")
-
-    @property
+    @cached_property
     def contacts(self) -> ContactService:
-        raise self._not_composed("contacts")
+        session, ports = self._uow.session, _Ports(self)
+        return ContactServiceImpl(
+            SqlContactRepository(session),
+            SqlCustomerRepository(session),
+            self._customer_service,
+            self.users,
+            self.audit,
+            ports,
+            ports,
+            _UowEvents(self._uow),
+            self._clock,
+        )
 
-    @property
+    @cached_property
     def opportunities(self) -> OpportunityService:
-        raise self._not_composed("opportunities")
+        service = OpportunityServiceImpl(
+            SqlOpportunityRepository(self._uow.session),
+            self.customers,
+            self.contacts,
+            self.pipeline,
+            self.users,
+            self.audit,
+            _UowEvents(self._uow),
+            self._clock,
+        )
+        service.connect_leads(_Ports(self))
+        return service
 
-    @property
+    @cached_property
     def leads(self) -> LeadService:
-        raise self._not_composed("leads")
+        return self._lead_service
 
-    @property
+    @cached_property
+    def _lead_service(self) -> LeadServiceImpl:
+        return LeadServiceImpl(
+            SqlLeadRepository(self._uow.session),
+            self.users,
+            self.customers,
+            self.contacts,
+            self.opportunities,
+            self.audit,
+            _UowEvents(self._uow),
+            self._clock,
+        )
+
+    @cached_property
     def notifications(self) -> NotificationService:
-        raise self._not_composed("notifications")
+        return NotificationServiceImpl(
+            SqlNotificationRepository(self._uow.session),
+            self.leads,
+            self.customers,
+            self.contacts,
+            self.opportunities,
+            self.users,
+            self._clock,
+        )
+
+    # ------------------------------------------------------------------ reporting, work
+    @property
+    def tasks(self) -> TaskService:
+        raise ServiceNotComposed("The tasks service has no PostgreSQL composition yet (RB-03).")
+
+    @cached_property
+    def reporting(self) -> ReportingService:
+        return ReportingServiceImpl(
+            self.leads,
+            self.customers,
+            self.contacts,
+            self.opportunities,
+            cast(TaskService, _UncomposedTasks(self)),
+            self.users,
+            self.teams,
+            self._clock,
+        )

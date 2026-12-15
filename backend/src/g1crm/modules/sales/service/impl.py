@@ -32,7 +32,7 @@ from g1crm.modules.sales.domain.records import (
     enter_stage,
     is_close_date_overdue,
 )
-from g1crm.modules.sales.repository.port import OpportunityRepository
+from g1crm.modules.sales.repository.port import OpportunityStore
 from g1crm.modules.sales.service.dtos import (
     CountValue,
     OpportunityAssign,
@@ -79,7 +79,7 @@ from g1crm.shared.records import (
     local_date,
 )
 from g1crm.shared.search import matches_words
-from g1crm.shared.visibility import VisibilityPolicy
+from g1crm.shared.visibility import OrgScope, OrgScopePurpose, VisibilityPolicy
 
 NOT_FOUND: Final = "Opportunity not found."
 CUSTOMER_FIELD: Final = "body.customer_id"
@@ -106,10 +106,15 @@ def _move_target(code: str, message: str) -> ValidationFailed:
     return ValidationFailed(message, details=[ErrorDetail(MOVE_TO_FIELD, code, message)])
 
 
+def _require_reassign_role(ctx: RequestContext) -> None:
+    if ctx.role not in (Role.ORG_ADMIN, Role.SALES_MANAGER):
+        raise PermissionDenied("Only Org Admins and Managers reassign opportunities.")
+
+
 class OpportunityServiceImpl:
     def __init__(
         self,
-        opportunities: OpportunityRepository,
+        opportunities: OpportunityStore,
         customers: CustomerService,
         contacts: ContactService,
         pipeline: PipelineService,
@@ -240,8 +245,9 @@ class OpportunityServiceImpl:
         if contact_id is not None:
             if "primary_contact_id" in changed:
                 await self._contacts.require_linkable(ctx, contact_id, CONTACT_FIELD)
-            contact_customer = await self._contacts.customer_of(ctx, contact_id)
-            if customer_id is not None and contact_customer != customer_id:
+            if customer_id is not None and not await self._contacts.belongs_to_customer(
+                ctx, contact_id, customer_id
+            ):
                 raise ValidationFailed(
                     "The contact does not belong to the customer.",
                     details=[
@@ -417,16 +423,27 @@ class OpportunityServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, opportunity_id: UUID) -> RecordLink:
-        record = await self._repo.peek(ctx.organization_id, opportunity_id)
-        if record is None:
+        record = await self._repo.get(self._policy.scope_for(ctx), opportunity_id)
+        if record is not None:
+            return RecordLink(
+                type=RecordType.OPPORTUNITY,
+                id=record.id,
+                label=record.name,
+                visible=True,
+                archived=record.archived_at is not None,
+            )
+        # VIS-09: a linked record the caller cannot see is still named, and nothing more.
+        hidden = await self._repo.label_of(
+            self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_LABEL), opportunity_id
+        )
+        if hidden is None:
             raise NotFound(NOT_FOUND)
-        visible = await self._repo.get(self._policy.scope_for(ctx), opportunity_id) is not None
         return RecordLink(
             type=RecordType.OPPORTUNITY,
-            id=record.id,
-            label=record.name,
-            visible=visible,
-            archived=record.archived_at is not None,
+            id=hidden.id,
+            label=hidden.label,
+            visible=False,
+            archived=hidden.archived,
         )
 
     @read_only
@@ -442,19 +459,24 @@ class OpportunityServiceImpl:
 
     @read_only
     async def owner_of(self, ctx: RequestContext, opportunity_id: UUID) -> UUID | None:
-        record = await self._repo.peek(ctx.organization_id, opportunity_id)
-        return record.owner_id if record else None
+        record = await self._repo.get(self._policy.scope_for(ctx), opportunity_id)
+        if record is None:
+            raise NotFound(NOT_FOUND)
+        return record.owner_id
+
+    def _integrity_scope(self, ctx: RequestContext) -> OrgScope:
+        return self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
 
     @read_only
     async def has_open_for_customer(self, ctx: RequestContext, customer_id: UUID) -> bool:
-        return await self._repo.has_open_for_customer(ctx.organization_id, customer_id)
+        return await self._repo.has_open_for_customer(self._integrity_scope(ctx), customer_id)
 
     @read_only
     async def contact_used_with_other_customer(
         self, ctx: RequestContext, contact_id: UUID, customer_id: UUID | None
     ) -> bool:
         return await self._repo.contact_used_with_other_customer(
-            ctx.organization_id, contact_id, customer_id
+            self._integrity_scope(ctx), contact_id, customer_id
         )
 
     # ------------------------------------------------------------------ writes
@@ -569,8 +591,7 @@ class OpportunityServiceImpl:
         record = await self._visible(ctx, opportunity_id)
         require_changeable(ctx, record.archived_at, NOT_FOUND)
         ctx.require(Permission.RECORD_ASSIGN)
-        if ctx.role not in (Role.ORG_ADMIN, Role.SALES_MANAGER):
-            raise PermissionDenied("Only Org Admins and Managers reassign opportunities.")
+        _require_reassign_role(ctx)
         require_fresh(record.updated_at, data.expected_updated_at)
         await self._directory.assert_can_assign_to(ctx, data.owner_id)
         # Users are locked before records (LLD 3.9.1), so the record is validated again here.
@@ -703,10 +724,13 @@ class OpportunityServiceImpl:
         previous_owner_id: UUID,
         new_owner_id: UUID,
     ) -> int:
+        ctx.require(Permission.RECORD_ASSIGN)
+        _require_reassign_role(ctx)
         moved = 0
         now = self._clock.now()
+        # Whoever may reassign the customer sees every record of its previous owner.
         for record in await self._repo.reassign_open_for_customer(
-            ctx.organization_id, customer_id, previous_owner_id, new_owner_id, now
+            self._policy.scope_for(ctx), customer_id, previous_owner_id, new_owner_id, now
         ):
             await self._owner_changed(ctx, record, new_owner_id, now)
             moved += 1

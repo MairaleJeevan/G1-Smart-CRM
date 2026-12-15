@@ -29,7 +29,7 @@ from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.modules.leads.domain.status import DecisionMaker, LeadSource, LeadStatus, LeadTimeline
 from g1crm.modules.leads.repository.memory import InMemoryLeadRepository
 from g1crm.modules.leads.repository.models import Lead
-from g1crm.modules.leads.repository.port import LeadRepository, LeadStore
+from g1crm.modules.leads.repository.port import LeadStore
 from g1crm.modules.leads.repository.sql import (
     LEAD_UPDATE_COLUMNS,
     SCORING_STATE_COLUMNS,
@@ -74,6 +74,7 @@ class FakeSession:
         self.statements: list[str] = []
         self.params: list[dict[str, Any]] = []
         self.added: list[Any] = []
+        self.flushes = 0
 
     async def execute(self, statement: Any) -> FakeResult:
         compiled = statement.compile(dialect=DIALECT)
@@ -83,6 +84,9 @@ class FakeSession:
 
     def add(self, obj: Any) -> None:
         self.added.append(obj)
+
+    async def flush(self) -> None:
+        self.flushes += 1
 
 
 def scope(
@@ -142,15 +146,16 @@ def sql_repo(session: FakeSession) -> SqlLeadRepository:
 
 
 def test_both_repositories_fit_the_interface() -> None:
-    demo: LeadRepository = InMemoryLeadRepository()
+    demo: LeadStore = InMemoryLeadRepository()
     sql: LeadStore = sql_repo(FakeSession())
     assert demo is not None
     assert sql is not None
 
 
-def test_the_sql_repository_has_no_organization_wide_peek() -> None:
-    """VIS-09 labels need an OrgScopePurpose the Project Owner has not approved."""
+def test_the_repositories_have_no_organization_wide_peek() -> None:
+    """VIS-09 is served by ``label_of``, which never returns a lead."""
     assert not hasattr(SqlLeadRepository, "peek")
+    assert not hasattr(InMemoryLeadRepository, "peek")
     assert not hasattr(SqlLeadRepository, "all_rows")
 
 

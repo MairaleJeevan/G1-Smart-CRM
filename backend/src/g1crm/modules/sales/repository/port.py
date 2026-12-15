@@ -1,6 +1,6 @@
 """The opportunity repository interface (LLD 1.7). Async.
 
-``OpportunityServiceImpl`` depends on ``OpportunityRepository``. Two implementations:
+``OpportunityServiceImpl`` depends on ``OpportunityStore``. Two implementations:
 
 - ``memory.py``: the in-memory demo repository (``g1crm.shared.inmemory``);
 - ``sql.py``: PostgreSQL over the ``opportunities`` table (LLD 2.3.5, revision 0006).
@@ -8,10 +8,9 @@
 Every read or write on behalf of a user takes the caller's ``VisibilityScope`` first.
 ``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
 
-``OpportunityLookup`` reads or writes across the organization without record visibility:
-naming a linked deal the caller cannot see (VIS-09), the integrity checks of AUD-11 / OQ-3
-and the CUST-07 handler. None has an approved ``OrgScopePurpose`` (T-ARCH-08): the demo
-implements them; ``sql.py`` does not, until the Project Owner decides how they are scoped.
+``label_of`` (``LINKED_RECORD_LABEL``, VIS-09) and the AUD-11 and OQ-3 checks
+(``LINKED_RECORD_INTEGRITY``) read across the organization without record visibility; they
+return a label or a yes/no answer, never an opportunity.
 """
 
 from collections.abc import Sequence
@@ -20,7 +19,8 @@ from typing import Protocol
 from uuid import UUID
 
 from g1crm.modules.sales.domain.records import OpportunityRecord
-from g1crm.shared.visibility import VisibilityScope
+from g1crm.shared.records import LinkedLabel
+from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 
 class OpportunityStore(Protocol):
@@ -47,35 +47,31 @@ class OpportunityStore(Protocol):
         """Replace a visible opportunity with a changed copy."""
         ...
 
+    async def label_of(self, scope: OrgScope, record_id: UUID) -> LinkedLabel | None:
+        """VIS-09: names one linked opportunity, visible or not (``LINKED_RECORD_LABEL``)."""
+        ...
 
-class OpportunityLookup(Protocol):
-    """Organization-wide reads and the CUST-07 write. Scope undecided: demo only."""
-
-    async def peek(self, organization_id: UUID, record_id: UUID) -> OpportunityRecord | None: ...
-
-    async def has_open_for_customer(self, organization_id: UUID, customer_id: UUID) -> bool:
-        """An open, not archived opportunity of the customer exists."""
+    async def has_open_for_customer(self, scope: OrgScope, customer_id: UUID) -> bool:
+        """An open, not archived opportunity of the customer exists (AUD-11)."""
         ...
 
     async def contact_used_with_other_customer(
-        self, organization_id: UUID, contact_id: UUID, customer_id: UUID | None
-    ) -> bool: ...
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID | None
+    ) -> bool:
+        """The contact is the primary contact of an opportunity of another customer (OQ-3)."""
+        ...
 
     async def reassign_open_for_customer(
         self,
-        organization_id: UUID,
+        scope: VisibilityScope,
         customer_id: UUID,
         previous_owner_id: UUID,
         new_owner_id: UUID,
         now: datetime,
     ) -> list[OpportunityRecord]:
-        """CUST-07: move the customer's open opportunities of the previous owner. Returns
-        the records as they were before the move."""
+        """CUST-07: the customer's visible open opportunities of the previous owner are locked
+        and move. Returns the records as they were before the move."""
         ...
 
 
-class OpportunityRepository(OpportunityStore, OpportunityLookup, Protocol):
-    """What the opportunity service needs: the store and the (demo-only) lookup."""
-
-
-__all__ = ["OpportunityLookup", "OpportunityRecord", "OpportunityRepository", "OpportunityStore"]
+__all__ = ["OpportunityRecord", "OpportunityStore"]

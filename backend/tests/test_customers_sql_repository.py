@@ -69,6 +69,7 @@ class FakeSession:
         self.statements: list[str] = []
         self.params: list[dict[str, Any]] = []
         self.added: list[Any] = []
+        self.flushes = 0
 
     async def execute(self, statement: Any) -> FakeResult:
         compiled = statement.compile(dialect=DIALECT)
@@ -78,6 +79,9 @@ class FakeSession:
 
     def add(self, obj: Any) -> None:
         self.added.append(obj)
+
+    async def flush(self) -> None:
+        self.flushes += 1
 
 
 def scope(

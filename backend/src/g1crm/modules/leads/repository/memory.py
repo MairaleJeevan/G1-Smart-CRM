@@ -4,7 +4,7 @@ It applies the same visibility rules as the SQL repository (LLD 1.6; FRD VIS-02 
 organization first, then the scope kind, owners and unassigned leads. Data is lost when the
 process stops. It must never be wired outside demo mode.
 
-The methods match ``port.LeadRepository`` (async). ``all_rows`` stays synchronous: it serves
+The methods match ``port.LeadStore`` (async). ``all_rows`` stays synchronous: it serves
 demo seeding and test fixtures only, never a service.
 """
 
@@ -12,9 +12,10 @@ from collections.abc import Iterable, Iterator, Sequence
 from uuid import UUID
 
 from g1crm.modules.leads.domain.records import LeadRecord
-from g1crm.shared.db.scoped import ScopeViolation
+from g1crm.shared.db.scoped import ScopeViolation, require_purpose
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.inmemory import InMemoryTable
+from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeKind, VisibilityScope
 
 
@@ -79,8 +80,7 @@ class InMemoryLeadRepository:
         phone_e164: str | None,
         exclude_id: UUID | None = None,
     ) -> list[LeadRecord]:
-        if not isinstance(scope, OrgScope) or scope.purpose is not OrgScopePurpose.DUPLICATE_CHECK:
-            raise ScopeViolation("A duplicate check needs OrgScopePurpose.DUPLICATE_CHECK.")
+        require_purpose(scope, OrgScopePurpose.DUPLICATE_CHECK)
         wanted = _normalized_email(email)
         if wanted is None and phone_e164 is None:
             return []
@@ -95,8 +95,12 @@ class InMemoryLeadRepository:
             )
         ]
 
-    async def peek(self, organization_id: UUID, lead_id: UUID) -> LeadRecord | None:
-        return self.table.get(organization_id, lead_id)
+    async def label_of(self, scope: OrgScope, lead_id: UUID) -> LinkedLabel | None:
+        require_purpose(scope, OrgScopePurpose.LINKED_RECORD_LABEL)
+        record = self.table.get(scope.organization_id, lead_id)
+        if record is None:
+            return None
+        return LinkedLabel(record.id, record.full_name, record.archived_at is not None)
 
     def all_rows(self, organization_id: UUID) -> Iterator[LeadRecord]:
         """Every lead of the organization. Demo seeding and test fixtures only."""

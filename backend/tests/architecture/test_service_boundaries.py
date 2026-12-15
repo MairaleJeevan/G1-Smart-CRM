@@ -5,16 +5,27 @@ DELETE on audit entries), is checked by ``tests/db/test_privileges.py``.
 """
 
 import ast
+import dataclasses
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
 import pytest
 
 import g1crm
-from g1crm.shared.visibility import OrgScopePurpose
+from g1crm.shared.db.scoped import OrgRepository, ScopeViolation
+from g1crm.shared.records import LinkedLabel
+from g1crm.shared.visibility import LINKED_PURPOSES, OrgScope, OrgScopePurpose
+from tests.architecture.test_repository_signatures import production_repositories
 
 ROOT = Path(g1crm.__file__).resolve().parent
 MODULES = ROOT / "modules"
+
+
+def production_org_repositories() -> list[Any]:
+    found = [c for c in production_repositories() if issubclass(c, OrgRepository)]
+    return [c for c in found if c is not OrgRepository]
 
 
 def sources(root: Path = ROOT) -> Iterator[tuple[str, ast.Module]]:
@@ -87,6 +98,26 @@ ALLOWED = {
         "modules/organization/service/impl.py",
     },
     OrgScopePurpose.USAGE_METERING: set(),
+    # VIS-09 names (F6 Part 2): asked for by the owning service's ``link`` only.
+    OrgScopePurpose.LINKED_RECORD_LABEL: {
+        "shared/visibility.py",  # ``LINKED_PURPOSES``
+        "shared/db/scoped.py",
+        "modules/customers/repository/memory.py",
+        "modules/customers/service/impl.py",
+        "modules/leads/repository/memory.py",
+        "modules/leads/service/impl.py",
+        "modules/sales/repository/memory.py",
+        "modules/sales/service/impl.py",
+    },
+    # AUD-11, OQ-3 and the contact-of-customer rule. Leads have no such check.
+    OrgScopePurpose.LINKED_RECORD_INTEGRITY: {
+        "shared/visibility.py",  # ``LINKED_PURPOSES``
+        "shared/db/scoped.py",
+        "modules/customers/repository/memory.py",
+        "modules/customers/service/impl.py",
+        "modules/sales/repository/memory.py",
+        "modules/sales/service/impl.py",
+    },
 }
 
 
@@ -97,6 +128,58 @@ def test_t_arch_08_each_org_wide_purpose_is_used_only_where_justified(
     used = {path for path, tree in sources() if purpose.name in purposes_used(tree)}
 
     assert used <= ALLOWED[purpose], used - ALLOWED[purpose]
+
+
+PURPOSE_METHODS = {
+    "LINKED_RECORD_LABEL": {"link"},
+    "LINKED_RECORD_INTEGRITY": {"_integrity_scope", "belongs_to_customer"},
+}
+
+
+@pytest.mark.parametrize("purpose", sorted(PURPOSE_METHODS))
+def test_t_arch_08_a_linked_purpose_is_opened_by_named_service_methods_only(purpose: str) -> None:
+    opened = {
+        node.name
+        for path, tree in sources(MODULES)
+        if path.endswith("service/impl.py")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef)
+        and purpose in purposes_used(node)
+    }
+    assert opened == PURPOSE_METHODS[purpose]
+
+
+def test_t_arch_08_integrity_scopes_serve_the_two_yes_or_no_checks_only() -> None:
+    callers = {
+        node.name
+        for _, tree in sources(MODULES)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef)
+        and any(
+            isinstance(n, ast.Attribute) and n.attr == "_integrity_scope" for n in ast.walk(node)
+        )
+    }
+    assert callers == {"has_open_for_customer", "contact_used_with_other_customer"}
+
+
+def test_vis_09_the_label_columns_are_the_display_names() -> None:
+    labelled = {c.__qualname__: c.label_columns for c in production_org_repositories()}
+    assert {name: columns for name, columns in labelled.items() if columns} == {
+        "_CustomerOrgRows": ("name",),
+        "_ContactOrgRows": ("first_name", "last_name"),
+        "_LeadOrgRows": ("first_name", "last_name"),
+        "_OpportunityOrgRows": ("name",),
+    }
+    assert [f.name for f in dataclasses.fields(LinkedLabel)] == ["id", "label", "archived"]
+
+
+@pytest.mark.parametrize("purpose", sorted(LINKED_PURPOSES))
+def test_t_arch_08_no_repository_lists_records_for_a_linked_purpose(
+    purpose: OrgScopePurpose,
+) -> None:
+    for repository in production_org_repositories():
+        with pytest.raises(ScopeViolation, match="never returns records"):
+            repository(None)._select(OrgScope(uuid4(), purpose))
 
 
 def test_t_sec_05_only_the_audit_module_touches_audit_entries() -> None:

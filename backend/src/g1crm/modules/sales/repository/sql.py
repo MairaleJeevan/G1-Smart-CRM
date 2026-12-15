@@ -6,18 +6,20 @@ over the ``opportunities`` table:
 - ``get`` / ``visible``: through ``ScopedRepository._select``: organization, then the
   caller's visibility. Opportunities are always owned (VIS-07). Archived records are
   included unless asked otherwise; the service decides what to show.
-- No ``OpportunityLookup``: the organization-wide reads (VIS-09 labels, the AUD-11 / OQ-3
-  checks) and the CUST-07 write have no approved ``OrgScopePurpose`` (T-ARCH-08). They wait
-  for a Project Owner decision.
+- ``label_of`` (``LINKED_RECORD_LABEL``, VIS-09) and the AUD-11 and OQ-3 checks
+  (``LINKED_RECORD_INTEGRITY``): through ``OrgRepository``, which reads nothing but the
+  display name, or a yes or no.
 - ``add`` / ``save``: refuse read-only scopes and other organizations. ``save`` loads the
   visible row first and copies only the columns that revision ``0006_leads_sales`` grants
   for UPDATE (``OPPORTUNITY_UPDATE_COLUMNS``), so a change the database would refuse is
-  never sent.
+  never sent. Every write flushes (the session does not autoflush), so later reads and event
+  handlers of the same transaction see it.
 
 Row-level security filters every statement again in the database (HLD 6.1).
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, ClassVar, Final
 from uuid import UUID
 
@@ -25,9 +27,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from g1crm.modules.sales.domain.records import OpportunityRecord
 from g1crm.modules.sales.repository.models import Opportunity
-from g1crm.shared.db.scoped import ScopedRepository, ScopeViolation
+from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation
 from g1crm.shared.errors import PermissionDenied
-from g1crm.shared.visibility import ScopeRule, VisibilityScope
+from g1crm.shared.records import LinkedLabel
+from g1crm.shared.visibility import OrgScope, ScopeRule, VisibilityScope
 
 # Opportunities are always owned (VIS-07).
 OWNED_RULE: Final = ScopeRule(
@@ -103,6 +106,30 @@ class OpportunityRows(ScopedRepository[Opportunity]):
     rule = OWNED_RULE
 
 
+class _OpportunityOrgRows(OrgRepository[Opportunity]):
+    model = Opportunity
+    label_columns = ("name",)
+
+    async def has_open_for_customer(self, scope: OrgScope, customer_id: UUID) -> bool:
+        return await self._holds(
+            scope,
+            Opportunity.customer_id == customer_id,
+            Opportunity.stage_type == "open",
+            Opportunity.archived_at.is_(None),
+        )
+
+    async def contact_used_with_other_customer(
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID | None
+    ) -> bool:
+        conditions = [
+            Opportunity.primary_contact_id == contact_id,
+            Opportunity.customer_id.is_not(None),
+        ]
+        if customer_id is not None:
+            conditions.append(Opportunity.customer_id != customer_id)
+        return await self._holds(scope, *conditions)
+
+
 def _check_write(scope: VisibilityScope, organization_id: UUID) -> None:
     if not isinstance(scope, VisibilityScope):
         raise ScopeViolation("A record write needs a VisibilityScope.")
@@ -119,6 +146,7 @@ class SqlOpportunityRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._rows = OpportunityRows(session)
+        self._org_rows = _OpportunityOrgRows(session)
         self._session = session
 
     async def get(
@@ -142,9 +170,43 @@ class SqlOpportunityRepository:
         result = await self._session.execute(statement)
         return [opportunity_record(row) for row in result.scalars().all()]
 
+    async def label_of(self, scope: OrgScope, record_id: UUID) -> LinkedLabel | None:
+        return await self._org_rows.label_of(scope, record_id)
+
+    async def has_open_for_customer(self, scope: OrgScope, customer_id: UUID) -> bool:
+        return await self._org_rows.has_open_for_customer(scope, customer_id)
+
+    async def contact_used_with_other_customer(
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID | None
+    ) -> bool:
+        return await self._org_rows.contact_used_with_other_customer(scope, contact_id, customer_id)
+
+    async def reassign_open_for_customer(
+        self,
+        scope: VisibilityScope,
+        customer_id: UUID,
+        previous_owner_id: UUID,
+        new_owner_id: UUID,
+        now: datetime,
+    ) -> list[OpportunityRecord]:
+        _check_write(scope, scope.organization_id)
+        rows = await self._rows.lock_where(
+            scope,
+            Opportunity.customer_id == customer_id,
+            Opportunity.owner_id == previous_owner_id,
+            Opportunity.stage_type == "open",
+            include_archived=True,
+        )
+        before = [opportunity_record(row) for row in rows]
+        for row in rows:
+            row.owner_id, row.updated_at = new_owner_id, now
+        await self._session.flush()
+        return before
+
     async def add(self, scope: VisibilityScope, record: OpportunityRecord) -> OpportunityRecord:
         _check_write(scope, record.organization_id)
         await self._rows.add(scope, opportunity_row(record))
+        await self._session.flush()
         return record
 
     async def save(self, scope: VisibilityScope, record: OpportunityRecord) -> OpportunityRecord:
@@ -156,6 +218,7 @@ class SqlOpportunityRepository:
         values = _opportunity_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        await self._session.flush()
         return record
 
 

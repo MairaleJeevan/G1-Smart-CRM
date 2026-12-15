@@ -36,7 +36,7 @@ from g1crm.modules.customers.service import (
 )
 from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.modules.leads.domain.status import LeadSource, LeadStatus, check_status_change
-from g1crm.modules.leads.repository.port import LeadRepository
+from g1crm.modules.leads.repository.port import LeadStore
 from g1crm.modules.leads.service.dtos import (
     MAX_BULK_LEADS,
     BulkLeadAction,
@@ -165,7 +165,7 @@ def _audit_value(value: object) -> object:
 class LeadServiceImpl:
     def __init__(
         self,
-        repository: LeadRepository,
+        repository: LeadStore,
         directory: UserDirectory,
         customers: CustomerService,
         contacts: ContactService,
@@ -535,16 +535,27 @@ class LeadServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, lead_id: UUID) -> RecordLink:
-        record = await self._repo.peek(ctx.organization_id, lead_id)
-        if record is None:
+        record = await self._repo.get(self._policy.scope_for(ctx), lead_id)
+        if record is not None:
+            return RecordLink(
+                type=RecordType.LEAD,
+                id=record.id,
+                label=record.full_name,
+                visible=True,
+                archived=record.archived_at is not None,
+            )
+        # VIS-09: a linked record the caller cannot see is still named, and nothing more.
+        hidden = await self._repo.label_of(
+            self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_LABEL), lead_id
+        )
+        if hidden is None:
             raise NotFound(NOT_FOUND)
-        visible = await self._repo.get(self._policy.scope_for(ctx), lead_id) is not None
         return RecordLink(
             type=RecordType.LEAD,
-            id=record.id,
-            label=record.full_name,
-            visible=visible,
-            archived=record.archived_at is not None,
+            id=hidden.id,
+            label=hidden.label,
+            visible=False,
+            archived=hidden.archived,
         )
 
     @read_only
@@ -565,8 +576,10 @@ class LeadServiceImpl:
 
     @read_only
     async def owner_of(self, ctx: RequestContext, lead_id: UUID) -> UUID | None:
-        record = await self._repo.peek(ctx.organization_id, lead_id)
-        return record.owner_id if record else None
+        record = await self._repo.get(self._policy.scope_for(ctx), lead_id)
+        if record is None:
+            raise NotFound(NOT_FOUND)
+        return record.owner_id
 
     # ------------------------------------------------------------------ writes
     async def _creation_owner(self, ctx: RequestContext, data: LeadCreate) -> UUID | None:

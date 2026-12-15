@@ -54,6 +54,15 @@ class OrgScopePurpose(StrEnum):
     SYSTEM_JOB = "system_job"  # retention, overdue scan, closure
     AUDIT_READ = "audit_read"  # Org Admin audit trail
     USAGE_METERING = "usage_metering"  # AI usage counters
+    # Project Owner decision (F6 Part 2). Neither ever returns a record (``LINKED_PURPOSES``).
+    LINKED_RECORD_LABEL = "linked_record_label"  # VIS-09: name one linked record
+    LINKED_RECORD_INTEGRITY = "linked_record_integrity"  # AUD-11, CUST-06: yes or no
+
+
+# ``OrgRepository`` refuses a record query for these: only a label or a yes/no answer.
+LINKED_PURPOSES: Final = frozenset(
+    {OrgScopePurpose.LINKED_RECORD_LABEL, OrgScopePurpose.LINKED_RECORD_INTEGRITY}
+)
 
 
 @dataclass(frozen=True, slots=True)

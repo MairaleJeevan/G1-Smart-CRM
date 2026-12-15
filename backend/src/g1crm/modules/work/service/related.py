@@ -16,6 +16,10 @@ from g1crm.shared.errors import NotFound
 from g1crm.shared.pagination import MAX_PAGE_SIZE, Page, PageRequest, SortDirection, SortSpec
 from g1crm.shared.records import RecordKey, RecordLink, RecordType
 
+# Stands for the owner of a record outside the caller's scope: nobody's ID, so no visibility or
+# edit rule can match it. (None would read as "unassigned lead", which some roles may see.)
+HIDDEN_OWNER: Final = UUID(int=0)
+
 _BY_ID: Final = SortSpec("created_at", SortDirection.ASC)
 
 
@@ -49,7 +53,14 @@ class RelatedRecords:
         self._opportunities = opportunities
 
     async def owner(self, ctx: RequestContext, key: RecordKey) -> UUID | None:
-        """The current owner (``related_owner_id``), whatever the caller's visibility."""
+        """The current owner (``related_owner_id``), or ``HIDDEN_OWNER`` if the caller cannot
+        see the record."""
+        try:
+            return await self._owner(ctx, key)
+        except NotFound:
+            return HIDDEN_OWNER
+
+    async def _owner(self, ctx: RequestContext, key: RecordKey) -> UUID | None:
         match key.type:
             case RecordType.LEAD:
                 return await self._leads.owner_of(ctx, key.id)

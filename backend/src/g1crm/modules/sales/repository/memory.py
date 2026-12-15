@@ -1,7 +1,7 @@
 """In-memory opportunity repository. **Demo only** (``g1crm.shared.inmemory``).
 
 Opportunities are always owned (VIS-07): an owner-scoped user sees those owned within the
-scope (LLD 1.6). The methods match ``port.OpportunityRepository`` (async). ``all_rows``
+scope (LLD 1.6). The methods match ``port.OpportunityStore`` (async). ``all_rows``
 stays synchronous: it serves demo seeding and test fixtures only, never a service.
 """
 
@@ -11,11 +11,16 @@ from datetime import datetime
 from uuid import UUID
 
 from g1crm.modules.sales.domain.records import OpportunityRecord
-from g1crm.shared.db.scoped import ScopeViolation
+from g1crm.shared.db.scoped import ScopeViolation, require_purpose
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.inmemory import InMemoryTable
-from g1crm.shared.records import RecordType
-from g1crm.shared.visibility import VisibilityScope, related_visible
+from g1crm.shared.records import LinkedLabel, RecordType
+from g1crm.shared.visibility import (
+    OrgScope,
+    OrgScopePurpose,
+    VisibilityScope,
+    related_visible,
+)
 
 
 def opportunity_visible(scope: VisibilityScope, record: OpportunityRecord) -> bool:
@@ -58,27 +63,32 @@ class OpportunityRepository:
             if opportunity_visible(scope, r) and (include_archived or r.archived_at is None)
         ]
 
-    async def peek(self, organization_id: UUID, record_id: UUID) -> OpportunityRecord | None:
-        """Without visibility: only to name a linked record (VIS-09)."""
-        return self.table.get(organization_id, record_id)
+    async def label_of(self, scope: OrgScope, record_id: UUID) -> LinkedLabel | None:
+        require_purpose(scope, OrgScopePurpose.LINKED_RECORD_LABEL)
+        record = self.table.get(scope.organization_id, record_id)
+        if record is None:
+            return None
+        return LinkedLabel(record.id, record.name, record.archived_at is not None)
 
-    async def has_open_for_customer(self, organization_id: UUID, customer_id: UUID) -> bool:
+    async def has_open_for_customer(self, scope: OrgScope, customer_id: UUID) -> bool:
+        require_purpose(scope, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
         return any(
             r.customer_id == customer_id and r.is_open and r.archived_at is None
-            for r in self.table.rows(organization_id)
+            for r in self.table.rows(scope.organization_id)
         )
 
     async def contact_used_with_other_customer(
-        self, organization_id: UUID, contact_id: UUID, customer_id: UUID | None
+        self, scope: OrgScope, contact_id: UUID, customer_id: UUID | None
     ) -> bool:
+        require_purpose(scope, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
         return any(
             r.primary_contact_id == contact_id and r.customer_id not in (None, customer_id)
-            for r in self.table.rows(organization_id)
+            for r in self.table.rows(scope.organization_id)
         )
 
     async def reassign_open_for_customer(
         self,
-        organization_id: UUID,
+        scope: VisibilityScope,
         customer_id: UUID,
         previous_owner_id: UUID,
         new_owner_id: UUID,
@@ -86,11 +96,13 @@ class OpportunityRepository:
     ) -> list[OpportunityRecord]:
         moved = [
             r
-            for r in self.table.rows(organization_id)
+            for r in await self.visible(scope)
             if r.customer_id == customer_id and r.is_open and r.owner_id == previous_owner_id
         ]
         for record in moved:
-            self.table.replace(dataclasses.replace(record, owner_id=new_owner_id, updated_at=now))
+            await self.save(
+                scope, dataclasses.replace(record, owner_id=new_owner_id, updated_at=now)
+            )
         return moved
 
     def all_rows(self, organization_id: UUID) -> Iterator[OpportunityRecord]:

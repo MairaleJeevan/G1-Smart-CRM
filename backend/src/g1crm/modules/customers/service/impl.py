@@ -24,7 +24,7 @@ from g1crm.modules.customers.domain.records import (
     normalized_name,
     website_domain,
 )
-from g1crm.modules.customers.repository.port import ContactRepository, CustomerRepository
+from g1crm.modules.customers.repository.port import ContactStore, CustomerStore
 from g1crm.modules.customers.service.dtos import (
     ContactAssign,
     ContactCreate,
@@ -114,8 +114,8 @@ def _split(matches: Sequence[DuplicateMatch]) -> tuple[Matches, int]:
 class CustomerServiceImpl:
     def __init__(
         self,
-        customers: CustomerRepository,
-        contacts: ContactRepository,
+        customers: CustomerStore,
+        contacts: ContactStore,
         directory: UserDirectory,
         audit: AuditService,
         events: EventPublisher,
@@ -231,16 +231,27 @@ class CustomerServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, customer_id: UUID) -> RecordLink:
-        record = await self._customers.peek(ctx.organization_id, customer_id)
-        if record is None:
+        record = await self._customers.get(self._policy.scope_for(ctx), customer_id)
+        if record is not None:
+            return RecordLink(
+                type=RecordType.CUSTOMER,
+                id=record.id,
+                label=record.name,
+                visible=True,
+                archived=record.archived_at is not None,
+            )
+        # VIS-09: a linked record the caller cannot see is still named, and nothing more.
+        hidden = await self._customers.label_of(
+            self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_LABEL), customer_id
+        )
+        if hidden is None:
             raise NotFound(CUSTOMER_NOT_FOUND)
-        visible = await self._customers.get(self._policy.scope_for(ctx), customer_id) is not None
         return RecordLink(
             type=RecordType.CUSTOMER,
-            id=record.id,
-            label=record.name,
-            visible=visible,
-            archived=record.archived_at is not None,
+            id=hidden.id,
+            label=hidden.label,
+            visible=False,
+            archived=hidden.archived,
         )
 
     @read_only
@@ -256,8 +267,10 @@ class CustomerServiceImpl:
 
     @read_only
     async def owner_of(self, ctx: RequestContext, customer_id: UUID) -> UUID | None:
-        record = await self._customers.peek(ctx.organization_id, customer_id)
-        return record.owner_id if record else None
+        record = await self._customers.get(self._policy.scope_for(ctx), customer_id)
+        if record is None:
+            raise NotFound(CUSTOMER_NOT_FOUND)
+        return record.owner_id
 
     @read_only
     async def check_duplicates(
@@ -460,8 +473,8 @@ class CustomerServiceImpl:
 class ContactServiceImpl:
     def __init__(
         self,
-        contacts: ContactRepository,
-        customers: CustomerRepository,
+        contacts: ContactStore,
+        customers: CustomerStore,
         customer_service: CustomerServiceImpl,
         directory: UserDirectory,
         audit: AuditService,
@@ -574,16 +587,27 @@ class ContactServiceImpl:
 
     @read_only
     async def link(self, ctx: RequestContext, contact_id: UUID) -> RecordLink:
-        record = await self._contacts.peek(ctx.organization_id, contact_id)
-        if record is None:
+        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id)
+        if record is not None:
+            return RecordLink(
+                type=RecordType.CONTACT,
+                id=record.id,
+                label=record.full_name,
+                visible=True,
+                archived=record.archived_at is not None,
+            )
+        # VIS-09: a linked record the caller cannot see is still named, and nothing more.
+        hidden = await self._contacts.label_of(
+            self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_LABEL), contact_id
+        )
+        if hidden is None:
             raise NotFound(CONTACT_NOT_FOUND)
-        visible = await self._contacts.get(self._policy.scope_for(ctx), contact_id) is not None
         return RecordLink(
             type=RecordType.CONTACT,
-            id=record.id,
-            label=record.full_name,
-            visible=visible,
-            archived=record.archived_at is not None,
+            id=hidden.id,
+            label=hidden.label,
+            visible=False,
+            archived=hidden.archived,
         )
 
     @read_only
@@ -598,14 +622,21 @@ class ContactServiceImpl:
         return await self.link(ctx, contact_id)
 
     @read_only
-    async def customer_of(self, ctx: RequestContext, contact_id: UUID) -> UUID | None:
-        record = await self._contacts.peek(ctx.organization_id, contact_id)
-        return record.customer_id if record else None
+    async def belongs_to_customer(
+        self, ctx: RequestContext, contact_id: UUID, customer_id: UUID
+    ) -> bool:
+        return await self._contacts.belongs_to_customer(
+            self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_INTEGRITY),
+            contact_id,
+            customer_id,
+        )
 
     @read_only
     async def owner_of(self, ctx: RequestContext, contact_id: UUID) -> UUID | None:
-        record = await self._contacts.peek(ctx.organization_id, contact_id)
-        return record.owner_id if record else None
+        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id)
+        if record is None:
+            raise NotFound(CONTACT_NOT_FOUND)
+        return record.owner_id
 
     @read_only
     async def duplicate_matches(
@@ -840,11 +871,13 @@ class ContactServiceImpl:
         previous_owner_id: UUID,
         new_owner_id: UUID,
     ) -> int:
-        """CUST-07 handler step: only contacts that had the previous owner move."""
+        """CUST-07 handler step: only contacts that had the previous owner move. Whoever may
+        reassign the customer sees every record of that owner, so their own scope is enough."""
+        _require_reassign(ctx)
         moved = 0
         now = self._clock.now()
         for record in await self._contacts.reassign_owner(
-            ctx.organization_id, customer_id, previous_owner_id, new_owner_id, now
+            self._policy.scope_for(ctx), customer_id, previous_owner_id, new_owner_id, now
         ):
             await self._owner_changed(ctx, record, new_owner_id, now)
             moved += 1

@@ -7,9 +7,8 @@ over the ``leads`` table:
   caller's visibility. Leads may be unassigned (VIS-07): an owner-scoped caller sees them
   only when the scope includes unassigned leads. Archived leads are included unless asked
   otherwise; the service decides what to show.
-- No ``peek``: the organization-wide read used to label a linked lead the caller cannot see
-  (VIS-09) has no approved ``OrgScopePurpose`` (T-ARCH-08). It waits for a Project Owner
-  decision.
+- ``label_of`` (``LINKED_RECORD_LABEL``, VIS-09): through ``OrgRepository``, which reads
+  nothing but the display name.
 - ``find_duplicates``: LEAD-07 matches as indexed queries (LLD 2.6.2
   ``ix_leads__org_email_dup`` and ``ix_leads__org_phone_dup``), under
   ``OrgScopePurpose.DUPLICATE_CHECK``; archived and erased leads never match.
@@ -18,7 +17,8 @@ over the ``leads`` table:
   for UPDATE and the domain record carries (``LEAD_UPDATE_COLUMNS``). The AI scoring
   columns (``ai_score``, ``ai_scored_at``, ``ai_score_status`` …) belong to the scoring
   service (``sec.record_lead_score``, RB-05) and ``erased_*`` to ``sec.erase_personal_data``;
-  they are never written here.
+  they are never written here. Every write flushes (the session does not autoflush), so later
+  reads and event handlers of the same transaction see it.
 
 Row-level security filters every statement again in the database (HLD 6.1).
 """
@@ -33,8 +33,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.modules.leads.domain.status import DecisionMaker, LeadSource, LeadStatus, LeadTimeline
 from g1crm.modules.leads.repository.models import Lead
-from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation
+from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation, require_purpose
 from g1crm.shared.errors import PermissionDenied
+from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeRule, VisibilityScope
 
 # Leads may be unassigned (VIS-07); the scope decides whether those are visible.
@@ -175,6 +176,7 @@ class LeadRows(ScopedRepository[Lead]):
 
 class _LeadOrgRows(OrgRepository[Lead]):
     model = Lead
+    label_columns = ("first_name", "last_name")
 
 
 def _check_write(scope: VisibilityScope, organization_id: UUID) -> None:
@@ -229,8 +231,7 @@ class SqlLeadRepository:
         exclude_id: UUID | None = None,
     ) -> list[LeadRecord]:
         """LEAD-07: active, not erased leads with the same email or normalized phone."""
-        if not isinstance(scope, OrgScope) or scope.purpose is not OrgScopePurpose.DUPLICATE_CHECK:
-            raise ScopeViolation("A duplicate check needs OrgScopePurpose.DUPLICATE_CHECK.")
+        require_purpose(scope, OrgScopePurpose.DUPLICATE_CHECK)
         conditions: list[Any] = []
         if email is not None:
             conditions.append(Lead.email_normalized == email.strip().lower())
@@ -248,9 +249,13 @@ class SqlLeadRepository:
         result = await self._session.execute(statement)
         return [lead_record(row) for row in result.scalars().all()]
 
+    async def label_of(self, scope: OrgScope, lead_id: UUID) -> LinkedLabel | None:
+        return await self._org_rows.label_of(scope, lead_id)
+
     async def add(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
         _check_write(scope, record.organization_id)
         await self._rows.add(scope, lead_row(record))
+        await self._session.flush()
         return record
 
     async def save(self, scope: VisibilityScope, record: LeadRecord) -> LeadRecord:
@@ -262,6 +267,7 @@ class SqlLeadRepository:
         values = _lead_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        await self._session.flush()
         return record
 
 

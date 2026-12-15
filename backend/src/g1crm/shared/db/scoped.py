@@ -17,6 +17,10 @@ The RB-03 / PD-7 case is refused exactly as in F1: building a task query for a s
 kind ``NONE`` raises ``UndecidedVisibilityRule``. Whether the Viewer's assigned tasks are
 included is undecided, so no query is built.
 
+``OrgScopePurpose.LINKED_RECORD_LABEL`` and ``LINKED_RECORD_INTEGRITY`` never open a record
+query: ``OrgRepository._select`` refuses them. They reach the database only through
+``label_of`` (one ID, the declared ``label_columns``) and ``_holds`` (a yes or no).
+
 Public methods take ``scope`` as the first parameter with no default (T-ARCH-07).
 Repositories never commit.
 """
@@ -30,10 +34,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from g1crm.shared.db.base import TenantMixin
 from g1crm.shared.errors import PermissionDenied
+from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import (
     LEAD_RELATED_TYPE,
+    LINKED_PURPOSES,
     RB03_PD7,
     OrgScope,
+    OrgScopePurpose,
     ScopeKind,
     ScopeRule,
     UndecidedVisibilityRule,
@@ -49,6 +56,12 @@ class ScopeViolation(RuntimeError):
 
 class ScopeRuleError(TypeError):
     """A ``ScopeRule`` that does not fit its model."""
+
+
+def require_purpose(scope: OrgScope, purpose: OrgScopePurpose) -> None:
+    """Refuse any scope but an ``OrgScope`` opened for exactly ``purpose``."""
+    if not isinstance(scope, OrgScope) or scope.purpose is not purpose:
+        raise ScopeViolation(f"This query needs OrgScopePurpose.{purpose.name}.")
 
 
 def _column(model: type[Any], name: str) -> ColumnElement[Any]:
@@ -180,9 +193,20 @@ class ScopedRepository[ModelT: TenantMixin]:
         if not wanted:
             self._check_scope(scope)
             return []
+        return await self.lock_where(
+            scope, self.model.id.in_(wanted), include_archived=include_archived
+        )
+
+    async def lock_where(
+        self,
+        scope: VisibilityScope,
+        *conditions: ColumnElement[bool],
+        include_archived: bool = False,
+    ) -> list[ModelT]:
+        """``lock_many`` for the visible rows that meet every condition."""
         statement = await self._locking(
             self._select(scope, include_archived=include_archived)
-            .where(self.model.id.in_(wanted))
+            .where(*conditions)
             .order_by(self.model.id)
         )
         result = await self._session.execute(statement)
@@ -218,6 +242,8 @@ class OrgRepository[ModelT: TenantMixin]:
     """Base for organization-wide tables (config, audit, usage) and justified exceptions."""
 
     model: ClassVar[type[Any]]
+    # The display name of a record, for ``label_of``. Empty: the table has no label lookup.
+    label_columns: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -225,7 +251,34 @@ class OrgRepository[ModelT: TenantMixin]:
     def _select(self, scope: OrgScope) -> Select[tuple[ModelT]]:
         if not isinstance(scope, OrgScope):
             raise ScopeViolation("An organization-wide query needs an OrgScope.")
+        if scope.purpose in LINKED_PURPOSES:
+            raise ScopeViolation("A linked-record purpose never returns records.")
         statement: Select[tuple[ModelT]] = select(self.model).where(
             self.model.organization_id == scope.organization_id
         )
         return statement
+
+    async def label_of(self, scope: OrgScope, id: UUID) -> LinkedLabel | None:
+        """VIS-09: the display name of one record, whoever may see it. Nothing else is read."""
+        require_purpose(scope, OrgScopePurpose.LINKED_RECORD_LABEL)
+        if not self.label_columns:
+            raise ScopeViolation(f"{self.model.__name__} has no label lookup.")
+        names = [_column(self.model, name) for name in self.label_columns]
+        result = await self._session.execute(
+            select(self.model.id, self.model.archived_at.is_not(None), *names).where(
+                self.model.organization_id == scope.organization_id, self.model.id == id
+            )
+        )
+        row = result.one_or_none()
+        return LinkedLabel(row[0], " ".join(row[2:]), row[1]) if row is not None else None
+
+    async def _holds(self, scope: OrgScope, *conditions: ColumnElement[bool]) -> bool:
+        """Whether a record of the organization meets every condition. Never which one."""
+        require_purpose(scope, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
+        if not conditions:
+            raise ScopeViolation("An integrity check needs a condition.")
+        matching = select(self.model.id).where(
+            self.model.organization_id == scope.organization_id, *conditions
+        )
+        result = await self._session.execute(select(matching.exists()))
+        return bool(result.scalar())

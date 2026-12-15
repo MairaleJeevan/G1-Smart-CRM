@@ -1,8 +1,8 @@
 """The async customer/contact repository interfaces and their two implementations. Offline.
 
-- The PostgreSQL repositories implement the scoped part of the interface
-  (``CustomerStore``, ``ContactStore``); the demo repositories implement all of it. Both
-  are checked by mypy through the annotated assignments below.
+- The PostgreSQL and the demo repositories implement the same interfaces
+  (``CustomerStore``, ``ContactStore``), checked by mypy through the annotated assignments
+  below.
 - The demo repository's duplicate checks and CUST-07 reassignment have the meaning the
   PostgreSQL queries have (archived excluded, ``exclude_id``, purpose required).
 """
@@ -16,13 +16,21 @@ import pytest
 from g1crm.modules.customers.domain.records import ContactRecord, CustomerRecord
 from g1crm.modules.customers.repository import memory, port, sql
 from g1crm.shared.db.scoped import ScopeViolation
-from g1crm.shared.visibility import OrgScope, OrgScopePurpose
+from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeKind, VisibilityScope
 
 ORG = UUID("0190a000-0000-7000-8000-000000000001")
 OWNER = UUID("0190a000-0000-7000-8000-0000000000a1")
 OTHER_OWNER = UUID("0190a000-0000-7000-8000-0000000000a3")
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 T1 = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
+EVERYTHING = VisibilityScope(
+    organization_id=ORG,
+    kind=ScopeKind.ORGANIZATION,
+    owner_ids=frozenset(),
+    include_unassigned_leads=False,
+    assignee_id=None,
+    read_only=False,
+)
 DUPLICATES = OrgScope(organization_id=ORG, purpose=OrgScopePurpose.DUPLICATE_CHECK)
 
 
@@ -71,18 +79,19 @@ def contact(email: str | None, phone: str | None = None, **changes: Any) -> Cont
 
 def test_both_implementations_fit_the_interfaces() -> None:
     """Checked by mypy (strict); the asserts only make the assignments used."""
-    demo_customers: port.CustomerRepository = memory.CustomerRepository([])
-    demo_contacts: port.ContactRepository = memory.ContactRepository([])
+    demo_customers: port.CustomerStore = memory.CustomerRepository([])
+    demo_contacts: port.ContactStore = memory.ContactRepository([])
     sql_customers: port.CustomerStore = sql.SqlCustomerRepository(None)  # type: ignore[arg-type]
     sql_contacts: port.ContactStore = sql.SqlContactRepository(None)  # type: ignore[arg-type]
 
     assert all((demo_customers, demo_contacts, sql_customers, sql_contacts))
 
 
-def test_the_sql_repositories_do_not_offer_the_undecided_org_wide_operations() -> None:
-    assert not hasattr(sql.SqlCustomerRepository, "peek")
-    assert not hasattr(sql.SqlContactRepository, "peek")
-    assert not hasattr(sql.SqlContactRepository, "reassign_owner")
+def test_no_repository_returns_a_whole_record_without_visibility() -> None:
+    for module in (sql.SqlCustomerRepository, sql.SqlContactRepository):
+        assert not hasattr(module, "peek")
+    for demo in (memory.CustomerRepository, memory.ContactRepository):
+        assert not hasattr(demo, "peek")
 
 
 @pytest.mark.asyncio
@@ -133,7 +142,7 @@ async def test_demo_reassign_owner_moves_only_the_previous_owners_contacts() -> 
     repo = memory.ContactRepository([moves, other_owner, other_company])
     new_owner = uuid4()
 
-    before = await repo.reassign_owner(ORG, company, OWNER, new_owner, T1)
+    before = await repo.reassign_owner(EVERYTHING, company, OWNER, new_owner, T1)
 
     assert [r.id for r in before] == [moves.id]
     assert before[0].owner_id == OWNER  # returned as it was before the move
