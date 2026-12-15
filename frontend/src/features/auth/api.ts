@@ -11,7 +11,7 @@
 import { z } from 'zod'
 
 import { createApiClient, type ApiClient } from '@/lib/api/client'
-import { API_BASE_PATH } from '@/lib/api/contract'
+import { API_BASE_PATH, type PageMeta } from '@/lib/api/contract'
 
 import { csrfHeaders } from './csrf'
 import {
@@ -314,6 +314,19 @@ export function createAuthApi(
       }
     },
 
+    /** ORG-API-01 again, after an Org Admin changed the settings or the AI switch. */
+    async reloadOrganization(): Promise<void> {
+      const token = store.accessToken()
+      const user = store.getState().user
+      if (!token || !user) return
+      const organization = await organizationWith(token)
+      const current = store.accessToken()
+      // Only for the same user, and with the token that is current now.
+      if (organization && current && store.getState().user?.id === user.id) {
+        store.signedIn(current, store.getState().user ?? user, organization)
+      }
+    },
+
     /** A page restored from the back-forward cache may have missed messages (7.8.7). */
     resumed(): void {
       if (store.getState().status === 'authenticated') void transition(null)
@@ -416,12 +429,15 @@ export function createAuthApi(
       })
     },
 
-    /** NOTIF-API-01 (first page, newest first). */
-    async notifications(unreadOnly: boolean): Promise<readonly NotificationView[]> {
-      const { data } = await client.request('/notifications', notificationSchema.array(), {
-        query: { unread_only: unreadOnly, page: 1, page_size: 20 },
+    /** NOTIF-API-01 (newest first). */
+    async notifications(params: { readonly unreadOnly: boolean; readonly page: number }): Promise<{
+      readonly data: readonly NotificationView[]
+      readonly meta: PageMeta | undefined
+    }> {
+      const { data, meta } = await client.request('/notifications', notificationSchema.array(), {
+        query: { unread_only: params.unreadOnly, page: params.page, page_size: 20 },
       })
-      return data
+      return { data, meta }
     },
 
     /** NOTIF-API-02. */

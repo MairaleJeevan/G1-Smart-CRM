@@ -80,6 +80,11 @@ export interface ApiClient {
    * the open body. A failure before the stream opens is an ordinary ERR-01 `ApiError`.
    */
   stream(path: string, options?: RequestOptions): Promise<ReadableStream<Uint8Array>>
+  /**
+   * A request answered with a CSV file (LLD 7.6.4). It is fetched, not linked, because the
+   * API needs the bearer header.
+   */
+  download(path: string, options?: RequestOptions): Promise<Blob>
 }
 
 type FetchFn = (input: string, init: RequestInit) => Promise<Response>
@@ -238,6 +243,15 @@ export function createApiClient(
         throw unexpected(response, 'The server returned an unexpected response.')
       }
       return response.body
+    },
+
+    async download(path, options = {}) {
+      const response = await send(path, options, 'text/csv')
+      const type = (response.headers.get('content-type') ?? '').toLowerCase()
+      if (!type.startsWith('text/csv')) {
+        throw unexpected(response, 'The server returned an unexpected response.')
+      }
+      return response.blob()
     },
   }
 }

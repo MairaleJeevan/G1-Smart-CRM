@@ -11,7 +11,8 @@
  * - Account flows (sign up, log in, verify email, password reset, invitations, email
  *   change): public routes outside the shell. MFA and the platform console are not built.
  * - The own profile (`/profile`): reached from the user menu.
- * - CSV import (FRD §10): not built (no background jobs). Notifications: the top-bar bell.
+ * - CSV import (FRD §10): not built (no background jobs).
+ * - Notifications (`/notifications`): reached from the top-bar bell (session mode).
  * - Platform console: Super Admin principal, its own shell (PLAT-06).
  *
  * UI "Companies" are LLD customers and UI "Deals" are LLD opportunities. `audience`
@@ -125,7 +126,7 @@ export const SCREENS: readonly ScreenDefinition[] = [
     path: '/tasks',
     group: 'workspace',
     icon: ListChecks,
-    summary: 'My tasks and the tasks list.',
+    summary: 'My tasks, the team task list and a calendar by due date.',
     requirements: 'FRD §8.1 (TASK)',
     apiContract: 'LLD 3.8.11',
     audience: 'All organization roles, within their visibility',
@@ -174,7 +175,8 @@ export const SCREENS: readonly ScreenDefinition[] = [
     path: '/team',
     group: 'organization',
     icon: Settings,
-    summary: 'Users, teams and pipeline stages of the demo organization (read-only).',
+    summary:
+      'Users, teams, pipeline stages, roles and organization settings. Read-only in the demo.',
     requirements: 'FRD §5.2 (ORG)',
     apiContract: 'LLD 3.8.4, 3.8.5, 3.8.6',
     audience: 'All organization roles (read); management needs org.administer',

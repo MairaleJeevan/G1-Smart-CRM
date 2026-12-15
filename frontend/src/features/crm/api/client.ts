@@ -54,6 +54,9 @@ import {
 
 export const DEFAULT_PAGE_SIZE = 25
 
+/** The largest page the API serves (LLD 3.6). */
+export const MAX_PAGE_SIZE = 100
+
 /** Common list parameters (LLD 3.6). `q` shorter than 2 characters is ignored by the API. */
 export interface ListParams {
   readonly page?: number
@@ -70,6 +73,8 @@ export interface LeadListParams extends ListParams {
   readonly unassigned?: boolean
   readonly customer_id?: string
   readonly converted_contact_id?: string
+  readonly created_from?: string
+  readonly created_to?: string
 }
 
 export interface CustomerListParams extends ListParams {
@@ -90,6 +95,8 @@ export interface OpportunityListParams extends ListParams {
   readonly customer_id?: string
   readonly contact_id?: string
   readonly lead_id?: string
+  readonly close_from?: string
+  readonly close_to?: string
 }
 
 export interface TaskListParams extends ListParams {
@@ -97,6 +104,8 @@ export interface TaskListParams extends ListParams {
   readonly priority?: readonly TaskPriority[]
   readonly assignee_id?: string
   readonly overdue?: boolean
+  readonly due_from?: string
+  readonly due_to?: string
   readonly related_type?: RelatedType
   readonly related_id?: string
 }
@@ -114,6 +123,11 @@ export interface RangeParams {
   readonly range: RangeName
   readonly from?: string
   readonly to?: string
+}
+
+/** A period, optionally for one salesperson (Org Admin and Sales Manager only). */
+export interface ScopedRangeParams extends RangeParams {
+  readonly user_id?: string
 }
 
 // ------------------------------------------------------------------ write inputs
@@ -280,7 +294,11 @@ export function createCrmApi(client: ApiClient) {
     info: (signal?: AbortSignal) => client.request('/info', demoInfoSchema, signalOption(signal)),
 
     users: (signal?: AbortSignal) =>
-      client.request('/users', z.array(userViewSchema), signalOption(signal)),
+      client.request('/users', z.array(userViewSchema), {
+        ...signalOption(signal),
+        // The production list is paged (USR-API-01); the demo returns every user.
+        ...(env.authMode === 'session' ? { query: { page_size: MAX_PAGE_SIZE } } : {}),
+      }),
     assignableUsers: (purpose: 'record' | 'task', signal?: AbortSignal) =>
       client.request('/users/assignable', z.array(userSummarySchema), {
         ...signalOption(signal),
@@ -420,7 +438,7 @@ export function createCrmApi(client: ApiClient) {
         }),
     },
 
-    dashboard: (params: RangeParams & { user_id?: string }, signal?: AbortSignal) =>
+    dashboard: (params: ScopedRangeParams, signal?: AbortSignal) =>
       client.request('/dashboard', dashboardSchema, {
         ...signalOption(signal),
         query: query(params),
@@ -431,12 +449,15 @@ export function createCrmApi(client: ApiClient) {
           ...signalOption(signal),
           query: query(params),
         }),
-      leads: (params: RangeParams, signal?: AbortSignal) =>
+      /** DASH-API-03: the performance report as CSV. */
+      performanceCsv: (params: RangeParams & { sort?: string }) =>
+        client.download('/reports/sales-performance/export', { query: query(params) }),
+      leads: (params: ScopedRangeParams, signal?: AbortSignal) =>
         client.request('/reports/leads', leadReportSchema, {
           ...signalOption(signal),
           query: query(params),
         }),
-      pipeline: (params: RangeParams, signal?: AbortSignal) =>
+      pipeline: (params: ScopedRangeParams, signal?: AbortSignal) =>
         client.request('/reports/pipeline', pipelineReportSchema, {
           ...signalOption(signal),
           query: query(params),
@@ -447,12 +468,5 @@ export function createCrmApi(client: ApiClient) {
 
 export type CrmApi = ReturnType<typeof createCrmApi>
 
-/** The application's demo CRM API, on the configured same-origin demo base path. */
+/** The application's CRM API: the demo endpoints or `/api/v1`, by `VITE_AUTH_MODE`. */
 export const crmApi = createCrmApi(appApiClient)
-
-/** Same-origin URL of the performance CSV export, for a plain download link. */
-export function performanceExportUrl(params: RangeParams): string {
-  const search = new URLSearchParams()
-  for (const [key, value] of Object.entries(query(params))) search.append(key, String(value))
-  return `${env.demoApiBasePath}/reports/sales-performance/export?${search.toString()}`
-}

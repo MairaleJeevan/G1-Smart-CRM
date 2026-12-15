@@ -27,6 +27,14 @@ export interface Column<T> {
   readonly className?: string
 }
 
+/** Row checkboxes for bulk changes on the current page. */
+export interface RowSelection<T> {
+  readonly ids: ReadonlySet<string>
+  readonly onChange: (ids: ReadonlySet<string>) => void
+  /** Names a row for its checkbox, for example the lead's name. */
+  readonly rowLabel: (row: T) => string
+}
+
 interface DataTableProps<T extends { readonly id: string }> {
   readonly label: string
   readonly columns: readonly Column<T>[]
@@ -38,6 +46,7 @@ interface DataTableProps<T extends { readonly id: string }> {
   readonly sort?: string
   readonly onSort?: (sort: string) => void
   readonly empty?: ReactNode
+  readonly selection?: RowSelection<T> | undefined
 }
 
 /**
@@ -54,6 +63,7 @@ export function DataTable<T extends { readonly id: string }>({
   sort,
   onSort,
   empty,
+  selection,
 }: DataTableProps<T>) {
   const navigate = useNavigate()
   if (loading && !rows) return <TableSkeleton columns={columns.length} />
@@ -61,7 +71,7 @@ export function DataTable<T extends { readonly id: string }>({
     return <>{empty ?? <EmptyState title="Nothing to show" />}</>
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-surface">
+    <div className="relative overflow-x-auto rounded-xl border border-border bg-card shadow-surface">
       <table
         className={cn('w-full text-sm transition-opacity', refreshing && 'opacity-60')}
         aria-label={label}
@@ -69,6 +79,11 @@ export function DataTable<T extends { readonly id: string }>({
       >
         <thead className="border-b border-border bg-muted/50 text-left">
           <tr>
+            {selection ? (
+              <th scope="col" className="w-10 py-2.5 pl-4">
+                <SelectAll rows={rows ?? []} selection={selection} />
+              </th>
+            ) : null}
             {columns.map((column) => (
               <th
                 key={column.key}
@@ -97,16 +112,36 @@ export function DataTable<T extends { readonly id: string }>({
           {(rows ?? []).map((row) => (
             <tr
               key={row.id}
-              className={cn(rowHref && 'cursor-pointer transition-colors hover:bg-accent/40')}
+              className={cn(
+                rowHref && 'cursor-pointer transition-colors hover:bg-accent/40',
+                selection?.ids.has(row.id) && 'bg-accent/50',
+              )}
               onClick={
                 rowHref
                   ? (event) => {
-                      if ((event.target as HTMLElement).closest('a,button,input,select')) return
+                      if ((event.target as HTMLElement).closest('a,button,input,select,label'))
+                        return
                       void navigate(rowHref(row))
                     }
                   : undefined
               }
             >
+              {selection ? (
+                <td className="py-3 pl-4 align-middle">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${selection.rowLabel(row)}`}
+                    checked={selection.ids.has(row.id)}
+                    onChange={(event) => {
+                      const next = new Set(selection.ids)
+                      if (event.target.checked) next.add(row.id)
+                      else next.delete(row.id)
+                      selection.onChange(next)
+                    }}
+                    className="block size-4 accent-primary"
+                  />
+                </td>
+              ) : null}
               {columns.map((column) => (
                 <td key={column.key} className={cn('px-4 py-3 align-middle', column.className)}>
                   {column.cell(row)}
@@ -117,6 +152,30 @@ export function DataTable<T extends { readonly id: string }>({
         </tbody>
       </table>
     </div>
+  )
+}
+
+function SelectAll<T extends { readonly id: string }>({
+  rows,
+  selection,
+}: {
+  readonly rows: readonly T[]
+  readonly selection: RowSelection<T>
+}) {
+  const chosen = rows.filter((row) => selection.ids.has(row.id)).length
+  return (
+    <input
+      type="checkbox"
+      aria-label="Select all on this page"
+      checked={rows.length > 0 && chosen === rows.length}
+      ref={(input) => {
+        if (input) input.indeterminate = chosen > 0 && chosen < rows.length
+      }}
+      onChange={(event) => {
+        selection.onChange(new Set(event.target.checked ? rows.map((row) => row.id) : []))
+      }}
+      className="block size-4 accent-primary"
+    />
   )
 }
 
@@ -372,6 +431,50 @@ export function FilterSelect({
         ))}
       </Select>
     </div>
+  )
+}
+
+/** A labelled "from … to" pair of date inputs; an empty side is open. */
+export function FilterDates({
+  label,
+  from,
+  to,
+  onChange,
+}: {
+  readonly label: string
+  readonly from: string
+  readonly to: string
+  readonly onChange: (changes: { readonly from: string; readonly to: string }) => void
+}) {
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1">
+      <legend className="mb-1 text-xs font-medium text-muted-foreground">{label}</legend>
+      <div className="flex items-center gap-1.5">
+        <Input
+          type="date"
+          aria-label={`${label} from`}
+          value={from}
+          max={to || undefined}
+          onChange={(event) => {
+            onChange({ from: event.target.value, to })
+          }}
+          className="w-full sm:w-36"
+        />
+        <span aria-hidden="true" className="text-muted-foreground">
+          –
+        </span>
+        <Input
+          type="date"
+          aria-label={`${label} to`}
+          value={to}
+          min={from || undefined}
+          onChange={(event) => {
+            onChange({ from, to: event.target.value })
+          }}
+          className="w-full sm:w-36"
+        />
+      </div>
+    </fieldset>
   )
 }
 

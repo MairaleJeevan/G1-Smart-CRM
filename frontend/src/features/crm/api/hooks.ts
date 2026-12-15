@@ -6,6 +6,7 @@
 import {
   keepPreviousData,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryKey,
@@ -23,6 +24,7 @@ import {
   type LeadListParams,
   type OpportunityListParams,
   type RangeParams,
+  type ScopedRangeParams,
   type TaskListParams,
   type TimelineParams,
 } from './client'
@@ -63,6 +65,34 @@ export function useActingUser(): ActingUser | undefined {
   const grants = useGrants()
   if (grants !== 'all') return session?.user ?? undefined
   return info.data?.acting_user
+}
+
+/** Org Admins and Sales Managers work across people: filter by user, bulk changes (LLD 3.5.4). */
+export function useIsTeamLead(): boolean {
+  const role = useActingUser()?.role
+  return role === 'org_admin' || role === 'sales_manager'
+}
+
+/**
+ * The time zone the API computes periods in (FRD D1): the signed-in user's, or the demo
+ * organization's. The browser's while that is unknown.
+ */
+export function useTimeZone(): string {
+  const info = useDemoInfo()
+  const session = useOptionalSession()
+  return (
+    session?.user?.timezone ??
+    info.data?.organization['timezone'] ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone
+  )
+}
+
+/** Choices for "salesperson" filters: everyone who can own records. */
+export function useOwnerOptions() {
+  const users = useUsers()
+  return (users.data ?? [])
+    .filter((u) => u.role !== 'viewer')
+    .map((u) => ({ value: u.id, label: u.full_name }))
 }
 
 export function useUsers() {
@@ -207,6 +237,16 @@ export function useTasks(params: TaskListParams) {
   })
 }
 
+export function useTask(taskId: string) {
+  return useQuery({
+    queryKey: crmKeys.of('task', taskId),
+    queryFn: async ({ signal }) => {
+      requireRecordId(taskId)
+      return (await crmApi.tasks.get(taskId, signal)).data
+    },
+  })
+}
+
 export function useMyTasks(group: MyTaskGroup) {
   return useQuery({
     queryKey: crmKeys.of('tasks', 'my', group),
@@ -252,11 +292,44 @@ export function useHistory(type: Exclude<RecordType, 'task'>, recordId: string) 
 
 // ------------------------------------------------------------------ dashboard and reports
 
-export function useDashboard(params: RangeParams & { user_id?: string }) {
+export function useDashboard(params: ScopedRangeParams) {
   return useQuery({
     queryKey: crmKeys.of('dashboard', params),
     queryFn: async ({ signal }) => (await crmApi.dashboard(params, signal)).data,
     placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * Closed deals for each period, one dashboard request per period: the API has no trend
+ * endpoint, and its own won and lost definitions (DASH-01) are used unchanged.
+ */
+export function useClosedDealsByPeriod(
+  periods: readonly { readonly from: string; readonly to: string }[],
+  userId: string,
+) {
+  return useQueries({
+    queries: periods.map(({ from, to }) => {
+      const params: ScopedRangeParams = {
+        range: 'custom',
+        from,
+        to,
+        ...(userId ? { user_id: userId } : {}),
+      }
+      return {
+        queryKey: crmKeys.of('dashboard', params),
+        queryFn: async ({ signal }: { signal: AbortSignal }) =>
+          (await crmApi.dashboard(params, signal)).data,
+      }
+    }),
+    combine: (results) => ({
+      isPending: results.some((r) => r.isPending),
+      error: results.find((r) => r.isError)?.error ?? null,
+      data: results.map((r) => r.data?.metrics),
+      refetch: () => {
+        for (const r of results) void r.refetch()
+      },
+    }),
   })
 }
 
@@ -268,7 +341,7 @@ export function usePerformanceReport(params: RangeParams & { sort?: string }) {
   })
 }
 
-export function useLeadReport(params: RangeParams) {
+export function useLeadReport(params: ScopedRangeParams) {
   return useQuery({
     queryKey: crmKeys.of('reports', 'leads', params),
     queryFn: async ({ signal }) => (await crmApi.reports.leads(params, signal)).data,
@@ -276,7 +349,7 @@ export function useLeadReport(params: RangeParams) {
   })
 }
 
-export function usePipelineReport(params: RangeParams) {
+export function usePipelineReport(params: ScopedRangeParams) {
   return useQuery({
     queryKey: crmKeys.of('reports', 'pipeline', params),
     queryFn: async ({ signal }) => (await crmApi.reports.pipeline(params, signal)).data,

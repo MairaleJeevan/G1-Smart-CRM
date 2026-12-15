@@ -59,6 +59,10 @@ const TasksPage = page(
   () => import('@/features/crm/pages/tasks/TasksPage'),
   (m) => m.TasksPage,
 )
+const TaskDetailPage = page(
+  () => import('@/features/crm/pages/tasks/TaskDetailPage'),
+  (m) => m.TaskDetailPage,
+)
 const ActivitiesPage = page(
   () => import('@/features/crm/pages/activities/ActivitiesPage'),
   (m) => m.ActivitiesPage,
@@ -74,6 +78,14 @@ const CopilotPage = page(
 const TeamPage = page(
   () => import('@/features/crm/pages/team/TeamPage'),
   (m) => m.TeamPage,
+)
+const MemberPage = page(
+  () => import('@/features/crm/pages/team/MemberPage'),
+  (m) => m.MemberPage,
+)
+const NotificationsPage = page(
+  () => import('@/features/auth/pages/NotificationsPage'),
+  (m) => m.NotificationsPage,
 )
 const LoginPage = page(
   () => import('@/features/auth/pages/LoginPage'),
@@ -177,6 +189,9 @@ export const routes: RouteObject[] = [
           { path: 'companies/:companyId', element: <CompanyDetailPage /> },
           { path: 'contacts/:contactId', element: <ContactDetailPage /> },
           { path: 'deals/:dealId', element: <DealDetailPage /> },
+          { path: 'tasks/:taskId', element: <TaskDetailPage /> },
+          { path: 'team/:userId', element: <MemberPage /> },
+          { path: 'notifications', element: <NotificationsPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

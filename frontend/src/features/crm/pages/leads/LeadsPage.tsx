@@ -10,7 +10,7 @@ import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { LeadListParams } from '../../api/client'
-import { useLeads, useUsers } from '../../api/hooks'
+import { useIsTeamLead, useLeads, useOwnerOptions } from '../../api/hooks'
 import {
   LEAD_SOURCES,
   LEAD_STATUSES,
@@ -25,10 +25,11 @@ import {
   fullName,
   labelled,
 } from '../../format'
-import { ArchivedBadge, LeadStatusBadge, OwnerCell } from '../../ui/badges'
+import { ArchivedBadge, LeadScore, LeadStatusBadge, OwnerCell } from '../../ui/badges'
 import {
   DataTable,
   EmptyState,
+  FilterDates,
   FilterSelect,
   Pagination,
   SearchBox,
@@ -36,6 +37,7 @@ import {
   type Column,
 } from '../../ui/list'
 import { useUrlState } from '../../ui/url-state'
+import { BulkLeadActions } from './BulkLeadActions'
 import { LeadFormDialog } from './LeadDialogs'
 
 const UNASSIGNED = 'unassigned'
@@ -53,9 +55,15 @@ const COLUMNS: readonly Column<LeadSummary>[] = [
         >
           {fullName(lead)}
         </Link>
-        <p className="truncate text-xs text-muted-foreground">{lead.email ?? lead.phone ?? '—'}</p>
+        <p className="truncate text-xs text-muted-foreground">{lead.email ?? '—'}</p>
       </div>
     ),
+  },
+  {
+    key: 'phone',
+    header: 'Phone',
+    cell: (lead) => lead.phone ?? <span className="text-muted-foreground">—</span>,
+    className: 'hidden 2xl:table-cell whitespace-nowrap tabular-nums',
   },
   {
     key: 'company',
@@ -73,6 +81,12 @@ const COLUMNS: readonly Column<LeadSummary>[] = [
         {lead.archived ? <ArchivedBadge /> : null}
       </span>
     ),
+  },
+  {
+    key: 'score',
+    header: 'AI score',
+    cell: (lead) => <LeadScore score={lead.ai_score} category={lead.ai_category} />,
+    className: 'hidden lg:table-cell',
   },
   {
     key: 'source',
@@ -99,13 +113,19 @@ export function LeadsPage() {
   const url = useUrlState()
   const canCreate = useCan('record.create')
   const [creating, setCreating] = useState(false)
-  const users = useUsers()
+  const people = useOwnerOptions()
+  // LEAD-15: bulk changes are for Org Admins and Sales Managers.
+  const canBulk = useIsTeamLead()
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const owner = url.get('owner')
   const sort = url.get('sort', '-created_at')
   const status = url.get('status') as LeadStatus | ''
   const source = url.get('source') as LeadSource | ''
   const canArchive = useCan('record.archive')
   const archived = canArchive && url.get('archived') === 'only'
+
+  const createdFrom = url.get('created_from')
+  const createdTo = url.get('created_to')
 
   const params: LeadListParams = {
     page: url.page,
@@ -114,9 +134,13 @@ export function LeadsPage() {
     ...(status ? { status: [status] } : {}),
     ...(source ? { source: [source] } : {}),
     ...(owner === UNASSIGNED ? { unassigned: true } : owner ? { owner_id: owner } : {}),
+    ...(createdFrom ? { created_from: createdFrom } : {}),
+    ...(createdTo ? { created_to: createdTo } : {}),
     ...(archived ? { archived: 'only' as const } : {}),
   }
   const leads = useLeads(params)
+  // Only leads on screen can be changed in bulk; a filter or page change drops the others.
+  const selectedLeads = (leads.data?.data ?? []).filter((lead) => selected.has(lead.id))
   const { set } = url
   const onSearch = useCallback(
     (q: string) => {
@@ -124,7 +148,9 @@ export function LeadsPage() {
     },
     [set],
   )
-  const filtered = Boolean(url.get('q') || status || source || owner || archived)
+  const filtered = Boolean(
+    url.get('q') || status || source || owner || createdFrom || createdTo || archived,
+  )
 
   return (
     <PageContainer>
@@ -148,7 +174,15 @@ export function LeadsPage() {
         onClear={
           filtered
             ? () => {
-                url.set({ q: '', status: '', source: '', owner: '', archived: '' })
+                url.set({
+                  q: '',
+                  status: '',
+                  source: '',
+                  owner: '',
+                  created_from: '',
+                  created_to: '',
+                  archived: '',
+                })
               }
             : undefined
         }
@@ -175,16 +209,19 @@ export function LeadsPage() {
         <FilterSelect
           label="Owner"
           value={owner}
-          options={[
-            { value: UNASSIGNED, label: 'Unassigned' },
-            ...(users.data ?? [])
-              .filter((u) => u.role !== 'viewer')
-              .map((u) => ({ value: u.id, label: u.full_name })),
-          ]}
+          options={[{ value: UNASSIGNED, label: 'Unassigned' }, ...people]}
           onChange={(value) => {
             url.set({ owner: value })
           }}
           allLabel="All owners"
+        />
+        <FilterDates
+          label="Created"
+          from={createdFrom}
+          to={createdTo}
+          onChange={({ from, to }) => {
+            url.set({ created_from: from, created_to: to })
+          }}
         />
         {canArchive ? (
           <FilterSelect
@@ -202,6 +239,14 @@ export function LeadsPage() {
         <QueryError error={leads.error} onRetry={() => void leads.refetch()} />
       ) : (
         <>
+          {canBulk ? (
+            <BulkLeadActions
+              leads={selectedLeads}
+              onClear={() => {
+                setSelected(new Set())
+              }}
+            />
+          ) : null}
           <DataTable
             label="Leads"
             columns={COLUMNS}
@@ -209,6 +254,11 @@ export function LeadsPage() {
             loading={leads.isPending}
             refreshing={leads.isPlaceholderData}
             rowHref={(lead) => `/leads/${lead.id}`}
+            selection={
+              canBulk && !archived
+                ? { ids: selected, onChange: setSelected, rowLabel: fullName }
+                : undefined
+            }
             sort={sort}
             onSort={(value) => {
               url.set({ sort: value })

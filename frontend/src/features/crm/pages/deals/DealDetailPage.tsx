@@ -144,7 +144,7 @@ function DealDetail({ deal }: { readonly deal: OpportunityView }) {
       />
 
       {ordered.length ? (
-        <nav aria-label="Pipeline stage" className="mb-6 overflow-x-auto">
+        <nav aria-label="Pipeline stage" className="relative mb-6 overflow-x-auto">
           <ol className="flex min-w-max gap-1.5">
             {ordered.map((stage) => {
               const current = stage.id === deal.stage.id
@@ -195,6 +195,7 @@ function DealDetail({ deal }: { readonly deal: OpportunityView }) {
             <TabsList aria-label="Deal sections">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="activities">Activities</TabsTrigger>
+              <TabsTrigger value="notes">Notes</TabsTrigger>
               <TabsTrigger value="tasks">Tasks</TabsTrigger>
               <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
@@ -236,6 +237,9 @@ function DealDetail({ deal }: { readonly deal: OpportunityView }) {
             </TabsContent>
             <TabsContent value="activities">
               <ActivityTimeline related={related} canLog={!deal.archived} />
+            </TabsContent>
+            <TabsContent value="notes">
+              <ActivityTimeline related={related} canLog={!deal.archived} only="note" />
             </TabsContent>
             <TabsContent value="tasks">
               <TasksPanel related={related} canCreate={!deal.archived} />

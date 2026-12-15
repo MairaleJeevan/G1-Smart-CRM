@@ -12,6 +12,7 @@ import {
   TASK_PRIORITIES,
   type Activity,
   type ActivityType,
+  type RelatedType,
 } from '../../api/schemas'
 import {
   ACTIVITY_TYPE_LABELS,
@@ -22,7 +23,7 @@ import {
   toDateTimeInput,
 } from '../../format'
 import { Field, FormGrid, FormSection } from '../../ui/form'
-import { UserPicker } from '../../ui/pickers'
+import { RelatedFields, UserPicker } from '../../ui/pickers'
 import { useForm } from '../../ui/use-form'
 
 const TIMED: readonly ActivityType[] = ['call', 'meeting']
@@ -42,8 +43,19 @@ const schema = z
     follow_up_due: z.string(),
     follow_up_priority: z.enum(TASK_PRIORITIES),
     follow_up_assignee: z.string(),
+    related_type: z.string(),
+    related_id: z.string(),
   })
   .superRefine((v, ctx) => {
+    if (!v.related_type) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['related_type'],
+        message: 'Choose what the activity is about.',
+      })
+    } else if (!v.related_id) {
+      ctx.addIssue({ code: 'custom', path: ['related_id'], message: 'Choose the record.' })
+    }
     if (new Date(v.occurred_at).getTime() > Date.now() + 60_000) {
       ctx.addIssue({
         code: 'custom',
@@ -66,17 +78,26 @@ const schema = z
 interface ActivityDialogProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
-  readonly related: RelatedInput & { readonly label: string }
+  /** The record it belongs to; omit to choose it in the form. */
+  readonly related?: RelatedInput & { readonly label: string }
   /** The activity to edit; omit to log a new one. */
   readonly activity?: Activity
+  readonly defaultType?: ActivityType
 }
 
-export function ActivityDialog({ open, onOpenChange, related, activity }: ActivityDialogProps) {
+export function ActivityDialog({
+  open,
+  onOpenChange,
+  related,
+  activity,
+  defaultType = 'call',
+}: ActivityDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open ? (
         <ActivityForm
-          related={related}
+          defaultType={defaultType}
+          {...(related ? { related } : {})}
           {...(activity ? { activity } : {})}
           onDone={() => {
             onOpenChange(false)
@@ -97,14 +118,16 @@ function inDays(days: number, hour: number): string {
 function ActivityForm({
   related,
   activity,
+  defaultType,
   onDone,
 }: {
-  readonly related: RelatedInput & { readonly label: string }
+  readonly defaultType: ActivityType
+  readonly related?: RelatedInput & { readonly label: string }
   readonly activity?: Activity
   readonly onDone: () => void
 }) {
   const form = useForm(() => ({
-    type: activity?.type ?? 'call',
+    type: activity?.type ?? defaultType,
     subject: activity?.subject ?? '',
     body: activity?.body ?? '',
     occurred_at: toDateTimeInput(activity ? new Date(activity.occurred_at) : new Date()),
@@ -114,6 +137,9 @@ function ActivityForm({
     follow_up_due: inDays(2, 10),
     follow_up_priority: 'medium',
     follow_up_assignee: '',
+    // An edit never moves the activity: the API keeps its record.
+    related_type: related?.type ?? activity?.related.type ?? '',
+    related_id: related?.id ?? activity?.related.id ?? '',
   }))
 
   const save = useCrmMutation({
@@ -144,7 +170,7 @@ function ActivityForm({
         body: nullable(v.body),
         occurred_at: fromDateTimeInput(v.occurred_at),
         duration_minutes: timed && v.duration_minutes ? Number(v.duration_minutes) : null,
-        related: { type: related.type, id: related.id },
+        related: { type: v.related_type as RelatedType, id: v.related_id },
         follow_up_task: v.follow_up
           ? {
               title: v.follow_up_title.trim(),
@@ -163,11 +189,16 @@ function ActivityForm({
   }
 
   const timed = TIMED.includes(form.values.type as ActivityType)
+  const record = related ?? activity?.related
 
   return (
     <DialogContent
       title={activity ? 'Edit activity' : 'Log activity'}
-      description={`On ${RECORD_TYPE_LABELS[related.type].toLowerCase()} ${related.label}`}
+      description={
+        record
+          ? `On ${RECORD_TYPE_LABELS[record.type].toLowerCase()} ${record.label}`
+          : 'A call, meeting, email or note on a lead, contact, company or deal.'
+      }
       footer={
         <>
           <DialogClose asChild>
@@ -180,6 +211,17 @@ function ActivityForm({
       }
     >
       <form id="activity-form" noValidate onSubmit={submit} className="space-y-5">
+        {record ? null : (
+          <RelatedFields
+            required
+            type={form.values.related_type as RelatedType | ''}
+            id={form.values.related_id}
+            errors={form.errors}
+            onChange={(related_type, related_id) => {
+              form.setValues((v) => ({ ...v, related_type, related_id }))
+            }}
+          />
+        )}
         <FormGrid>
           <Field label="Type" required error={form.errors['type']}>
             {(props) => (

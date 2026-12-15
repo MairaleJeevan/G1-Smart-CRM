@@ -1,8 +1,18 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { ACTIVITY, COMPANY, CONTACT, DEAL, LEAD, TASK, fakeCrm, notFound } from '@/test/fake-crm'
+import {
+  ACTIVITY,
+  COMPANY,
+  CONTACT,
+  DEAL,
+  LEAD,
+  PRIYA,
+  TASK,
+  fakeCrm,
+  notFound,
+} from '@/test/fake-crm'
 import { jsonResponse, renderApp } from '@/test/render-app'
 
 describe('Dashboard', () => {
@@ -265,7 +275,18 @@ describe('Tasks', () => {
 
 describe('Reports and team', () => {
   it('shows the performance and team tables with a CSV download', async () => {
-    renderApp('/reports', fakeCrm().handler)
+    const user = userEvent.setup()
+    const createObjectURL = vi.fn<(file: Blob) => string>(() => 'blob:report')
+    vi.stubGlobal(
+      'URL',
+      Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn<(url: string) => void>() }),
+    )
+    const backend = fakeCrm((c) =>
+      c.path.endsWith('/export')
+        ? new Response('User,Won\n', { status: 200, headers: { 'Content-Type': 'text/csv' } })
+        : undefined,
+    )
+    renderApp('/reports', backend.handler)
 
     expect(
       await screen.findByRole('table', { name: 'Sales performance by salesperson' }),
@@ -273,16 +294,48 @@ describe('Reports and team', () => {
     expect(await screen.findByRole('table', { name: 'Team performance' })).toHaveTextContent(
       'North (demo)',
     )
-    expect(screen.getByRole('link', { name: 'Download CSV' })).toHaveAttribute(
-      'href',
-      '/demo/api/v1/reports/sales-performance/export?range=this_month',
+    await user.click(screen.getByRole('button', { name: 'Download CSV' }))
+    await expect.poll(() => createObjectURL.mock.calls.length).toBe(1)
+    const call = backend.calls.find((c) => c.path === '/reports/sales-performance/export')
+    expect(call?.query.get('range')).toBe('this_month')
+  })
+
+  it('says when the CSV could not be downloaded', async () => {
+    const user = userEvent.setup()
+    renderApp(
+      '/reports',
+      fakeCrm((c) => (c.path.endsWith('/export') ? notFound() : undefined)).handler,
     )
+
+    await user.click(await screen.findByRole('button', { name: 'Download CSV' }))
+    expect(await screen.findByText('The report was not downloaded')).toBeVisible()
+  })
+
+  it('filters a report by salesperson, where the API supports it', async () => {
+    const user = userEvent.setup()
+    const backend = fakeCrm()
+    renderApp('/reports?tab=pipeline', backend.handler)
+
+    await screen.findByRole('option', { name: PRIYA.full_name })
+    await user.selectOptions(screen.getByLabelText('Salesperson'), PRIYA.id)
+    await expect
+      .poll(() =>
+        backend.calls.some(
+          (c) => c.path === '/reports/pipeline' && c.query.get('user_id') === PRIYA.id,
+        ),
+      )
+      .toBe(true)
+
+    await user.click(screen.getByRole('tab', { name: /team performance/ }))
+    expect(screen.queryByLabelText('Salesperson')).toBeNull()
   })
 
   it('lists the demo users read-only', async () => {
     renderApp('/team', fakeCrm().handler)
 
-    expect(await screen.findByRole('table', { name: 'Users' })).toHaveTextContent('Priya Nair')
+    expect(await screen.findByRole('table', { name: 'Members' })).toHaveTextContent('Priya Nair')
     expect(screen.getByText(/Read-only in the demo/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Invite member' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Audit log' })).toBeNull()
   })
 })

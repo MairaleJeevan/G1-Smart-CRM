@@ -24,9 +24,16 @@ import {
   formatMoney,
   fullName,
 } from '../../format'
-import { ArchivedBadge, LeadStatusBadge, OwnerCell, RecordLinkView } from '../../ui/badges'
+import {
+  ArchivedBadge,
+  LeadScore,
+  LeadStatusBadge,
+  OwnerCell,
+  RecordLinkView,
+} from '../../ui/badges'
 import { DetailGrid, DetailHeader, DetailItem, DetailSkeleton } from '../../ui/detail'
 import { ArchiveAction, AssignAction } from '../shared/RecordActions'
+import { RelatedDeals } from '../shared/RelatedDeals'
 import { ActivityTimeline, HistoryPanel, TasksPanel } from '../shared/RecordPanels'
 import { ConvertDialog, LeadFormDialog, StatusDialog } from './LeadDialogs'
 
@@ -63,6 +70,7 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
   const can = (action: string) => lead.allowed_actions.includes(action)
   const name = fullName(lead)
   const related = { type: 'lead' as const, id: lead.id, label: name }
+  const scored = lead.ai.score !== null && lead.ai.score !== undefined
   const writable = !lead.archived && lead.status !== 'converted'
 
   const claim = useCrmMutation({
@@ -176,6 +184,8 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
             <TabsList aria-label="Lead sections">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="activities">Activities</TabsTrigger>
+              <TabsTrigger value="notes">Notes</TabsTrigger>
+              <TabsTrigger value="deals">Deals</TabsTrigger>
               <TabsTrigger value="tasks">Tasks</TabsTrigger>
               <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
@@ -219,6 +229,17 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
             </TabsContent>
             <TabsContent value="activities">
               <ActivityTimeline related={related} canLog={!lead.archived} />
+            </TabsContent>
+            <TabsContent value="notes">
+              <ActivityTimeline related={related} canLog={!lead.archived} only="note" />
+            </TabsContent>
+            <TabsContent value="deals">
+              <RelatedDeals
+                filter={{ lead_id: lead.id }}
+                label={`Deals from ${name}`}
+                empty="No deals linked to this lead"
+                hint="A deal appears here when the lead is converted with one, or when a deal names this lead."
+              />
             </TabsContent>
             <TabsContent value="tasks">
               <TasksPanel related={related} canCreate={!lead.archived} />
@@ -283,14 +304,23 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
                 <p className="flex items-start gap-2 text-sm text-muted-foreground">
                   <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                   <span>
-                    Not scored here. Use the{' '}
+                    {scored ? (
+                      <>
+                        <LeadScore score={lead.ai.score} category={lead.ai.category} /> scored{' '}
+                        {formatDateTime(lead.ai.scored_at)}
+                        {lead.ai.stale ? ', before the latest changes' : ''}. Use the{' '}
+                      </>
+                    ) : (
+                      <>This lead has no saved score. Use the </>
+                    )}
                     <Link
                       to={`/copilot?lead=${encodeURIComponent(lead.id)}`}
                       className="font-medium text-primary underline-offset-4 hover:underline"
                     >
                       AI Copilot
                     </Link>{' '}
-                    to score this lead or draft a follow-up. AI is off unless the server enables it.
+                    to {scored ? 'review the lead' : 'score this lead'} or draft a follow-up. AI is
+                    off unless the server enables it.
                   </span>
                 </p>
               </CardBody>

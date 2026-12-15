@@ -1,9 +1,10 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 
 import { Input, Select } from '@/components/ui/input'
 
-import { RANGE_NAMES, type RangeName, type RangeView } from '../api/schemas'
-import { RANGE_LABELS, formatDate } from '../format'
+import type { RangeView } from '../api/schemas'
+import { formatDate } from '../format'
+import { PERIODS, PERIOD_LABELS, type Period } from './range-params'
 
 /** Date range for the dashboard and reports; custom ranges use two date inputs. */
 export function RangeFilter({
@@ -12,13 +13,16 @@ export function RangeFilter({
   to,
   onChange,
   resolved,
+  children,
 }: {
-  readonly range: RangeName
+  readonly range: Period
   readonly from: string
   readonly to: string
   readonly onChange: (changes: { range?: string; from?: string; to?: string }) => void
   /** The period the API actually used, shown for clarity. */
   readonly resolved?: RangeView | undefined
+  /** Further filters, shown in the same row. */
+  readonly children?: ReactNode
 }) {
   const id = useId()
   return (
@@ -35,9 +39,9 @@ export function RangeFilter({
           }}
           className="w-40"
         >
-          {RANGE_NAMES.map((name) => (
+          {PERIODS.map((name) => (
             <option key={name} value={name}>
-              {RANGE_LABELS[name]}
+              {PERIOD_LABELS[name]}
             </option>
           ))}
         </Select>
@@ -76,6 +80,7 @@ export function RangeFilter({
           </div>
         </>
       ) : null}
+      {children}
       {resolved ? (
         <p className="pb-2 text-xs text-muted-foreground">
           {formatDate(resolved.from)} – {formatDate(resolved.to)} ({resolved.timezone})

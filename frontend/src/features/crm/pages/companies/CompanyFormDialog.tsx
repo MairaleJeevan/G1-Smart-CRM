@@ -9,7 +9,7 @@ import { Input, Select, Textarea } from '@/components/ui/input'
 import { crmApi, type CustomerInput } from '../../api/client'
 import { useCrmMutation, useActingUser } from '../../api/hooks'
 import { COMPANY_SIZES, type CompanySize, type CustomerView } from '../../api/schemas'
-import { COMPANY_SIZE_LABELS, labelled, nullable } from '../../format'
+import { formHint, COMPANY_SIZE_LABELS, labelled, nullable } from '../../format'
 import { Field, FormGrid } from '../../ui/form'
 import { UserPicker } from '../../ui/pickers'
 import { useForm } from '../../ui/use-form'
@@ -119,7 +119,7 @@ function CompanyForm({
     <DialogContent
       size="lg"
       title={company ? `Edit ${company.name}` : 'New company'}
-      description="Fictional demo data only. Mark demo company names with “(demo)”."
+      description={formHint('Only the name is required.')}
       footer={
         <>
           <DialogClose asChild>

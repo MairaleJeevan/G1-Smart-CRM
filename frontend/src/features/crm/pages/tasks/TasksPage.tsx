@@ -1,5 +1,6 @@
 import { ListChecks, Pencil, Plus } from 'lucide-react'
 import { useCallback, useState } from 'react'
+import { Link } from 'react-router'
 
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -11,7 +12,7 @@ import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { TaskListParams } from '../../api/client'
-import { useMyTasks, useMyTasksSummary, useTasks, useUsers } from '../../api/hooks'
+import { useIsTeamLead, useMyTasks, useMyTasksSummary, useTasks, useUsers } from '../../api/hooks'
 import {
   MY_TASK_GROUPS,
   TASK_PRIORITIES,
@@ -22,7 +23,7 @@ import {
   type TaskStatus,
 } from '../../api/schemas'
 import { TASK_PRIORITY_LABELS, TASK_STATUS_LABELS, formatDateTime, labelled } from '../../format'
-import { PriorityBadge, RecordLinkView, TaskStatusBadge } from '../../ui/badges'
+import { ArchivedBadge, PriorityBadge, RecordLinkView, TaskStatusBadge } from '../../ui/badges'
 import {
   DataTable,
   EmptyState,
@@ -34,6 +35,7 @@ import {
 } from '../../ui/list'
 import { useUrlState } from '../../ui/url-state'
 import { TaskToggle } from '../shared/RecordPanels'
+import { TaskCalendar } from './TaskCalendar'
 import { TaskDialog } from './TaskDialog'
 
 const GROUP_LABELS: Readonly<Record<MyTaskGroup, string>> = {
@@ -50,14 +52,20 @@ function columns(onEdit: (task: Task) => void): readonly Column<Task>[] {
       header: 'Task',
       cell: (t) => (
         <div className="min-w-0">
-          <p
+          <Link
+            to={`/tasks/${t.id}`}
             className={cn(
-              'font-medium text-foreground',
+              'font-medium text-foreground hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               t.status === 'completed' && 'text-muted-foreground line-through',
             )}
           >
             {t.title}
-          </p>
+          </Link>
+          {t.archived ? (
+            <span className="ml-1.5">
+              <ArchivedBadge />
+            </span>
+          ) : null}
           {t.description ? (
             <p className="line-clamp-1 text-xs text-muted-foreground">{t.description}</p>
           ) : null}
@@ -127,8 +135,10 @@ function columns(onEdit: (task: Task) => void): readonly Column<Task>[] {
 export function TasksPage() {
   const url = useUrlState()
   const canCreate = useCan('record.create')
+  const teamLead = useIsTeamLead()
   const [dialog, setDialog] = useState<{ readonly task?: Task } | null>(null)
-  const view = url.get('view', 'my') === 'all' ? 'all' : 'my'
+  const raw = url.get('view', 'my')
+  const view = raw === 'all' || raw === 'calendar' ? raw : 'my'
   const onEdit = useCallback((task: Task) => {
     setDialog({ task })
   }, [])
@@ -154,18 +164,22 @@ export function TasksPage() {
       <Tabs
         value={view}
         onValueChange={(value) => {
-          url.set({ view: value === 'all' ? 'all' : '', group: '' })
+          url.set({ view: value === 'my' ? '' : value, group: '', month: '', assignee: '' })
         }}
       >
         <TabsList aria-label="Task views">
           <TabsTrigger value="my">My tasks</TabsTrigger>
-          <TabsTrigger value="all">All tasks</TabsTrigger>
+          <TabsTrigger value="all">{teamLead ? 'Team tasks' : 'All tasks'}</TabsTrigger>
+          <TabsTrigger value="calendar">Calendar</TabsTrigger>
         </TabsList>
         <TabsContent value="my">
           <MyTasks onEdit={onEdit} />
         </TabsContent>
         <TabsContent value="all">
           <AllTasks onEdit={onEdit} />
+        </TabsContent>
+        <TabsContent value="calendar">
+          <TaskCalendar />
         </TabsContent>
       </Tabs>
       <TaskDialog

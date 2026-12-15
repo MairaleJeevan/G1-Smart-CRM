@@ -138,6 +138,7 @@ function CompanyDetail({ company }: { readonly company: CustomerView }) {
           <TabsTrigger value="deals">Deals ({deals.data?.meta?.total_items ?? '…'})</TabsTrigger>
           <TabsTrigger value="leads">Leads ({leads.data?.meta?.total_items ?? '…'})</TabsTrigger>
           <TabsTrigger value="activities">Activities</TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
@@ -303,6 +304,9 @@ function CompanyDetail({ company }: { readonly company: CustomerView }) {
             Includes activities on this company&rsquo;s contacts and deals.
           </p>
           <ActivityTimeline related={related} combined canLog={!company.archived} />
+        </TabsContent>
+        <TabsContent value="notes">
+          <ActivityTimeline related={related} canLog={!company.archived} only="note" />
         </TabsContent>
         <TabsContent value="tasks">
           <TasksPanel related={related} canCreate={!company.archived} />

@@ -8,9 +8,9 @@ import {
   useOpportunities,
   useStages,
 } from '../api/hooks'
-import type { StageType } from '../api/schemas'
-import { ROLE_LABELS, fullName } from '../format'
-import type { ControlProps } from './form'
+import type { RelatedType, StageType } from '../api/schemas'
+import { RECORD_TYPE_LABELS, ROLE_LABELS, fullName } from '../format'
+import { Field, FormGrid, type ControlProps } from './form'
 
 interface PickerProps extends ControlProps {
   readonly value: string
@@ -129,5 +129,74 @@ export function DealPicker(props: PickerProps) {
         </option>
       ))}
     </Select>
+  )
+}
+
+const RELATED_TYPES: readonly RelatedType[] = ['lead', 'contact', 'customer', 'opportunity']
+
+const RELATED_PICKERS = {
+  lead: LeadPicker,
+  contact: ContactPicker,
+  customer: CompanyPicker,
+  opportunity: DealPicker,
+} as const
+
+/** Chooses the record a task or activity belongs to: its type, then the record. */
+export function RelatedFields({
+  type,
+  id,
+  onChange,
+  errors,
+  required = false,
+}: {
+  readonly type: RelatedType | ''
+  readonly id: string
+  readonly onChange: (type: RelatedType | '', id: string) => void
+  readonly errors: Readonly<Record<string, string>>
+  readonly required?: boolean
+}) {
+  const Picker = type ? RELATED_PICKERS[type] : null
+  return (
+    <FormGrid>
+      <Field
+        label="Related to"
+        required={required}
+        error={errors['related_type'] ?? errors['related.type']}
+      >
+        {(props) => (
+          <Select
+            {...props}
+            value={type}
+            onChange={(event) => {
+              onChange(event.target.value as RelatedType | '', '')
+            }}
+          >
+            <option value="">{required ? 'Choose a record type' : 'None'}</option>
+            {RELATED_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {RECORD_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {type && Picker ? (
+        <Field
+          label={RECORD_TYPE_LABELS[type]}
+          required
+          error={errors['related_id'] ?? errors['related.id'] ?? errors['related']}
+        >
+          {(props) => (
+            <Picker
+              {...props}
+              value={id}
+              onChange={(value) => {
+                onChange(type, value)
+              }}
+            />
+          )}
+        </Field>
+      ) : null}
+    </FormGrid>
   )
 }

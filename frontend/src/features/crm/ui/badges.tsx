@@ -66,6 +66,32 @@ export function LeadStatusBadge({ status }: { readonly status: LeadStatus }) {
   return <Pill tone={LEAD_TONES[status]}>{LEAD_STATUS_LABELS[status]}</Pill>
 }
 
+const SCORE_TONES: Readonly<Record<string, Tone>> = {
+  high: 'emerald',
+  medium: 'amber',
+  low: 'slate',
+}
+
+/** An AI lead score (0–100) with its category; "Not scored" when there is none. */
+export function LeadScore({
+  score,
+  category,
+}: {
+  readonly score: number | null | undefined
+  readonly category: string | null | undefined
+}) {
+  if (score === null || score === undefined) {
+    return <span className="text-xs whitespace-nowrap text-muted-foreground">Not scored</span>
+  }
+  const words = category ? category.charAt(0).toUpperCase() + category.slice(1) : null
+  return (
+    <Pill tone={SCORE_TONES[category?.toLowerCase() ?? ''] ?? 'slate'}>
+      <span className="tabular-nums">{score}</span>
+      {words ? `· ${words}` : null}
+    </Pill>
+  )
+}
+
 export function StageBadge({ stage }: { readonly stage: Pick<Stage, 'name' | 'type'> }) {
   const tone: Tone = stage.type === 'won' ? 'emerald' : stage.type === 'lost' ? 'red' : 'sky'
   return <Pill tone={tone}>{stage.name}</Pill>
@@ -123,12 +149,12 @@ export function RecordLinkView({
 }) {
   if (!link) return <span className="text-muted-foreground">—</span>
   const prefix = showType ? `${RECORD_TYPE_LABELS[link.type]}: ` : ''
-  if (!link.visible || link.type === 'task') {
+  if (!link.visible) {
     return (
       <span className="inline-flex items-center gap-1 text-muted-foreground">
         <Link2Off aria-hidden="true" className="size-3.5" />
         {prefix}
-        {link.visible ? link.label : 'Not visible to you'}
+        Not visible to you
       </span>
     )
   }

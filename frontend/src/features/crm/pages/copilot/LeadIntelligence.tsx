@@ -126,7 +126,7 @@ function ScoreCard({ result, leadId }: { readonly result: AIScore; readonly lead
         </div>
         <p className="text-sm leading-relaxed text-foreground">{result.explanation}</p>
 
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Criteria ratings</caption>
             <thead>

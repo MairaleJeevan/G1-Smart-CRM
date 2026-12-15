@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import { StatusPanel } from '@/components/feedback/StatusPanel'
 import { Button } from '@/components/ui/button'
+import { env } from '@/config/env'
 import { ApiError, CLIENT_ERROR_CODES } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 
@@ -27,6 +28,24 @@ export function DemoBanner() {
 }
 
 function errorText(error: unknown): { readonly title: string; readonly hint: string } {
+  if (error instanceof ApiError && env.authMode === 'session') {
+    if (error.code === CLIENT_ERROR_CODES.network) {
+      return {
+        title: 'The server could not be reached',
+        hint: 'Check your connection and try again.',
+      }
+    }
+    if (error.status === 403) {
+      return {
+        title: 'You do not have access to this',
+        hint: 'Your role does not allow it. Ask your organization admin if you need access.',
+      }
+    }
+    if (error.status === 404) {
+      return { title: 'Not found', hint: 'It does not exist, or it is not visible to you.' }
+    }
+    return { title: 'Something went wrong', hint: 'The data could not be loaded. Try again.' }
+  }
   if (error instanceof ApiError) {
     if (error.code === CLIENT_ERROR_CODES.network) {
       return {

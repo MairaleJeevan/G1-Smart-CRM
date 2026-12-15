@@ -1,4 +1,5 @@
 import {
+  Archive,
   CalendarClock,
   CheckCircle2,
   FileText,
@@ -13,9 +14,13 @@ import {
   Users,
 } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/input'
+
+import { cn } from '@/lib/utils'
 
 import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
@@ -94,14 +99,62 @@ export function ActivityItem({
             {activity.body}
           </p>
         ) : null}
-        {onEdit && activity.allowed_actions.includes('edit') ? (
-          <Button variant="link" size="xs" className="mt-1 h-auto px-0" onClick={onEdit}>
-            <Pencil aria-hidden="true" />
-            Edit
-          </Button>
+        {onEdit ? (
+          <div className="mt-1 flex gap-3">
+            {activity.allowed_actions.includes('edit') ? (
+              <Button
+                variant="link"
+                size="xs"
+                className="h-auto px-0"
+                aria-label={`Edit activity: ${activity.subject}`}
+                onClick={onEdit}
+              >
+                <Pencil aria-hidden="true" />
+                Edit
+              </Button>
+            ) : null}
+            {activity.allowed_actions.includes('archive') ? (
+              <ArchiveActivity activity={activity} />
+            ) : null}
+          </div>
         ) : null}
       </div>
     </li>
+  )
+}
+
+function ArchiveActivity({ activity }: { readonly activity: Activity }) {
+  const [confirming, setConfirming] = useState(false)
+  const archive = useCrmMutation({
+    mutationFn: () => crmApi.activities.archive(activity.id),
+    success: 'Activity archived',
+  })
+  return (
+    <>
+      <Button
+        variant="link"
+        size="xs"
+        className="h-auto px-0 text-muted-foreground"
+        aria-label={`Archive activity: ${activity.subject}`}
+        onClick={() => {
+          setConfirming(true)
+        }}
+      >
+        <Archive aria-hidden="true" />
+        Archive
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Archive this activity?"
+        description={`“${activity.subject}” will no longer appear in timelines. It is not deleted, but this application has no list of archived activities to restore it from.`}
+        confirmLabel="Archive activity"
+        pending={archive.isPending}
+        onConfirm={() => {
+          archive.mutate(undefined)
+        }}
+      />
+    </>
   )
 }
 
@@ -110,11 +163,14 @@ export function ActivityTimeline({
   related,
   combined = false,
   canLog = true,
+  only,
 }: {
   readonly related: Related
   /** Companies: include activities of their contacts and deals (CUST-02). */
   readonly combined?: boolean
   readonly canLog?: boolean
+  /** One activity type only, for the "Notes" tab; hides the type filter. */
+  readonly only?: ActivityType
 }) {
   // "Create tasks and activities" needs record.create (LLD 3.5.4; UI-01).
   const mayCreate = useCan('record.create')
@@ -123,14 +179,16 @@ export function ActivityTimeline({
   const timeline = useTimeline({
     record_type: related.type,
     record_id: related.id,
-    ...(type ? { type } : {}),
+    ...((only ?? type) ? { type: only ?? (type as ActivityType) } : {}),
     ...(combined ? { combined: true } : {}),
   })
 
   return (
-    <section aria-label="Activity timeline">
+    <section aria-label={only === 'note' ? 'Notes' : 'Activity timeline'}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+        <label
+          className={cn('flex items-center gap-2 text-sm text-muted-foreground', only && 'hidden')}
+        >
           Show
           <Select
             value={type}
@@ -155,7 +213,7 @@ export function ActivityTimeline({
             }}
           >
             <Plus aria-hidden="true" />
-            Log activity
+            {only === 'note' ? 'Add note' : 'Log activity'}
           </Button>
         ) : null}
       </div>
@@ -166,8 +224,12 @@ export function ActivityTimeline({
       ) : timeline.data.data.length === 0 ? (
         <EmptyState
           icon={CalendarClock}
-          title="No activities yet"
-          description="Calls, meetings, emails and notes logged here build the record's history."
+          title={only === 'note' ? 'No notes yet' : 'No activities yet'}
+          description={
+            only === 'note'
+              ? 'Notes are dated and signed, and also appear in the activity timeline.'
+              : "Calls, meetings, emails and notes logged here build the record's history."
+          }
         />
       ) : (
         <ol className="rounded-xl border border-border bg-card p-5 shadow-surface">
@@ -189,6 +251,7 @@ export function ActivityTimeline({
           if (!open) setDialog(null)
         }}
         related={related}
+        {...(only ? { defaultType: only } : {})}
         {...(dialog?.activity ? { activity: dialog.activity } : {})}
       />
     </section>
@@ -196,7 +259,13 @@ export function ActivityTimeline({
 }
 
 /** Completes or reopens a task. */
-export function TaskToggle({ task }: { readonly task: Task }) {
+export function TaskToggle({
+  task,
+  size = 'xs',
+}: {
+  readonly task: Task
+  readonly size?: 'xs' | 'default'
+}) {
   const complete = task.status !== 'completed'
   const toggle = useCrmMutation({
     mutationFn: () =>
@@ -210,7 +279,7 @@ export function TaskToggle({ task }: { readonly task: Task }) {
   return (
     <Button
       variant="outline"
-      size="xs"
+      size={size}
       disabled={toggle.isPending}
       onClick={() => {
         toggle.mutate(undefined)
@@ -273,7 +342,12 @@ export function TasksPanel({
               className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">{task.title}</p>
+                <Link
+                  to={`/tasks/${task.id}`}
+                  className="text-sm font-medium text-foreground hover:text-primary hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {task.title}
+                </Link>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Due {formatDateTime(task.due_at)} · {task.assignee.full_name}
                 </p>

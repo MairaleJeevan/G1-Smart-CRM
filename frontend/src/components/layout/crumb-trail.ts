@@ -6,6 +6,8 @@ const DETAIL_NAMES: Readonly<Record<string, string>> = {
   companies: 'Company',
   contacts: 'Contact',
   deals: 'Deal',
+  tasks: 'Task',
+  team: 'Member',
 }
 
 export interface Crumb {
@@ -17,6 +19,7 @@ export interface Crumb {
 export function crumbsFor(pathname: string): readonly Crumb[] {
   const [first, second] = pathname.split('/').filter(Boolean)
   if (first === 'profile') return [{ label: 'Your profile' }]
+  if (first === 'notifications') return [{ label: 'Notifications' }]
   const screen = SCREENS.find((s) => s.path === `/${first ?? ''}`)
   if (!screen) return []
   const detail = second && first ? DETAIL_NAMES[first] : undefined

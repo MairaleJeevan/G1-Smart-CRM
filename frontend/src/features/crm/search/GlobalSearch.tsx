@@ -161,6 +161,7 @@ export function GlobalSearch() {
         <Popover.Content
           id={listId}
           align="start"
+          collisionPadding={16}
           sideOffset={6}
           aria-label="Search results"
           onOpenAutoFocus={(event) => {

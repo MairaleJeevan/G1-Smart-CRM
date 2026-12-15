@@ -6,7 +6,7 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { Input, Select, Textarea } from '@/components/ui/input'
 
 import { crmApi, type RelatedInput, type TaskInput } from '../../api/client'
-import { useCrmMutation, useDemoInfo } from '../../api/hooks'
+import { useActingUser, useCrmMutation } from '../../api/hooks'
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -23,10 +23,8 @@ import {
   toDateTimeInput,
 } from '../../format'
 import { Field, FormGrid } from '../../ui/form'
-import { CompanyPicker, ContactPicker, DealPicker, LeadPicker, UserPicker } from '../../ui/pickers'
+import { RelatedFields, UserPicker } from '../../ui/pickers'
 import { useForm } from '../../ui/use-form'
-
-const RELATED_TYPES: readonly RelatedType[] = ['lead', 'contact', 'customer', 'opportunity']
 
 const schema = z.object({
   title: z.string().trim().min(1, 'Enter a title.').max(200, 'At most 200 characters.'),
@@ -84,7 +82,7 @@ function TaskForm({
   readonly related?: RelatedInput & { readonly label: string }
   readonly onDone: () => void
 }) {
-  const info = useDemoInfo()
+  const acting = useActingUser()
   const form = useForm(() => {
     const current = relatedOf(task?.related ?? null)
     return {
@@ -116,7 +114,7 @@ function TaskForm({
       form.setErrors({ related_id: 'Choose the related record, or set "Related to" to none.' })
       return
     }
-    const assignee = values.assignee_id ? values.assignee_id : (info.data?.acting_user.id ?? null)
+    const assignee = values.assignee_id ? values.assignee_id : (acting?.id ?? null)
     save.mutate(
       {
         title: values.title,
@@ -135,14 +133,6 @@ function TaskForm({
         },
       },
     )
-  }
-
-  const relatedType = form.values.related_type as RelatedType | ''
-  const pickerProps = {
-    value: form.values.related_id,
-    onChange: (value: string) => {
-      form.set('related_id', value)
-    },
   }
 
   return (
@@ -213,51 +203,14 @@ function TaskForm({
             <span className="font-medium text-foreground">{related.label}</span>
           </p>
         ) : (
-          <FormGrid>
-            <Field label="Related to" error={form.errors['related.type']}>
-              {(props) => (
-                <Select
-                  {...props}
-                  value={form.values.related_type}
-                  onChange={(event) => {
-                    form.setValues((v) => ({
-                      ...v,
-                      related_type: event.target.value,
-                      related_id: '',
-                    }))
-                  }}
-                >
-                  <option value="">None</option>
-                  {RELATED_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {RECORD_TYPE_LABELS[type]}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            {relatedType ? (
-              <Field
-                label={RECORD_TYPE_LABELS[relatedType]}
-                required
-                error={
-                  form.errors['related_id'] ?? form.errors['related.id'] ?? form.errors['related']
-                }
-              >
-                {(props) =>
-                  relatedType === 'lead' ? (
-                    <LeadPicker {...props} {...pickerProps} />
-                  ) : relatedType === 'contact' ? (
-                    <ContactPicker {...props} {...pickerProps} />
-                  ) : relatedType === 'customer' ? (
-                    <CompanyPicker {...props} {...pickerProps} />
-                  ) : (
-                    <DealPicker {...props} {...pickerProps} />
-                  )
-                }
-              </Field>
-            ) : null}
-          </FormGrid>
+          <RelatedFields
+            type={form.values.related_type as RelatedType | ''}
+            id={form.values.related_id}
+            errors={form.errors}
+            onChange={(related_type, related_id) => {
+              form.setValues((v) => ({ ...v, related_type, related_id }))
+            }}
+          />
         )}
       </form>
     </DialogContent>

@@ -9,7 +9,7 @@ import { Input, Textarea } from '@/components/ui/input'
 import { crmApi, type OpportunityInput } from '../../api/client'
 import { useCrmMutation, useStages } from '../../api/hooks'
 import type { OpportunitySummary, OpportunityView, Stage } from '../../api/schemas'
-import { toDateInput } from '../../format'
+import { currencyCode, toDateInput } from '../../format'
 import { Field, FormGrid } from '../../ui/form'
 import { CompanyPicker, ContactPicker, LeadPicker, StagePicker } from '../../ui/pickers'
 import { useForm } from '../../ui/use-form'
@@ -161,7 +161,7 @@ function DealForm({
           {(p) => <Input {...p} {...form.text('name')} maxLength={120} />}
         </Field>
         <FormGrid>
-          <Field label="Value (INR)" required error={form.errors['value']}>
+          <Field label={`Value (${currencyCode()})`} required error={form.errors['value']}>
             {(p) => <Input {...p} inputMode="decimal" {...form.text('value')} />}
           </Field>
           <Field label="Expected close date" required error={form.errors['expected_close_date']}>

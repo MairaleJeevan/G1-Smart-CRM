@@ -29,8 +29,8 @@ const MAIN_CONTENT_ID = 'main-content'
 
 /**
  * Organization workspace layout: navy sidebar from the `lg` breakpoint, a menu sheet below
- * it, and a top bar with breadcrumbs and the global search (UI-04) on every size. In session mode the top bar holds the
- * notifications bell and the user menu; in demo mode a Demo badge and the Demo Mode banner
+ * it, and a top bar with breadcrumbs and the global search (UI-04) on every size. In
+ * session mode the top bar holds the notifications bell and the user menu; in demo mode a Demo badge and the Demo Mode banner
  * (fictional in-memory data, no sign-in). Saves and errors appear as toasts.
  */
 export function AppShell() {
@@ -54,9 +54,11 @@ export function AppShell() {
           <div className="flex-1 overflow-y-auto px-3">
             <SidebarNav />
           </div>
-          <div className="p-4">
-            <EnvironmentNotice />
-          </div>
+          {mode === 'demo' ? (
+            <div className="p-4">
+              <EnvironmentNotice />
+            </div>
+          ) : null}
         </aside>
 
         <div className="flex min-h-dvh flex-col lg:pl-64">
@@ -90,19 +92,21 @@ export function AppShell() {
                     }}
                   />
                 </div>
-                <div className="p-4">
-                  <EnvironmentNotice />
-                </div>
+                {mode === 'demo' ? (
+                  <div className="p-4">
+                    <EnvironmentNotice />
+                  </div>
+                ) : null}
               </SheetContent>
             </Sheet>
-            <span className="text-sm font-semibold tracking-tight text-foreground lg:hidden">
+            <span className="hidden text-sm font-semibold tracking-tight text-foreground md:inline lg:hidden">
               G1 Smart CRM
             </span>
             <div className="hidden min-w-0 sm:block">
               <Breadcrumbs />
             </div>
-            <div className="ml-auto flex items-center gap-1">
-              <div className="mr-1 hidden w-56 sm:block lg:w-72">
+            <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1">
+              <div className="mr-1 min-w-0 flex-1 sm:max-w-56 lg:max-w-72">
                 <GlobalSearch />
               </div>
               {mode === 'session' ? (

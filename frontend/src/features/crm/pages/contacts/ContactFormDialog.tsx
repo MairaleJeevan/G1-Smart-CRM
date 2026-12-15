@@ -9,7 +9,7 @@ import { Input, Textarea } from '@/components/ui/input'
 import { crmApi, type ContactInput } from '../../api/client'
 import { useCrmMutation, useActingUser } from '../../api/hooks'
 import type { ContactView } from '../../api/schemas'
-import { fullName, nullable } from '../../format'
+import { formHint, fullName, nullable } from '../../format'
 import { Field, FormGrid } from '../../ui/form'
 import { CompanyPicker, UserPicker } from '../../ui/pickers'
 import { useForm } from '../../ui/use-form'
@@ -116,7 +116,7 @@ function ContactForm({
     <DialogContent
       size="lg"
       title={contact ? `Edit ${fullName(contact)}` : 'New contact'}
-      description="Fictional demo data only: do not enter real personal information."
+      description={formHint('A person at a company, or an individual buyer.')}
       footer={
         <>
           <DialogClose asChild>

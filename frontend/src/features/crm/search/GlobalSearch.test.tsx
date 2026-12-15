@@ -60,7 +60,8 @@ describe('global search', () => {
     const { router } = renderApp('/dashboard', fakeCrm().handler)
 
     await user.type(await screen.findByRole('searchbox', { name: SEARCH }), 'arjun')
-    await user.click(await screen.findByRole('link', { name: /Arjun Desai/ }))
+    const results = await screen.findByRole('dialog', { name: 'Search results' })
+    await user.click(await within(results).findByRole('link', { name: /Arjun Desai/ }))
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/leads/${LEAD.id}`)

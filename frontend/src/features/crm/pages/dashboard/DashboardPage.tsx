@@ -1,15 +1,15 @@
 import {
   AlarmClock,
-  ArrowRight,
+  CalendarCheck,
   CircleDollarSign,
   ListTodo,
   Percent,
   Target,
+  ThumbsDown,
   TrendingUp,
   Trophy,
   UserCheck,
 } from 'lucide-react'
-import { Link } from 'react-router'
 
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -18,54 +18,57 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { env } from '@/config/env'
 import { useCan } from '@/features/auth/auth-context'
 import { QueryError, Skeleton } from '@/features/demo/components'
+import { cn } from '@/lib/utils'
 
+import { useActingUser, useDashboard, useIsTeamLead, useOwnerOptions } from '../../api/hooks'
+import { LEAD_STATUSES, type Dashboard } from '../../api/schemas'
 import {
-  useDashboard,
-  useDemoInfo,
-  useMyTasks,
-  usePerformanceReport,
-  useRecentActivities,
-} from '../../api/hooks'
-import { LEAD_STATUSES } from '../../api/schemas'
-import {
-  LEAD_SOURCE_LABELS,
-  LEAD_STATUS_LABELS,
   LEAD_STATUS_FILLS,
-  roleLabel,
-  formatDate,
-  formatDateTime,
+  LEAD_STATUS_LABELS,
   formatMoney,
   formatPercent,
+  roleLabel,
 } from '../../format'
-import { PriorityBadge, RecordLinkView, StageBadge } from '../../ui/badges'
 import { BarList, SegmentBar, StatTile } from '../../ui/charts'
-import { EmptyState } from '../../ui/list'
+import { EmptyState, FilterSelect } from '../../ui/list'
 import { RangeFilter } from '../../ui/RangeFilter'
 import { useRangeParams } from '../../ui/range-params'
-import { ActivityItem } from '../shared/RecordPanels'
-
-const viewAll =
-  'inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
+import { RevenueTrendCard } from '../shared/Trend'
+import {
+  ConversionCard,
+  MoreLink,
+  MyTasksCard,
+  OverdueCard,
+  RecentActivitiesCard,
+  RecentLeadsCard,
+  RecentNotificationsCard,
+  SalesPerformanceCard,
+  SourcesCard,
+  UpcomingClosesCard,
+} from './cards'
 
 export function DashboardPage() {
-  const info = useDemoInfo()
-  const { range, from, to, params, change } = useRangeParams()
-  const dashboard = useDashboard(params)
-  const m = dashboard.data?.metrics
-  const role = info.data?.acting_user.role
+  const acting = useActingUser()
+  const people = useOwnerOptions()
+  const teamLead = useIsTeamLead()
+  const { range, from, to, params, change, url } = useRangeParams()
+  // The API accepts user_id from Org Admins and Sales Managers only (DASH-API-01).
+  const userId = teamLead ? url.get('user') : ''
+  const dashboard = useDashboard({ ...params, ...(userId ? { user_id: userId } : {}) })
   // DASH-10: the performance report needs report.performance (LLD 3.5.4, 7.9.2).
   const canSeePerformance = useCan('report.performance')
+  const m = dashboard.data?.metrics
 
   return (
     <PageContainer>
       <PageHeader
         title="Dashboard"
         description={
-          info.data
-            ? `Viewing as ${info.data.acting_user.full_name} (${roleLabel(role ?? '')}), organization-wide. All figures are computed live from the fictional demo records.`
-            : env.authMode === 'demo'
-              ? 'Sales metrics computed live from the fictional demo records.'
-              : 'Sales metrics for the records you can see.'
+          env.authMode === 'session'
+            ? 'Sales metrics for the records you can see.'
+            : acting
+              ? `Viewing as ${acting.full_name} (${roleLabel(acting.role)}). All figures are computed live from the fictional demo records.`
+              : 'Sales metrics computed live from the fictional demo records.'
         }
       />
       <div className="mb-6 rounded-xl border border-border bg-card p-4 shadow-surface">
@@ -75,7 +78,19 @@ export function DashboardPage() {
           to={to}
           onChange={change}
           resolved={dashboard.data?.range}
-        />
+        >
+          {teamLead ? (
+            <FilterSelect
+              label="Salesperson"
+              value={userId}
+              options={people}
+              allLabel="Everyone"
+              onChange={(value) => {
+                url.set({ user: value })
+              }}
+            />
+          ) : null}
+        </RangeFilter>
         <p className="mt-2 text-xs text-muted-foreground">
           Leads, won and lost use the period; active pipeline, tasks and upcoming closes are
           current.
@@ -89,82 +104,31 @@ export function DashboardPage() {
           role="status"
           aria-live="polite"
           aria-busy="true"
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+          className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5"
         >
           <span className="sr-only">Loading dashboard…</span>
-          {Array.from({ length: 8 }, (_, i) => (
+          {Array.from({ length: 10 }, (_, i) => (
             <Skeleton key={i} className="h-24" />
           ))}
         </div>
       ) : (
         <div
-          className={
-            dashboard.isPlaceholderData ? 'opacity-60 transition-opacity' : 'transition-opacity'
-          }
+          className={cn(
+            'space-y-6 transition-opacity',
+            dashboard.isPlaceholderData && 'opacity-60',
+          )}
         >
-          <section aria-label="Key figures" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatTile
-              label="New leads"
-              value={String(m.total_leads)}
-              icon={Target}
-              detail="Created in the period"
-            />
-            <StatTile
-              label="Qualified leads"
-              value={String(m.qualified_leads)}
-              icon={UserCheck}
-              detail="Of the leads created in the period"
-            />
-            <StatTile
-              label="Lead conversion rate"
-              value={formatPercent(m.lead_conversion_rate)}
-              icon={Percent}
-              detail="Converted ÷ created"
-            />
-            <StatTile
-              label="Active pipeline"
-              value={formatMoney(m.active_opportunities.value, true)}
-              icon={CircleDollarSign}
-              detail={`${String(m.active_opportunities.count)} open deals`}
-            />
-            <StatTile
-              label="Won"
-              value={formatMoney(m.won.value, true)}
-              icon={Trophy}
-              tone="good"
-              detail={`${String(m.won.count)} deals closed won`}
-            />
-            <StatTile
-              label="Win rate"
-              value={formatPercent(m.win_rate)}
-              icon={TrendingUp}
-              detail={`${String(m.won.count)} won · ${String(m.lost.count)} lost (${formatMoney(m.lost.value, true)})`}
-            />
-            <StatTile
-              label="Pending tasks"
-              value={String(m.pending_tasks)}
-              icon={ListTodo}
-              detail="Open and not yet due"
-            />
-            <StatTile
-              label="Overdue follow-ups"
-              value={String(m.overdue_follow_ups)}
-              icon={AlarmClock}
-              tone={m.overdue_follow_ups > 0 ? 'bad' : 'default'}
-              detail="Past due, not completed"
-            />
-          </section>
-
-          <div className="mt-6 grid gap-6 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
+          <KeyFigures metrics={m} />
+          <div className="grid gap-6 xl:grid-cols-3">
+            <RevenueTrendCard months={6} userId={userId} className="xl:col-span-2" />
+            <ConversionCard metrics={m} />
+          </div>
+          <div className="grid gap-6 xl:grid-cols-3">
+            <Card className="xl:col-span-2">
               <CardHeader
                 title="Pipeline by stage"
                 description="Open deals now, by value"
-                action={
-                  <Link to="/deals" className={viewAll}>
-                    Open board <ArrowRight aria-hidden="true" className="size-3.5" />
-                  </Link>
-                }
+                action={<MoreLink to="/deals">Open board</MoreLink>}
               />
               <CardBody>
                 {m.pipeline_by_stage.length ? (
@@ -198,75 +162,25 @@ export function DashboardPage() {
               </CardBody>
             </Card>
           </div>
-
-          <div className="mt-6 grid gap-6 lg:grid-cols-3">
-            <Card>
-              <CardHeader
-                title="Leads by source"
-                description="Created in the period, with conversions"
-              />
-              <CardBody>
-                {m.leads_by_source.length ? (
-                  <BarList
-                    label="Leads by source"
-                    barClassName="bg-sky-600"
-                    data={m.leads_by_source.map((s) => ({
-                      key: s.source,
-                      label: LEAD_SOURCE_LABELS[s.source],
-                      value: s.created,
-                      sub: `${String(s.converted)} converted`,
-                    }))}
-                  />
-                ) : (
-                  <EmptyState title="No leads in this period" />
-                )}
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader
-                title="Upcoming closes"
-                description={`${String(m.upcoming_closes.count)} open deals in the next 30 days · ${formatMoney(m.upcoming_closes.value, true)}`}
-              />
-              <CardBody>
-                {m.upcoming_closes.next.length ? (
-                  <ul className="divide-y divide-border">
-                    {m.upcoming_closes.next.map((deal) => (
-                      <li
-                        key={deal.id}
-                        className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                      >
-                        <div className="min-w-0">
-                          <RecordLinkView
-                            link={{
-                              type: 'opportunity',
-                              id: deal.id,
-                              label: deal.name,
-                              visible: true,
-                              archived: false,
-                            }}
-                          />
-                          <p className="text-xs text-muted-foreground">
-                            {formatDate(deal.expected_close_date)} ·{' '}
-                            <StageBadge stage={deal.stage} />
-                          </p>
-                        </div>
-                        <span className="shrink-0 text-sm font-medium tabular-nums">
-                          {formatMoney(deal.value, true)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <EmptyState title="No deals closing soon" />
-                )}
-              </CardBody>
-            </Card>
-            <MyTasksCard />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <SourcesCard metrics={m} />
+            {canSeePerformance ? (
+              <SalesPerformanceCard params={params} userId={userId} />
+            ) : (
+              <UpcomingClosesCard closes={m.upcoming_closes} />
+            )}
           </div>
-
-          <div className="mt-6 grid gap-6 lg:grid-cols-3">
-            <RecentActivitiesCard />
-            {canSeePerformance ? <SalesPerformanceCard /> : null}
+          <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+            <OverdueCard userId={userId} />
+            <MyTasksCard />
+            {canSeePerformance ? <UpcomingClosesCard closes={m.upcoming_closes} /> : null}
+          </div>
+          <div className="grid gap-6 xl:grid-cols-3">
+            <RecentActivitiesCard className="xl:col-span-2" />
+            <div className="space-y-6">
+              <RecentLeadsCard userId={userId} />
+              {env.authMode === 'session' ? <RecentNotificationsCard /> : null}
+            </div>
           </div>
         </div>
       )}
@@ -274,120 +188,71 @@ export function DashboardPage() {
   )
 }
 
-function MyTasksCard() {
-  const overdue = useMyTasks('overdue')
-  const today = useMyTasks('today')
-  const upcoming = useMyTasks('upcoming')
-  const tasks = [
-    ...new Map(
-      [...(overdue.data ?? []), ...(today.data ?? []), ...(upcoming.data ?? [])].map((t) => [
-        t.id,
-        t,
-      ]),
-    ).values(),
-  ].slice(0, 6)
-  const loading = overdue.isPending || today.isPending || upcoming.isPending
+function KeyFigures({ metrics: m }: { readonly metrics: Dashboard['metrics'] }) {
   return (
-    <Card>
-      <CardHeader
-        title="My upcoming tasks"
-        description="Overdue first, then due today and upcoming"
-        action={
-          <Link to="/tasks" className={viewAll}>
-            All tasks <ArrowRight aria-hidden="true" className="size-3.5" />
-          </Link>
-        }
+    <section aria-label="Key figures" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
+      <StatTile
+        label="Total leads"
+        value={String(m.total_leads)}
+        icon={Target}
+        detail="Created in the period"
       />
-      <CardBody>
-        {loading ? (
-          <Skeleton className="h-32" />
-        ) : tasks.length ? (
-          <ul className="divide-y divide-border">
-            {tasks.map((task) => (
-              <li key={task.id} className="py-2.5 first:pt-0 last:pb-0">
-                <p className="text-sm font-medium text-foreground">{task.title}</p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <span className={task.is_overdue ? 'font-medium text-red-700' : undefined}>
-                    {task.is_overdue ? 'Overdue · ' : 'Due '}
-                    {formatDateTime(task.due_at)}
-                  </span>
-                  <PriorityBadge priority={task.priority} />
-                </p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState title="No open tasks" description="You are all caught up." />
-        )}
-      </CardBody>
-    </Card>
-  )
-}
-
-function RecentActivitiesCard() {
-  const activities = useRecentActivities(6)
-  return (
-    <Card className="lg:col-span-2">
-      <CardHeader
-        title="Recent activities"
-        action={
-          <Link to="/activities" className={viewAll}>
-            All activities <ArrowRight aria-hidden="true" className="size-3.5" />
-          </Link>
-        }
+      <StatTile
+        label="Qualified leads"
+        value={String(m.qualified_leads)}
+        icon={UserCheck}
+        detail="Of the leads created"
       />
-      <CardBody>
-        {activities.isPending ? (
-          <Skeleton className="h-40" />
-        ) : activities.isError ? (
-          <QueryError error={activities.error} onRetry={() => void activities.refetch()} />
-        ) : activities.data.length ? (
-          <ol aria-label="Recent activities">
-            {activities.data.map((a) => (
-              <ActivityItem key={a.id} activity={a} showRelated />
-            ))}
-          </ol>
-        ) : (
-          <EmptyState title="No activities yet" />
-        )}
-      </CardBody>
-    </Card>
-  )
-}
-
-function SalesPerformanceCard() {
-  const { params } = useRangeParams()
-  const report = usePerformanceReport({ ...params, sort: '-won_value' })
-  return (
-    <Card>
-      <CardHeader
-        title="Sales performance"
-        description="Won value in the period, by owner at close"
-        action={
-          <Link to="/reports" className={viewAll}>
-            Reports <ArrowRight aria-hidden="true" className="size-3.5" />
-          </Link>
-        }
+      <StatTile
+        label="Conversion rate"
+        value={formatPercent(m.lead_conversion_rate)}
+        icon={Percent}
+        detail="Converted ÷ created"
       />
-      <CardBody>
-        {report.isPending ? (
-          <Skeleton className="h-40" />
-        ) : report.isError ? (
-          <QueryError error={report.error} onRetry={() => void report.refetch()} />
-        ) : (
-          <BarList
-            label="Won value by salesperson"
-            barClassName="bg-emerald-600"
-            data={report.data.rows.slice(0, 6).map((r) => ({
-              key: r.user.id,
-              label: r.user.full_name,
-              value: Number(r.won_value),
-              display: formatMoney(r.won_value, true),
-              sub: `${String(r.won_count)} won`,
-            }))}
-          />
-        )}
-      </CardBody>
-    </Card>
+      <StatTile
+        label="Active pipeline"
+        value={formatMoney(m.active_opportunities.value, true)}
+        icon={CircleDollarSign}
+        detail={`${String(m.active_opportunities.count)} open deals`}
+      />
+      <StatTile
+        label="Upcoming closes"
+        value={formatMoney(m.upcoming_closes.value, true)}
+        icon={CalendarCheck}
+        detail={`${String(m.upcoming_closes.count)} deals in 30 days`}
+      />
+      <StatTile
+        label="Won revenue"
+        value={formatMoney(m.won.value, true)}
+        icon={Trophy}
+        tone="good"
+        detail={`${String(m.won.count)} deals closed won`}
+      />
+      <StatTile
+        label="Lost deals"
+        value={String(m.lost.count)}
+        icon={ThumbsDown}
+        detail={`${formatMoney(m.lost.value, true)} lost value`}
+      />
+      <StatTile
+        label="Win rate"
+        value={formatPercent(m.win_rate)}
+        icon={TrendingUp}
+        detail="Won ÷ won and lost"
+      />
+      <StatTile
+        label="Pending tasks"
+        value={String(m.pending_tasks)}
+        icon={ListTodo}
+        detail="Open and not yet due"
+      />
+      <StatTile
+        label="Overdue follow-ups"
+        value={String(m.overdue_follow_ups)}
+        icon={AlarmClock}
+        tone={m.overdue_follow_ups > 0 ? 'bad' : 'default'}
+        detail="Past due, not completed"
+      />
+    </section>
   )
 }

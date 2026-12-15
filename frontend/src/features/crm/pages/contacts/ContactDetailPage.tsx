@@ -113,6 +113,7 @@ function ContactDetail({ contact }: { readonly contact: ContactView }) {
         <TabsList aria-label="Contact sections">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="activities">Communication</TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="deals">Deals ({deals.data?.meta?.total_items ?? '…'})</TabsTrigger>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
@@ -201,6 +202,9 @@ function ContactDetail({ contact }: { readonly contact: ContactView }) {
               ]}
             />
           )}
+        </TabsContent>
+        <TabsContent value="notes">
+          <ActivityTimeline related={related} canLog={!contact.archived} only="note" />
         </TabsContent>
         <TabsContent value="tasks">
           <TasksPanel related={related} canCreate={!contact.archived} />

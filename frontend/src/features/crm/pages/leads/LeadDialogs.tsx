@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { Input, Select, Textarea } from '@/components/ui/input'
 
 import { crmApi, type ConversionInput, type LeadInput } from '../../api/client'
-import { useCrmMutation, useDemoInfo } from '../../api/hooks'
+import { useActingUser, useCrmMutation } from '../../api/hooks'
 import {
   COMPANY_SIZES,
   DECISION_MAKERS,
@@ -18,6 +18,8 @@ import {
   type LeadView,
 } from '../../api/schemas'
 import {
+  currencyCode,
+  formHint,
   COMPANY_SIZE_LABELS,
   DECISION_MAKER_LABELS,
   LEAD_SOURCE_LABELS,
@@ -91,8 +93,7 @@ export function LeadFormDialog({
 
 function LeadForm({ lead, onDone }: { readonly lead?: LeadView; readonly onDone: () => void }) {
   const navigate = useNavigate()
-  const info = useDemoInfo()
-  const isAdmin = info.data?.acting_user.role === 'org_admin'
+  const isAdmin = useActingUser()?.role === 'org_admin'
   const form = useForm(() => ({
     first_name: lead?.first_name ?? '',
     last_name: lead?.last_name ?? '',
@@ -161,7 +162,7 @@ function LeadForm({ lead, onDone }: { readonly lead?: LeadView; readonly onDone:
     <DialogContent
       size="lg"
       title={lead ? `Edit ${fullName(lead)}` : 'New lead'}
-      description="Fictional demo data only: do not enter real personal information."
+      description={formHint('A name, a source, and an email or phone are required.')}
       footer={
         <>
           <DialogClose asChild>
@@ -225,7 +226,10 @@ function LeadForm({ lead, onDone }: { readonly lead?: LeadView; readonly onDone:
                 </Select>
               )}
             </Field>
-            <Field label="Estimated budget (INR)" error={form.errors['estimated_budget']}>
+            <Field
+              label={`Estimated budget (${currencyCode()})`}
+              error={form.errors['estimated_budget']}
+            >
               {(p) => <Input {...p} inputMode="decimal" {...t('estimated_budget')} />}
             </Field>
             <Field label="Timeline" error={form.errors['timeline']}>
@@ -674,7 +678,7 @@ function ConvertForm({ lead, onDone }: { readonly lead: LeadView; readonly onDon
               <Field label="Deal name" required error={form.errors['deal_name']}>
                 {(p) => <Input {...p} {...form.text('deal_name')} maxLength={120} />}
               </Field>
-              <Field label="Value (INR)" required error={form.errors['deal_value']}>
+              <Field label={`Value (${currencyCode()})`} required error={form.errors['deal_value']}>
                 {(p) => <Input {...p} inputMode="decimal" {...form.text('deal_value')} />}
               </Field>
               <Field label="Stage" required error={form.errors['deal_stage']}>

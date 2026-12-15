@@ -159,11 +159,18 @@ export const userSummarySchema = z.object({
 })
 export type UserSummary = z.infer<typeof userSummarySchema>
 
+/**
+ * `UserView` for Org Admins and in the demo. Other roles get `UserSummary` from the same
+ * endpoint (USR-API-01), so everything beyond the summary is optional.
+ */
 export const userViewSchema = userSummarySchema.extend({
-  email: z.string(),
-  timezone: z.string(),
-  status: z.string(),
-  created_at: z.string(),
+  email: z.string().optional(),
+  timezone: z.string().optional(),
+  status: z.string().optional(),
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
+  activated_at: z.string().nullish(),
+  invited_by: userRefSchema.nullish(),
 })
 export type UserView = z.infer<typeof userViewSchema>
 
@@ -173,6 +180,8 @@ export const teamViewSchema = z.object({
   manager: userRefSchema,
   member_count: count,
   created_at: z.string(),
+  /** Sent by the production API only (LLD 3.8.5); needed to rename a team. */
+  updated_at: z.string().optional(),
 })
 export type TeamView = z.infer<typeof teamViewSchema>
 
@@ -200,6 +209,8 @@ export const leadSummarySchema = z.object({
   status: leadStatusSchema,
   source: leadSourceSchema,
   owner: userRefSchema.nullable(),
+  ai_score: z.number().nullish(),
+  ai_category: z.string().nullish(),
   created_at: z.string(),
   archived: z.boolean(),
 })
@@ -226,7 +237,13 @@ export const leadViewSchema = z.object({
   status: leadStatusSchema,
   lost_reason: z.string().nullable(),
   owner: userRefSchema.nullable(),
-  ai: z.object({ status: z.string().optional() }),
+  ai: z.object({
+    score: z.number().nullish(),
+    category: z.string().nullish(),
+    status: z.string().optional(),
+    stale: z.boolean().optional(),
+    scored_at: z.string().nullish(),
+  }),
   conversion: z.object({
     customer: recordLinkSchema.nullable(),
     contact: recordLinkSchema.nullable(),

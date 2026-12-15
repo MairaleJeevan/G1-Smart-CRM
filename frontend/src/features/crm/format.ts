@@ -13,6 +13,9 @@ import type {
   TaskPriority,
   TaskStatus,
 } from './api/schemas'
+import { env } from '@/config/env'
+import { sessionStore } from '@/features/auth/session-store'
+
 import { ROLES } from './api/schemas'
 
 export const LEAD_STATUS_LABELS: Readonly<Record<LeadStatus, string>> = {
@@ -65,11 +68,12 @@ export const RECORD_TYPE_LABELS: Readonly<Record<RecordType, string>> = {
   task: 'Task',
 }
 
-export const RECORD_PATHS: Readonly<Record<Exclude<RecordType, 'task'>, string>> = {
+export const RECORD_PATHS: Readonly<Record<RecordType, string>> = {
   lead: '/leads',
   contact: '/contacts',
   customer: '/companies',
   opportunity: '/deals',
+  task: '/tasks',
 }
 
 export const STAGE_TYPE_LABELS: Readonly<Record<StageType, string>> = {
@@ -151,24 +155,44 @@ export function formatDate(value: string | null | undefined): string {
 }
 
 const DEMO_CURRENCY = 'INR'
-const moneyFull = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: DEMO_CURRENCY,
-  maximumFractionDigits: 0,
-})
-const moneyCompact = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: DEMO_CURRENCY,
-  notation: 'compact',
-  maximumFractionDigits: 1,
-})
 
-/** A decimal money string in the demo organization's currency (INR). */
+/** The line under a create form's title; the demo warns against real personal data. */
+export function formHint(session: string): string {
+  return env.authMode === 'demo'
+    ? 'Fictional demo data only: do not enter real personal information.'
+    : session
+}
+
+/** The organization's currency: amounts never carry one (LLD 3.3.3). */
+export function currencyCode(): string {
+  if (env.authMode === 'demo') return DEMO_CURRENCY
+  return sessionStore.getState().organization?.currency ?? DEMO_CURRENCY
+}
+
+const moneyFormats = new Map<string, Intl.NumberFormat>()
+
+function moneyFormat(compact: boolean): Intl.NumberFormat {
+  const currency = currencyCode()
+  const key = `${currency}:${String(compact)}`
+  const known = moneyFormats.get(key)
+  if (known) return known
+  // Rupees are grouped in lakh and crore; other currencies follow the viewer's locale.
+  const created = new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : undefined, {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: compact ? 1 : 0,
+    ...(compact ? { notation: 'compact' as const } : {}),
+  })
+  moneyFormats.set(key, created)
+  return created
+}
+
+/** A decimal money string in the organization's currency. */
 export function formatMoney(value: string | number | null | undefined, compact = false): string {
   if (value === null || value === undefined || value === '') return '—'
   const amount = typeof value === 'number' ? value : Number(value)
   if (Number.isNaN(amount)) return String(value)
-  return (compact ? moneyCompact : moneyFull).format(amount)
+  return moneyFormat(compact).format(amount)
 }
 
 /** A 0–1 ratio as a percentage; "—" when there is nothing to divide. */

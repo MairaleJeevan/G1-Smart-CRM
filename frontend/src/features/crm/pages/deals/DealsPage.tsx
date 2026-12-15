@@ -11,14 +11,15 @@ import { cn } from '@/lib/utils'
 import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
-import type { OpportunityListParams } from '../../api/client'
-import { useOpportunities, usePipeline, useStages, useUsers } from '../../api/hooks'
+import { MAX_PAGE_SIZE, type OpportunityListParams } from '../../api/client'
+import { useOpportunities, useOwnerOptions, usePipeline, useStages } from '../../api/hooks'
 import type { OpportunitySummary, Stage } from '../../api/schemas'
 import { STAGE_TYPE_LABELS, formatDate, formatMoney } from '../../format'
 import { ArchivedBadge, OwnerCell, RecordLinkView, StageBadge } from '../../ui/badges'
 import {
   DataTable,
   EmptyState,
+  FilterDates,
   FilterSelect,
   Pagination,
   SearchBox,
@@ -46,11 +47,25 @@ const COLUMNS: readonly Column<OpportunitySummary>[] = [
           </Link>
           {d.archived ? <ArchivedBadge /> : null}
         </span>
-        <p className="truncate text-xs text-muted-foreground">
-          {d.customer?.label ?? d.primary_contact?.label ?? '—'}
-        </p>
       </div>
     ),
+  },
+  {
+    key: 'company',
+    header: 'Company',
+    cell: (d) =>
+      d.customer ? (
+        <RecordLinkView link={d.customer} />
+      ) : (
+        <span className="text-muted-foreground">Individual</span>
+      ),
+    className: 'hidden lg:table-cell',
+  },
+  {
+    key: 'contact',
+    header: 'Primary contact',
+    cell: (d) => <RecordLinkView link={d.primary_contact} />,
+    className: 'hidden xl:table-cell',
   },
   { key: 'stage', header: 'Stage', sortKey: 'stage', cell: (d) => <StageBadge stage={d.stage} /> },
   {
@@ -74,6 +89,12 @@ const COLUMNS: readonly Column<OpportunitySummary>[] = [
     ),
     className: 'hidden md:table-cell',
   },
+  {
+    key: 'status',
+    header: 'Status',
+    cell: (d) => STAGE_TYPE_LABELS[d.stage.type],
+    className: 'hidden xl:table-cell',
+  },
   { key: 'owner', header: 'Owner', sortKey: 'owner', cell: (d) => <OwnerCell owner={d.owner} /> },
 ]
 
@@ -82,7 +103,7 @@ export function DealsPage() {
   const canCreate = useCan('record.create')
   const canArchive = useCan('record.archive')
   const [creating, setCreating] = useState(false)
-  const users = useUsers()
+  const people = useOwnerOptions()
   const stages = useStages()
   const view = url.get('view', 'board') === 'list' ? 'list' : 'board'
   const owner = url.get('owner')
@@ -148,9 +169,19 @@ export function DealsPage() {
           owner ||
           url.get('stage') ||
           url.get('status') ||
+          url.get('close_from') ||
+          url.get('close_to') ||
           (canArchive && url.get('archived'))
             ? () => {
-                url.set({ q: '', owner: '', stage: '', status: '', archived: '' })
+                url.set({
+                  q: '',
+                  owner: '',
+                  stage: '',
+                  status: '',
+                  close_from: '',
+                  close_to: '',
+                  archived: '',
+                })
               }
             : undefined
         }
@@ -161,9 +192,7 @@ export function DealsPage() {
         <FilterSelect
           label="Owner"
           value={owner}
-          options={(users.data ?? [])
-            .filter((u) => u.role !== 'viewer')
-            .map((u) => ({ value: u.id, label: u.full_name }))}
+          options={people}
           onChange={(value) => {
             url.set({ owner: value })
           }}
@@ -191,6 +220,14 @@ export function DealsPage() {
                 url.set({ stage: value })
               }}
               allLabel="All stages"
+            />
+            <FilterDates
+              label="Expected close"
+              from={url.get('close_from')}
+              to={url.get('close_to')}
+              onChange={({ from, to }) => {
+                url.set({ close_from: from, close_to: to })
+              }}
             />
             {canArchive ? (
               <FilterSelect
@@ -224,6 +261,8 @@ function DealList() {
     ...(url.get('owner') ? { owner_id: url.get('owner') } : {}),
     ...(url.get('stage') ? { stage_id: url.get('stage') } : {}),
     ...(status ? { stage_type: status } : {}),
+    ...(url.get('close_from') ? { close_from: url.get('close_from') } : {}),
+    ...(url.get('close_to') ? { close_to: url.get('close_to') } : {}),
     ...(canArchive && url.get('archived') === 'only' ? { archived: 'only' as const } : {}),
   }
   const deals = useOpportunities(params)
@@ -265,7 +304,11 @@ const DRAG_TYPE = 'application/x-g1-deal'
 function DealBoard({ ownerId }: { readonly ownerId: string }) {
   const filter = ownerId ? { owner_id: ownerId } : {}
   const pipeline = usePipeline(filter)
-  const deals = useOpportunities({ ...filter, page_size: 100, sort: 'expected_close_date' })
+  const deals = useOpportunities({
+    ...filter,
+    page_size: MAX_PAGE_SIZE,
+    sort: 'expected_close_date',
+  })
   const move = useMoveStage()
   const [lost, setLost] = useState<{ deal: OpportunitySummary; stage: Stage } | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -295,9 +338,24 @@ function DealBoard({ ownerId }: { readonly ownerId: string }) {
     if (deal) moveTo(deal, stage)
   }
 
+  const total = deals.data.meta?.total_items ?? all.length
+
   return (
     <>
-      <div className="-mx-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
+      {total > all.length ? (
+        <p role="note" className="mb-3 text-sm text-muted-foreground">
+          The board shows the {all.length} deals that close first, out of {total}; stage totals
+          count all of them. Filter by owner, or use the{' '}
+          <Link
+            to={`/deals?view=list${ownerId ? `&owner=${encodeURIComponent(ownerId)}` : ''}`}
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
+            list
+          </Link>{' '}
+          to see every deal.
+        </p>
+      ) : null}
+      <div className="relative -mx-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
         <div className="flex min-w-max gap-4" aria-label="Pipeline board">
           {pipeline.data.columns.map((column) => {
             const cards = all.filter((d) => d.stage.id === column.stage.id)
@@ -344,7 +402,7 @@ function DealBoard({ ownerId }: { readonly ownerId: string }) {
                 <ul className="flex min-h-24 flex-1 flex-col gap-2 p-2">
                   {cards.length === 0 ? (
                     <li className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                      No deals
+                      {column.count ? 'Not loaded: see the list' : 'No deals'}
                     </li>
                   ) : (
                     cards.map((deal) => (
@@ -430,11 +488,11 @@ function DealCard({
             const stage = stages.find((s) => s.id === event.target.value)
             if (stage) onMove(deal, stage)
           }}
-          className="h-7 w-32 text-xs"
+          className="h-7 w-28 px-2 pr-1 text-xs"
         >
           {stages.map((stage) => (
             <option key={stage.id} value={stage.id}>
-              {stage.id === deal.stage.id ? `Move to… (${stage.name})` : stage.name}
+              {stage.id === deal.stage.id ? 'Move to…' : stage.name}
             </option>
           ))}
         </Select>

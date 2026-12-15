@@ -4,7 +4,7 @@ interface EnvironmentNoticeProps {
   readonly className?: string
 }
 
-/** States plainly that this build runs against the in-memory backend demo, without sign-in. */
+/** Demo mode only: states plainly that this build runs against the in-memory backend demo, without sign-in. */
 export function EnvironmentNotice({ className }: EnvironmentNoticeProps) {
   return (
     <p
