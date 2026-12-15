@@ -6,6 +6,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
+import { useCanUseAi } from '@/features/auth/auth-context'
 import { LoadingRegion, QueryError, Skeleton } from '@/features/demo/components'
 
 import type { AIStatus } from '../../api/ai'
@@ -99,49 +100,77 @@ function CopilotTabs() {
   // Chats live here so switching tabs keeps each conversation.
   const sales = useChat()
   const reporting = useChat()
+  // Each capability needs its AI permission (LLD 3.5.4; UI-01 hides the rest).
+  const score = useCanUseAi('ai.score')
+  const followUp = useCanUseAi('ai.followup')
+  const assistant = useCanUseAi('ai.assistant')
+  const first = score ? 'lead-intelligence' : followUp ? 'follow-up' : 'sales'
+  if (!score && !followUp && !assistant) {
+    return (
+      <StatusPanel icon={PowerOff} title="AI is not available to you">
+        <p>Your role has no AI permission, or AI is turned off for your organization.</p>
+      </StatusPanel>
+    )
+  }
   return (
-    <Tabs defaultValue="lead-intelligence">
+    <Tabs defaultValue={first}>
       <TabsList aria-label="AI capabilities">
-        <TabsTrigger value="lead-intelligence">
-          <Gauge aria-hidden="true" className="size-4" />
-          Lead Intelligence
-        </TabsTrigger>
-        <TabsTrigger value="follow-up">
-          <MailPlus aria-hidden="true" className="size-4" />
-          Follow-up Assistant
-        </TabsTrigger>
-        <TabsTrigger value="sales">
-          <TrendingUp aria-hidden="true" className="size-4" />
-          Sales Intelligence
-        </TabsTrigger>
-        <TabsTrigger value="reporting">
-          <BarChart3 aria-hidden="true" className="size-4" />
-          Reporting
-        </TabsTrigger>
+        {score ? (
+          <TabsTrigger value="lead-intelligence">
+            <Gauge aria-hidden="true" className="size-4" />
+            Lead Intelligence
+          </TabsTrigger>
+        ) : null}
+        {followUp ? (
+          <TabsTrigger value="follow-up">
+            <MailPlus aria-hidden="true" className="size-4" />
+            Follow-up Assistant
+          </TabsTrigger>
+        ) : null}
+        {assistant ? (
+          <>
+            <TabsTrigger value="sales">
+              <TrendingUp aria-hidden="true" className="size-4" />
+              Sales Intelligence
+            </TabsTrigger>
+            <TabsTrigger value="reporting">
+              <BarChart3 aria-hidden="true" className="size-4" />
+              Reporting
+            </TabsTrigger>
+          </>
+        ) : null}
       </TabsList>
       {/* forceMount keeps each panel's state (results, drafts) when switching tabs. */}
-      <TabsContent value="lead-intelligence" forceMount className="data-[state=inactive]:hidden">
-        <LeadIntelligence initialLeadId={initialLeadId} />
-      </TabsContent>
-      <TabsContent value="follow-up" forceMount className="data-[state=inactive]:hidden">
-        <FollowUpAssistant initialLeadId={initialLeadId} />
-      </TabsContent>
-      <TabsContent value="sales" forceMount className="data-[state=inactive]:hidden">
-        <ChatPanel
-          chat={sales}
-          title="Sales Intelligence"
-          description="Ask about leads, deals, tasks and activity."
-          suggestions={SALES_SUGGESTIONS}
-        />
-      </TabsContent>
-      <TabsContent value="reporting" forceMount className="data-[state=inactive]:hidden">
-        <ChatPanel
-          chat={reporting}
-          title="Reporting"
-          description="Ask for summaries of sales, pipeline and team performance."
-          suggestions={REPORTING_SUGGESTIONS}
-        />
-      </TabsContent>
+      {score ? (
+        <TabsContent value="lead-intelligence" forceMount className="data-[state=inactive]:hidden">
+          <LeadIntelligence initialLeadId={initialLeadId} />
+        </TabsContent>
+      ) : null}
+      {followUp ? (
+        <TabsContent value="follow-up" forceMount className="data-[state=inactive]:hidden">
+          <FollowUpAssistant initialLeadId={initialLeadId} />
+        </TabsContent>
+      ) : null}
+      {assistant ? (
+        <>
+          <TabsContent value="sales" forceMount className="data-[state=inactive]:hidden">
+            <ChatPanel
+              chat={sales}
+              title="Sales Intelligence"
+              description="Ask about leads, deals, tasks and activity."
+              suggestions={SALES_SUGGESTIONS}
+            />
+          </TabsContent>
+          <TabsContent value="reporting" forceMount className="data-[state=inactive]:hidden">
+            <ChatPanel
+              chat={reporting}
+              title="Reporting"
+              description="Ask for summaries of sales, pipeline and team performance."
+              suggestions={REPORTING_SUGGESTIONS}
+            />
+          </TabsContent>
+        </>
+      ) : null}
     </Tabs>
   )
 }

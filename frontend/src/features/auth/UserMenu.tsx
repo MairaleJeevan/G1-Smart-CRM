@@ -1,7 +1,7 @@
-import { LogOut, UserRound } from 'lucide-react'
+import { LogOut, UserRound, UserRoundCog } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 
@@ -12,6 +12,7 @@ export function UserMenu() {
   const { session, api } = useAuth()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
   const user = session.user
   if (!user) return null
 
@@ -28,7 +29,7 @@ export function UserMenu() {
   }
 
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <Button variant="ghost" size="sm" aria-label={`Account: ${user.full_name}`}>
           <UserRound aria-hidden="true" />
@@ -56,9 +57,20 @@ export function UserMenu() {
             <dt className="text-muted-foreground">Time zone</dt>
             <dd className="text-foreground">{user.timezone}</dd>
           </dl>
+          <Button asChild variant="outline" className="mt-4 w-full">
+            <Link
+              to="/profile"
+              onClick={() => {
+                setOpen(false)
+              }}
+            >
+              <UserRoundCog aria-hidden="true" />
+              Your profile
+            </Link>
+          </Button>
           <Button
             variant="outline"
-            className="mt-4 w-full"
+            className="mt-2 w-full"
             disabled={busy}
             onClick={() => void signOut()}
           >

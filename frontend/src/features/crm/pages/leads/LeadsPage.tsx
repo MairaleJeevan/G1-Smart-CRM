@@ -6,6 +6,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { LeadListParams } from '../../api/client'
@@ -96,13 +97,15 @@ const COLUMNS: readonly Column<LeadSummary>[] = [
 
 export function LeadsPage() {
   const url = useUrlState()
+  const canCreate = useCan('record.create')
   const [creating, setCreating] = useState(false)
   const users = useUsers()
   const owner = url.get('owner')
   const sort = url.get('sort', '-created_at')
   const status = url.get('status') as LeadStatus | ''
   const source = url.get('source') as LeadSource | ''
-  const archived = url.get('archived') === 'only'
+  const canArchive = useCan('record.archive')
+  const archived = canArchive && url.get('archived') === 'only'
 
   const params: LeadListParams = {
     page: url.page,
@@ -129,14 +132,16 @@ export function LeadsPage() {
         title="Leads"
         description="Prospects before they become customers. Filter, sort and open a lead to work it through to conversion."
         actions={
-          <Button
-            onClick={() => {
-              setCreating(true)
-            }}
-          >
-            <Plus aria-hidden="true" />
-            New lead
-          </Button>
+          canCreate ? (
+            <Button
+              onClick={() => {
+                setCreating(true)
+              }}
+            >
+              <Plus aria-hidden="true" />
+              New lead
+            </Button>
+          ) : undefined
         }
       />
       <Toolbar
@@ -181,15 +186,17 @@ export function LeadsPage() {
           }}
           allLabel="All owners"
         />
-        <FilterSelect
-          label="Records"
-          value={archived ? 'only' : ''}
-          options={[{ value: 'only', label: 'Archived only' }]}
-          onChange={(value) => {
-            url.set({ archived: value })
-          }}
-          allLabel="Active"
-        />
+        {canArchive ? (
+          <FilterSelect
+            label="Records"
+            value={archived ? 'only' : ''}
+            options={[{ value: 'only', label: 'Archived only' }]}
+            onChange={(value) => {
+              url.set({ archived: value })
+            }}
+            allLabel="Active"
+          />
+        ) : null}
       </Toolbar>
       {leads.isError ? (
         <QueryError error={leads.error} onRetry={() => void leads.refetch()} />

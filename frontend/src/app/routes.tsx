@@ -87,6 +87,26 @@ const ResetPasswordPage = page(
   () => import('@/features/auth/pages/ResetPasswordPage'),
   (m) => m.ResetPasswordPage,
 )
+const SignupPage = page(
+  () => import('@/features/auth/pages/SignupPage'),
+  (m) => () => <m.SignupPage />,
+)
+const VerifyEmailPage = page(
+  () => import('@/features/auth/pages/VerifyEmailPage'),
+  (m) => () => <m.VerifyEmailPage />,
+)
+const AcceptInvitationPage = page(
+  () => import('@/features/auth/pages/AcceptInvitationPage'),
+  (m) => m.AcceptInvitationPage,
+)
+const ConfirmEmailChangePage = page(
+  () => import('@/features/auth/pages/ConfirmEmailChangePage'),
+  (m) => m.ConfirmEmailChangePage,
+)
+const ProfilePage = page(
+  () => import('@/features/auth/pages/ProfilePage'),
+  (m) => m.ProfilePage,
+)
 const SessionExpiredPage = page(
   () => import('@/features/auth/pages/SessionExpiredPage'),
   (m) => m.SessionExpiredPage,
@@ -109,8 +129,22 @@ export const SCREEN_PAGES: Readonly<Record<string, ReactNode>> = {
   team: <TeamPage />,
 }
 
-/** Public account pages (approved LLD 3.8.1). They need no session. */
-export const ACCOUNT_PATHS = ['/login', '/forgot-password', '/reset-password', '/session-expired']
+/**
+ * Public account pages (approved LLD 3.8.1; paths of LLD 7.4.3). They need no session.
+ * The email links point at `/verify-email`, `/reset-password`, `/accept-invitation` and
+ * `/confirm-email-change`, with the token in the fragment.
+ */
+export const ACCOUNT_PAGES: Readonly<Record<string, ReactNode>> = {
+  '/signup': <SignupPage />,
+  '/login': <LoginPage />,
+  '/forgot-password': <ForgotPasswordPage />,
+  '/verify-email': <VerifyEmailPage />,
+  '/reset-password': <ResetPasswordPage />,
+  '/accept-invitation': <AcceptInvitationPage />,
+  '/confirm-email-change': <ConfirmEmailChangePage />,
+  '/session-expired': <SessionExpiredPage />,
+}
+export const ACCOUNT_PATHS = Object.keys(ACCOUNT_PAGES)
 
 /**
  * The route table. Shared by the browser router and by tests (memory router). The root
@@ -121,38 +155,10 @@ export const routes: RouteObject[] = [
     element: <AuthRoot />,
     errorElement: <RouteErrorPage />,
     children: [
-      {
-        path: '/login',
-        element: (
-          <Lazy>
-            <LoginPage />
-          </Lazy>
-        ),
-      },
-      {
-        path: '/forgot-password',
-        element: (
-          <Lazy>
-            <ForgotPasswordPage />
-          </Lazy>
-        ),
-      },
-      {
-        path: '/reset-password',
-        element: (
-          <Lazy>
-            <ResetPasswordPage />
-          </Lazy>
-        ),
-      },
-      {
-        path: '/session-expired',
-        element: (
-          <Lazy>
-            <SessionExpiredPage />
-          </Lazy>
-        ),
-      },
+      ...ACCOUNT_PATHS.map((path): RouteObject => ({
+        path,
+        element: <Lazy>{ACCOUNT_PAGES[path]}</Lazy>,
+      })),
       {
         path: '/',
         element: (
@@ -171,6 +177,7 @@ export const routes: RouteObject[] = [
           { path: 'companies/:companyId', element: <CompanyDetailPage /> },
           { path: 'contacts/:contactId', element: <ContactDetailPage /> },
           { path: 'deals/:dealId', element: <DealDetailPage /> },
+          { path: 'profile', element: <ProfilePage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

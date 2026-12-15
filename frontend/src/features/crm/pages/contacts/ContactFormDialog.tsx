@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { Input, Textarea } from '@/components/ui/input'
 
 import { crmApi, type ContactInput } from '../../api/client'
-import { useCrmMutation, useDemoInfo } from '../../api/hooks'
+import { useCrmMutation, useActingUser } from '../../api/hooks'
 import type { ContactView } from '../../api/schemas'
 import { fullName, nullable } from '../../format'
 import { Field, FormGrid } from '../../ui/form'
@@ -63,7 +63,7 @@ function ContactForm({
   onDone,
 }: Omit<ContactFormDialogProps, 'open' | 'onOpenChange'> & { readonly onDone: () => void }) {
   const navigate = useNavigate()
-  const info = useDemoInfo()
+  const acting = useActingUser()
   const form = useForm(() => ({
     first_name: contact?.first_name ?? '',
     last_name: contact?.last_name ?? '',
@@ -161,7 +161,7 @@ function ContactForm({
               />
             )}
           </Field>
-          {!contact && info.data?.acting_user.role === 'org_admin' ? (
+          {!contact && acting?.role === 'org_admin' ? (
             <Field label="Owner" hint="Defaults to you." error={form.errors['owner_id']}>
               {(p) => (
                 <UserPicker

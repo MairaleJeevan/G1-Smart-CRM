@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
 import { Input, Select, Textarea } from '@/components/ui/input'
 
 import { crmApi, type CustomerInput } from '../../api/client'
-import { useCrmMutation, useDemoInfo } from '../../api/hooks'
+import { useCrmMutation, useActingUser } from '../../api/hooks'
 import { COMPANY_SIZES, type CompanySize, type CustomerView } from '../../api/schemas'
 import { COMPANY_SIZE_LABELS, labelled, nullable } from '../../format'
 import { Field, FormGrid } from '../../ui/form'
@@ -64,7 +64,7 @@ function CompanyForm({
   readonly onDone: () => void
 }) {
   const navigate = useNavigate()
-  const info = useDemoInfo()
+  const acting = useActingUser()
   const form = useForm(() => ({
     name: company?.name ?? '',
     industry: company?.industry ?? '',
@@ -160,7 +160,7 @@ function CompanyForm({
           <Field label="Phone" error={form.errors['phone']}>
             {(p) => <Input {...p} type="tel" {...form.text('phone')} />}
           </Field>
-          {!company && info.data?.acting_user.role === 'org_admin' ? (
+          {!company && acting?.role === 'org_admin' ? (
             <Field label="Owner" hint="Defaults to you." error={form.errors['owner_id']}>
               {(p) => (
                 <UserPicker

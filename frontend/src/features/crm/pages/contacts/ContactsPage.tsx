@@ -6,6 +6,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { ContactListParams } from '../../api/client'
@@ -65,13 +66,15 @@ const COLUMNS: readonly Column<ContactSummary>[] = [
 
 export function ContactsPage() {
   const url = useUrlState()
+  const canCreate = useCan('record.create')
   const [creating, setCreating] = useState(false)
   const users = useUsers()
   const companies = useCustomers({ page_size: 100, sort: 'name' })
   const sort = url.get('sort', 'name')
   const company = url.get('company')
   const owner = url.get('owner')
-  const archived = url.get('archived') === 'only'
+  const canArchive = useCan('record.archive')
+  const archived = canArchive && url.get('archived') === 'only'
   const params: ContactListParams = {
     page: url.page,
     sort,
@@ -96,14 +99,16 @@ export function ContactsPage() {
         title="Contacts"
         description="People at your companies, and individual buyers. Search by name, email or phone."
         actions={
-          <Button
-            onClick={() => {
-              setCreating(true)
-            }}
-          >
-            <Plus aria-hidden="true" />
-            New contact
-          </Button>
+          canCreate ? (
+            <Button
+              onClick={() => {
+                setCreating(true)
+              }}
+            >
+              <Plus aria-hidden="true" />
+              New contact
+            </Button>
+          ) : undefined
         }
       />
       <Toolbar
@@ -136,15 +141,17 @@ export function ContactsPage() {
           }}
           allLabel="All owners"
         />
-        <FilterSelect
-          label="Records"
-          value={archived ? 'only' : ''}
-          options={[{ value: 'only', label: 'Archived only' }]}
-          onChange={(value) => {
-            url.set({ archived: value })
-          }}
-          allLabel="Active"
-        />
+        {canArchive ? (
+          <FilterSelect
+            label="Records"
+            value={archived ? 'only' : ''}
+            options={[{ value: 'only', label: 'Archived only' }]}
+            onChange={(value) => {
+              url.set({ archived: value })
+            }}
+            allLabel="Active"
+          />
+        ) : null}
       </Toolbar>
       {contacts.isError ? (
         <QueryError error={contacts.error} onRetry={() => void contacts.refetch()} />

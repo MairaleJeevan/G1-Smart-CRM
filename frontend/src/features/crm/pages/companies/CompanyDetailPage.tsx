@@ -8,6 +8,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ApiError } from '@/lib/api/errors'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import { crmApi } from '../../api/client'
@@ -60,6 +61,7 @@ function CompanyDetail({ company }: { readonly company: CustomerView }) {
   const deals = useOpportunities({ customer_id: company.id, page_size: 100, sort: '-created_at' })
   const leads = useLeads({ customer_id: company.id, page_size: 100, sort: '-created_at' })
   const can = (action: string) => company.allowed_actions.includes(action)
+  const canCreate = useCan('record.create')
   const related = { type: 'customer' as const, id: company.id, label: company.name }
   const openDeals = (deals.data?.data ?? []).filter((d) => d.stage.type === 'open')
   const pipeline = openDeals.reduce((sum, d) => sum + Number(d.value), 0)
@@ -173,7 +175,7 @@ function CompanyDetail({ company }: { readonly company: CustomerView }) {
           </div>
         </TabsContent>
         <TabsContent value="contacts">
-          {!company.archived ? (
+          {!company.archived && canCreate ? (
             <div className="mb-4 flex justify-end">
               <Button
                 size="sm"
@@ -219,7 +221,7 @@ function CompanyDetail({ company }: { readonly company: CustomerView }) {
           )}
         </TabsContent>
         <TabsContent value="deals">
-          {!company.archived ? (
+          {!company.archived && canCreate ? (
             <div className="mb-4 flex justify-end">
               <Button
                 size="sm"

@@ -6,6 +6,7 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { CustomerListParams } from '../../api/client'
@@ -75,6 +76,7 @@ const COLUMNS: readonly Column<CustomerSummary>[] = [
 
 export function CompaniesPage() {
   const url = useUrlState()
+  const canCreate = useCan('record.create')
   const [creating, setCreating] = useState(false)
   const users = useUsers()
   const all = useCustomers({ page_size: 100 })
@@ -82,7 +84,8 @@ export function CompaniesPage() {
   const industry = url.get('industry')
   const size = url.get('size') as CompanySize | ''
   const owner = url.get('owner')
-  const archived = url.get('archived') === 'only'
+  const canArchive = useCan('record.archive')
+  const archived = canArchive && url.get('archived') === 'only'
   const params: CustomerListParams = {
     page: url.page,
     sort,
@@ -113,14 +116,16 @@ export function CompaniesPage() {
         title="Companies"
         description="Organizations you sell to, with their contacts, deals, leads and activity."
         actions={
-          <Button
-            onClick={() => {
-              setCreating(true)
-            }}
-          >
-            <Plus aria-hidden="true" />
-            New company
-          </Button>
+          canCreate ? (
+            <Button
+              onClick={() => {
+                setCreating(true)
+              }}
+            >
+              <Plus aria-hidden="true" />
+              New company
+            </Button>
+          ) : undefined
         }
       />
       <Toolbar
@@ -162,15 +167,17 @@ export function CompaniesPage() {
           }}
           allLabel="All owners"
         />
-        <FilterSelect
-          label="Records"
-          value={archived ? 'only' : ''}
-          options={[{ value: 'only', label: 'Archived only' }]}
-          onChange={(value) => {
-            url.set({ archived: value })
-          }}
-          allLabel="Active"
-        />
+        {canArchive ? (
+          <FilterSelect
+            label="Records"
+            value={archived ? 'only' : ''}
+            options={[{ value: 'only', label: 'Archived only' }]}
+            onChange={(value) => {
+              url.set({ archived: value })
+            }}
+            allLabel="Active"
+          />
+        ) : null}
       </Toolbar>
       {companies.isError ? (
         <QueryError error={companies.error} onRetry={() => void companies.refetch()} />

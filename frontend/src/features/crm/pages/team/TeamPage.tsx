@@ -1,5 +1,7 @@
 import { Info } from 'lucide-react'
 
+import { env } from '@/config/env'
+
 import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
@@ -18,6 +20,7 @@ import { DataTable } from '../../ui/list'
  */
 export function TeamPage() {
   const info = useDemoInfo()
+  const demo = env.authMode === 'demo'
   const users = useUsers()
   const teams = useTeams()
   const stages = useStages()
@@ -27,31 +30,37 @@ export function TeamPage() {
     <PageContainer>
       <PageHeader
         title="Team & settings"
-        description="The fictional demo organization: its users, teams and pipeline stages."
+        description={
+          demo
+            ? 'The fictional demo organization: its users, teams and pipeline stages.'
+            : 'Your organization: its users, teams and pipeline stages (read-only here).'
+        }
       />
-      <div
-        role="note"
-        className="mb-6 flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-sm shadow-surface"
-      >
-        <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-        <div className="space-y-1 text-muted-foreground">
-          <p>
-            <span className="font-medium text-foreground">Read-only in the demo.</span> There is no
-            sign-in: every request acts as{' '}
-            <span className="font-medium text-foreground">
-              {info.data?.acting_user.full_name ?? 'the demo Org Admin'}
-            </span>
-            . Roles below decide what the API allows; the UI shows only the actions the API reports
-            as allowed.
-          </p>
-          {info.data ? (
+      {demo ? (
+        <div
+          role="note"
+          className="mb-6 flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-sm shadow-surface"
+        >
+          <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+          <div className="space-y-1 text-muted-foreground">
             <p>
-              {info.data.organization['name']} · Currency {info.data.organization['currency']} ·
-              Time zone {info.data.organization['timezone']} · {info.data.storage}
+              <span className="font-medium text-foreground">Read-only in the demo.</span> There is
+              no sign-in: every request acts as{' '}
+              <span className="font-medium text-foreground">
+                {info.data?.acting_user.full_name ?? 'the demo Org Admin'}
+              </span>
+              . Roles below decide what the API allows; the UI shows only the actions the API
+              reports as allowed.
             </p>
-          ) : null}
+            {info.data ? (
+              <p>
+                {info.data.organization['name']} · Currency {info.data.organization['currency']} ·
+                Time zone {info.data.organization['timezone']} · {info.data.storage}
+              </p>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
       <Tabs defaultValue="users">
         <TabsList aria-label="Organization sections">
           <TabsTrigger value="users">Users ({users.data?.length ?? '…'})</TabsTrigger>

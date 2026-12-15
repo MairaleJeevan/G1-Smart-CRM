@@ -15,6 +15,7 @@ import {
 import { useAuth } from '@/features/auth/auth-context'
 import { NotificationsMenu } from '@/features/auth/NotificationsMenu'
 import { UserMenu } from '@/features/auth/UserMenu'
+import { GlobalSearch } from '@/features/crm/search/GlobalSearch'
 import { ToastProvider } from '@/features/crm/ui/Toaster'
 import { DemoBanner, LoadingRegion, Skeleton } from '@/features/demo/components'
 
@@ -28,7 +29,7 @@ const MAIN_CONTENT_ID = 'main-content'
 
 /**
  * Organization workspace layout: navy sidebar from the `lg` breakpoint, a menu sheet below
- * it, and a top bar with breadcrumbs on every size. In session mode the top bar holds the
+ * it, and a top bar with breadcrumbs and the global search (UI-04) on every size. In session mode the top bar holds the
  * notifications bell and the user menu; in demo mode a Demo badge and the Demo Mode banner
  * (fictional in-memory data, no sign-in). Saves and errors appear as toasts.
  */
@@ -101,6 +102,9 @@ export function AppShell() {
               <Breadcrumbs />
             </div>
             <div className="ml-auto flex items-center gap-1">
+              <div className="mr-1 hidden w-56 sm:block lg:w-72">
+                <GlobalSearch />
+              </div>
               {mode === 'session' ? (
                 <>
                   <NotificationsMenu />

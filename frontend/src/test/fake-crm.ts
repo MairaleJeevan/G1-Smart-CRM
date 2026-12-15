@@ -40,7 +40,7 @@ const link = (
 })
 
 export const LEAD: LeadView = {
-  id: 'l-arjun',
+  id: '0190a6f0-0000-7000-8000-00000000a001',
   first_name: 'Arjun',
   last_name: 'Desai',
   email: 'arjun.desai@example.com',
@@ -77,7 +77,7 @@ export const LEAD: LeadView = {
 }
 
 export const COMPANY: CustomerView = {
-  id: 'c-acme',
+  id: '0190a6f0-0000-7000-8000-00000000c001',
   name: 'Acme Traders (demo)',
   industry: 'Retail',
   company_size: '11-50',
@@ -98,7 +98,7 @@ export const COMPANY: CustomerView = {
 }
 
 export const CONTACT: ContactView = {
-  id: 'ct-meera',
+  id: '0190a6f0-0000-7000-8000-00000000d001',
   first_name: 'Meera',
   last_name: 'Kapoor',
   email: 'meera@example.com',
@@ -116,7 +116,7 @@ export const CONTACT: ContactView = {
 }
 
 export const DEAL: OpportunityView = {
-  id: 'o-acme',
+  id: '0190a6f0-0000-7000-8000-00000000e001',
   name: 'Acme rollout',
   customer: link('customer', COMPANY.id, COMPANY.name),
   primary_contact: link('contact', CONTACT.id, 'Meera Kapoor'),

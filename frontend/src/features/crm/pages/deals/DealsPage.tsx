@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { OpportunityListParams } from '../../api/client'
@@ -78,6 +79,8 @@ const COLUMNS: readonly Column<OpportunitySummary>[] = [
 
 export function DealsPage() {
   const url = useUrlState()
+  const canCreate = useCan('record.create')
+  const canArchive = useCan('record.archive')
   const [creating, setCreating] = useState(false)
   const users = useUsers()
   const stages = useStages()
@@ -126,20 +129,26 @@ export function DealsPage() {
                 List
               </Button>
             </div>
-            <Button
-              onClick={() => {
-                setCreating(true)
-              }}
-            >
-              <Plus aria-hidden="true" />
-              New deal
-            </Button>
+            {canCreate ? (
+              <Button
+                onClick={() => {
+                  setCreating(true)
+                }}
+              >
+                <Plus aria-hidden="true" />
+                New deal
+              </Button>
+            ) : null}
           </>
         }
       />
       <Toolbar
         onClear={
-          url.get('q') || owner || url.get('stage') || url.get('status') || url.get('archived')
+          url.get('q') ||
+          owner ||
+          url.get('stage') ||
+          url.get('status') ||
+          (canArchive && url.get('archived'))
             ? () => {
                 url.set({ q: '', owner: '', stage: '', status: '', archived: '' })
               }
@@ -183,15 +192,17 @@ export function DealsPage() {
               }}
               allLabel="All stages"
             />
-            <FilterSelect
-              label="Records"
-              value={url.get('archived')}
-              options={[{ value: 'only', label: 'Archived only' }]}
-              onChange={(value) => {
-                url.set({ archived: value })
-              }}
-              allLabel="Active"
-            />
+            {canArchive ? (
+              <FilterSelect
+                label="Records"
+                value={url.get('archived')}
+                options={[{ value: 'only', label: 'Archived only' }]}
+                onChange={(value) => {
+                  url.set({ archived: value })
+                }}
+                allLabel="Active"
+              />
+            ) : null}
           </>
         ) : null}
       </Toolbar>
@@ -203,6 +214,7 @@ export function DealsPage() {
 
 function DealList() {
   const url = useUrlState()
+  const canArchive = useCan('record.archive')
   const sort = url.get('sort', 'expected_close_date')
   const status = url.get('status') as 'open' | 'won' | 'lost' | ''
   const params: OpportunityListParams = {
@@ -212,7 +224,7 @@ function DealList() {
     ...(url.get('owner') ? { owner_id: url.get('owner') } : {}),
     ...(url.get('stage') ? { stage_id: url.get('stage') } : {}),
     ...(status ? { stage_type: status } : {}),
-    ...(url.get('archived') === 'only' ? { archived: 'only' as const } : {}),
+    ...(canArchive && url.get('archived') === 'only' ? { archived: 'only' as const } : {}),
   }
   const deals = useOpportunities(params)
   if (deals.isError) return <QueryError error={deals.error} onRetry={() => void deals.refetch()} />

@@ -9,6 +9,8 @@ export const CLIENT_ERROR_CODES = {
   network: 'client_network_error',
   /** The API answered with a body that does not follow LLD 3.3.2 or 3.4. */
   unexpectedResponse: 'client_unexpected_response',
+  /** The signed-in principal changed in another tab while the request waited (LLD 7.8.7). */
+  sessionChanged: 'client_session_changed',
 } as const
 
 /**

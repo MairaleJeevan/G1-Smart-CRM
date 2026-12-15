@@ -1,13 +1,13 @@
-import { useMemo, useState, type SyntheticEvent } from 'react'
-import { Link, useLocation } from 'react-router'
+import { useState, type SyntheticEvent } from 'react'
+import { Link } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FormAlert } from '@/features/crm/ui/form'
 
-import { tokenFromFragment } from '../api'
 import { useAuth } from '../auth-context'
 import { passwordSchema } from '../schemas'
+import { useFragmentToken } from '../use-fragment-token'
 import { AuthLayout } from './AuthLayout'
 import { authErrorMessage, fieldError } from './messages'
 
@@ -17,8 +17,7 @@ import { authErrorMessage, fieldError } from './messages'
  */
 export function ResetPasswordPage() {
   const { api, mode } = useAuth()
-  const { hash } = useLocation()
-  const token = useMemo(() => tokenFromFragment(hash), [hash])
+  const token = useFragmentToken()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [errors, setErrors] = useState<{ password?: string; confirm?: string }>({})

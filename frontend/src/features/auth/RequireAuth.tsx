@@ -14,10 +14,13 @@ export function RequireAuth({ children }: { readonly children: ReactNode }) {
   const { mode, session } = useAuth()
   const location = useLocation()
   if (mode === 'demo' || session.status === 'authenticated') return children
-  if (session.status === 'unknown') {
+  if (session.status === 'unknown' || session.status === 'switching') {
+    // While switching (LLD 7.8.7), nothing from the previous session is rendered.
+    const label =
+      session.status === 'switching' ? 'Your session changed. Loading…' : 'Checking your session…'
     return (
       <div className="mx-auto max-w-md p-10">
-        <LoadingRegion label="Checking your session…">
+        <LoadingRegion label={label}>
           <Skeleton className="h-10" />
         </LoadingRegion>
       </div>

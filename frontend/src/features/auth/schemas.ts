@@ -91,3 +91,67 @@ export const emailSchema = z
   .min(1, 'Enter your email address.')
   .max(254, 'Use at most 254 characters.')
   .pipe(z.email('Enter a valid email address.'))
+
+/** `full_name` 2–100 (AUTH-API-01, AUTH-API-10, ME-API-02). */
+export const fullNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Use at least 2 characters.')
+  .max(100, 'Use at most 100 characters.')
+
+/** An IANA time zone the browser knows (AUTH-API-01, ME-API-02); the API checks again. */
+export const timeZoneSchema = z
+  .string()
+  .min(1, 'Choose a time zone.')
+  .refine(isKnownTimeZone, 'Choose a valid time zone.')
+
+export function isKnownTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The organization fields of `SignupRequest` (LLD 3.8.1; FRD 3.1 rules). */
+export const signupOrganizationSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Use at least 2 characters.')
+    .max(100, 'Use at most 100 characters.'),
+  business_email: emailSchema,
+  contact_number: z
+    .string()
+    .trim()
+    .min(7, 'Use at least 7 characters.')
+    .max(20, 'Use at most 20 characters.'),
+  default_country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2}$/, 'Enter a two-letter country code, for example IN.'),
+  currency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{3}$/, 'Enter a three-letter currency code, for example INR.'),
+  default_timezone: timeZoneSchema,
+})
+
+/** The admin fields of `SignupRequest`. */
+export const signupAdminSchema = z.object({
+  full_name: fullNameSchema,
+  email: emailSchema,
+  password: passwordSchema,
+})
+
+export type SignupOrganization = z.infer<typeof signupOrganizationSchema>
+export type SignupAdmin = z.infer<typeof signupAdminSchema>
+
+/** ME-API-02: only what changed is sent. */
+export interface ProfileChanges {
+  readonly full_name?: string
+  readonly timezone?: string
+}

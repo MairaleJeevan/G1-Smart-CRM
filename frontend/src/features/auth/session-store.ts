@@ -7,11 +7,14 @@
  * - `unknown`: not checked yet (start-up);
  * - `anonymous`: no session;
  * - `authenticated`: an access token and the user are known;
- * - `expired`: the API refused the session (401); the user must sign in again.
+ * - `expired`: the API refused the session (401); the user must sign in again;
+ * - `switching`: another tab signed in or the principal changed (LLD 7.8.7). No token is
+ *   handed out and the workspace is replaced by a neutral loading state until the new
+ *   principal is known.
  */
 import type { MeView, OrganizationSummary } from './schemas'
 
-export type SessionStatus = 'unknown' | 'anonymous' | 'authenticated' | 'expired'
+export type SessionStatus = 'unknown' | 'anonymous' | 'authenticated' | 'expired' | 'switching'
 
 export interface SessionState {
   readonly status: SessionStatus
@@ -57,6 +60,11 @@ export function createSessionStore() {
     reset(): void {
       accessToken = null
       publish({ status: 'unknown', user: null, organization: null })
+    },
+    /** LLD 7.8.7 step 1: stop handing out tokens until the new principal is known. */
+    switching(): void {
+      accessToken = null
+      publish({ status: 'switching', user: null, organization: null })
     },
     expired(): void {
       if (state.status !== 'authenticated') return

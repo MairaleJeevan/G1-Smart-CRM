@@ -17,6 +17,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import { crmApi, type RelatedInput } from '../../api/client'
@@ -115,6 +116,8 @@ export function ActivityTimeline({
   readonly combined?: boolean
   readonly canLog?: boolean
 }) {
+  // "Create tasks and activities" needs record.create (LLD 3.5.4; UI-01).
+  const mayCreate = useCan('record.create')
   const [type, setType] = useState<ActivityType | ''>('')
   const [dialog, setDialog] = useState<{ readonly activity?: Activity } | null>(null)
   const timeline = useTimeline({
@@ -144,7 +147,7 @@ export function ActivityTimeline({
             ))}
           </Select>
         </label>
-        {canLog ? (
+        {canLog && mayCreate ? (
           <Button
             size="sm"
             onClick={() => {
@@ -228,6 +231,7 @@ export function TasksPanel({
   readonly related: Related
   readonly canCreate?: boolean
 }) {
+  const mayCreate = useCan('record.create')
   const [dialog, setDialog] = useState<{ readonly task?: Task } | null>(null)
   const tasks = useTasks({
     related_type: related.type,
@@ -239,7 +243,7 @@ export function TasksPanel({
   return (
     <section aria-label="Related tasks">
       <div className="mb-4 flex justify-end">
-        {canCreate ? (
+        {canCreate && mayCreate ? (
           <Button
             size="sm"
             onClick={() => {

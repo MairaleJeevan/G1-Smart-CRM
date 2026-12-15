@@ -24,7 +24,7 @@ describe('demo mode', () => {
     expect(within(trail).getByText('Lead')).toHaveAttribute('aria-current', 'page')
   })
 
-  it.each(['/login', '/forgot-password', '/session-expired'])(
+  it.each(['/login', '/signup', '/forgot-password', '/verify-email', '/session-expired'])(
     'explains on %s that the demo needs no sign-in',
     async (path) => {
       renderApp(path, fakeCrm().handler)
@@ -35,8 +35,29 @@ describe('demo mode', () => {
     },
   )
 
+  it('lists every screen and every create action (the demo acts as its Org Admin)', async () => {
+    renderApp('/leads', fakeCrm().handler)
+    expect(await screen.findByRole('button', { name: 'New lead' })).toBeVisible()
+    const nav = mainNav()
+    expect(within(nav).getByRole('link', { name: 'Reports' })).toBeVisible()
+    expect(within(nav).getByRole('link', { name: 'AI Copilot' })).toBeVisible()
+  })
+
+  it('explains that the profile needs real accounts', async () => {
+    renderApp('/profile', fakeCrm().handler)
+    expect(await screen.findByRole('heading', { name: 'Your profile' })).toBeVisible()
+    expect(screen.getByText(/no profile to edit/)).toBeVisible()
+  })
+
   it('never sends a login from the demo', async () => {
     renderApp('/login', fakeCrm().handler)
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeDisabled()
   })
 })
+
+/** The sidebar's navigation (the menu sheet holds a second copy when open). */
+function mainNav(): HTMLElement {
+  const [nav] = screen.getAllByRole('navigation', { name: 'Main' })
+  if (!nav) throw new Error('No main navigation')
+  return nav
+}

@@ -11,6 +11,8 @@ import {
   type QueryKey,
 } from '@tanstack/react-query'
 
+import { env } from '@/config/env'
+import { useGrants, useOptionalSession } from '@/features/auth/auth-context'
 import { ApiError } from '@/lib/api/errors'
 
 import { useToast } from '../ui/toast-context'
@@ -35,12 +37,32 @@ export const crmKeys = {
 
 const REFERENCE_STALE_MS = 5 * 60_000
 
+/** `GET /info` exists only on the demo endpoints; it is never called in session mode. */
 export function useDemoInfo() {
   return useQuery({
     queryKey: crmKeys.of('info'),
     queryFn: async ({ signal }) => (await crmApi.info(signal)).data,
     staleTime: REFERENCE_STALE_MS,
+    enabled: env.authMode === 'demo',
   })
+}
+
+export interface ActingUser {
+  readonly id: string
+  readonly full_name: string
+  readonly role: string
+}
+
+/**
+ * The user the API acts as: the signed-in user (`MeView`) in session mode, the fixed demo
+ * Org Admin (`GET /info`) in demo mode. `undefined` while unknown.
+ */
+export function useActingUser(): ActingUser | undefined {
+  const info = useDemoInfo()
+  const session = useOptionalSession()
+  const grants = useGrants()
+  if (grants !== 'all') return session?.user ?? undefined
+  return info.data?.acting_user
 }
 
 export function useUsers() {
@@ -93,10 +115,26 @@ export function useLeads(params: LeadListParams) {
   })
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * LLD 7.4.3: a record path whose ID is not a UUID is not found, without calling the API
+ * (which answers 404 for the same input, D3-5). Production IDs only: the demo uses
+ * readable IDs.
+ */
+function requireRecordId(recordId: string): void {
+  if (env.authMode === 'session' && !UUID.test(recordId)) {
+    throw new ApiError(404, 'not_found', 'The record was not found.')
+  }
+}
+
 export function useLead(leadId: string) {
   return useQuery({
     queryKey: crmKeys.of('lead', leadId),
-    queryFn: async ({ signal }) => (await crmApi.leads.get(leadId, signal)).data,
+    queryFn: async ({ signal }) => {
+      requireRecordId(leadId)
+      return (await crmApi.leads.get(leadId, signal)).data
+    },
   })
 }
 
@@ -111,7 +149,10 @@ export function useCustomers(params: CustomerListParams) {
 export function useCustomer(customerId: string) {
   return useQuery({
     queryKey: crmKeys.of('customer', customerId),
-    queryFn: async ({ signal }) => (await crmApi.customers.get(customerId, signal)).data,
+    queryFn: async ({ signal }) => {
+      requireRecordId(customerId)
+      return (await crmApi.customers.get(customerId, signal)).data
+    },
   })
 }
 
@@ -126,7 +167,10 @@ export function useContacts(params: ContactListParams) {
 export function useContact(contactId: string) {
   return useQuery({
     queryKey: crmKeys.of('contact', contactId),
-    queryFn: async ({ signal }) => (await crmApi.contacts.get(contactId, signal)).data,
+    queryFn: async ({ signal }) => {
+      requireRecordId(contactId)
+      return (await crmApi.contacts.get(contactId, signal)).data
+    },
   })
 }
 
@@ -141,7 +185,10 @@ export function useOpportunities(params: OpportunityListParams) {
 export function useOpportunity(opportunityId: string) {
   return useQuery({
     queryKey: crmKeys.of('opportunity', opportunityId),
-    queryFn: async ({ signal }) => (await crmApi.opportunities.get(opportunityId, signal)).data,
+    queryFn: async ({ signal }) => {
+      requireRecordId(opportunityId)
+      return (await crmApi.opportunities.get(opportunityId, signal)).data
+    },
   })
 }
 

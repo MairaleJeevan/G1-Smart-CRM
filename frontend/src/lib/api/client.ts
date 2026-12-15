@@ -11,8 +11,10 @@
  *   reference ID when present (UI-03).
  *
  * Authentication (LLD 3.10.1, approved Section 3): when the client is given a
- * `SessionHooks`, it sends the in-memory access token as `Authorization: Bearer …` and
- * reports a 401 to `onUnauthorized`, so the session layer can refresh or end the session.
+ * `SessionHooks`, it sends the in-memory access token as `Authorization: Bearer …`. On a
+ * 401 it asks the session layer for one refresh and repeats the request once (LLD 7.8.4:
+ * the API refuses authentication before any work, so a write is never applied twice).
+ * A 401 that remains is reported to `onUnauthorized`, which ends the session.
  * The token never touches storage (HLD 10.1, ADR-08). Without hooks (the demo endpoints)
  * no credential header is sent.
  */
@@ -46,8 +48,16 @@ export interface RequestOptions {
 export interface SessionHooks {
   /** The current access token, or `null` when there is none. Memory only. */
   readonly accessToken: () => string | null
-  /** Called with every 401 answer (LLD 3.4 `authentication_required` and others). */
+  /** Called with a 401 answer that a refresh did not cure (LLD 3.4, 7.8.4). */
   readonly onUnauthorized?: (error: ApiError) => void
+  /** Called with every 403, so the session can refetch its permissions (LLD 7.9.2). */
+  readonly onForbidden?: (error: ApiError) => void
+  /**
+   * Refresh the access token after a 401 (single flight, LLD 7.8.3). `retry`: send the
+   * request again once; `changed`: the principal changed meanwhile (7.8.7), so the request
+   * is dropped; `failed`: the session has ended.
+   */
+  readonly refresh?: () => Promise<'retry' | 'changed' | 'failed'>
 }
 
 export interface ApiResult<T> {
@@ -138,14 +148,11 @@ export function createApiClient(
   basePath: string = API_BASE_PATH,
   session?: SessionHooks,
 ): ApiClient {
-  async function send(
-    path: string,
-    options: RequestOptions,
-    accept = 'application/json',
-  ): Promise<Response> {
+  async function attempt(path: string, options: RequestOptions, accept: string): Promise<Response> {
     const headers = new Headers({ Accept: accept })
     for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value)
-    const token = session?.accessToken() ?? null
+    // An explicit Authorization header (the session layer's own "me" check) wins.
+    const token = headers.has('Authorization') ? null : (session?.accessToken() ?? null)
     if (token) headers.set('Authorization', `Bearer ${token}`)
     const init: RequestInit = {
       method: options.method ?? 'GET',
@@ -159,17 +166,41 @@ export function createApiClient(
       init.body = JSON.stringify(options.body)
     }
     if (options.signal) init.signal = options.signal
-
-    let response: Response
     try {
-      response = await fetchFn(buildUrl(path, options.query, basePath), init)
+      return await fetchFn(buildUrl(path, options.query, basePath), init)
     } catch (error) {
       if (isAbortError(error)) throw error
       throw new ApiError(0, CLIENT_ERROR_CODES.network, 'The server could not be reached.')
     }
+  }
+
+  /** Authentication calls and explicit-token calls are never refreshed and retried. */
+  const mayRefresh = (path: string, options: RequestOptions) =>
+    Boolean(session?.refresh) &&
+    !path.startsWith('/auth/') &&
+    !Object.keys(options.headers ?? {}).some((name) => name.toLowerCase() === 'authorization')
+
+  async function send(
+    path: string,
+    options: RequestOptions,
+    accept = 'application/json',
+  ): Promise<Response> {
+    let response = await attempt(path, options, accept)
+    if (response.status === 401 && session?.refresh && mayRefresh(path, options)) {
+      const outcome = await session.refresh()
+      if (outcome === 'changed') {
+        throw new ApiError(
+          0,
+          CLIENT_ERROR_CODES.sessionChanged,
+          'The signed-in account changed in another tab.',
+        )
+      }
+      if (outcome === 'retry') response = await attempt(path, options, accept)
+    }
     if (!response.ok) {
       const error = await toApiError(response)
       if (response.status === 401) session?.onUnauthorized?.(error)
+      if (response.status === 403) session?.onForbidden?.(error)
       throw error
     }
     return response

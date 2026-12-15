@@ -8,16 +8,18 @@ import { useAuth } from '../auth-context'
 interface AuthLayoutProps {
   readonly title: string
   readonly description?: string
+  /** A wider card, for the signup form. */
+  readonly wide?: boolean
   readonly children: ReactNode
 }
 
-/** The centred card of the account pages (login, password reset, session expired). */
-export function AuthLayout({ title, description, children }: AuthLayoutProps) {
+/** The centred card of the public account pages (LLD 7.4.2 public layout). */
+export function AuthLayout({ title, description, wide = false, children }: AuthLayoutProps) {
   const { mode } = useAuth()
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <title>{`${title} · G1 Smart CRM`}</title>
-      <div className="w-full max-w-md">
+      <div className={wide ? 'w-full max-w-2xl' : 'w-full max-w-md'}>
         <p className="mb-6 text-center text-lg font-semibold tracking-tight text-foreground">
           G1 Smart CRM
         </p>

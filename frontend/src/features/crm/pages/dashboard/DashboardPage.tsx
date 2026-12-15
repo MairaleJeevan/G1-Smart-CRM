@@ -15,6 +15,8 @@ import { PageContainer } from '@/components/layout/PageContainer'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 
+import { env } from '@/config/env'
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError, Skeleton } from '@/features/demo/components'
 
 import {
@@ -51,6 +53,8 @@ export function DashboardPage() {
   const dashboard = useDashboard(params)
   const m = dashboard.data?.metrics
   const role = info.data?.acting_user.role
+  // DASH-10: the performance report needs report.performance (LLD 3.5.4, 7.9.2).
+  const canSeePerformance = useCan('report.performance')
 
   return (
     <PageContainer>
@@ -59,7 +63,9 @@ export function DashboardPage() {
         description={
           info.data
             ? `Viewing as ${info.data.acting_user.full_name} (${roleLabel(role ?? '')}), organization-wide. All figures are computed live from the fictional demo records.`
-            : 'Sales metrics computed live from the fictional demo records.'
+            : env.authMode === 'demo'
+              ? 'Sales metrics computed live from the fictional demo records.'
+              : 'Sales metrics for the records you can see.'
         }
       />
       <div className="mb-6 rounded-xl border border-border bg-card p-4 shadow-surface">
@@ -260,7 +266,7 @@ export function DashboardPage() {
 
           <div className="mt-6 grid gap-6 lg:grid-cols-3">
             <RecentActivitiesCard />
-            <SalesPerformanceCard />
+            {canSeePerformance ? <SalesPerformanceCard /> : null}
           </div>
         </div>
       )}

@@ -11,7 +11,9 @@ import { ApiError } from '@/lib/api/errors'
 import { QueryError } from '@/features/demo/components'
 
 import { crmApi } from '../../api/client'
-import { useCrmMutation, useDemoInfo, useLead } from '../../api/hooks'
+import { useCanUseAi } from '@/features/auth/auth-context'
+
+import { useCrmMutation, useActingUser, useLead } from '../../api/hooks'
 import type { LeadView } from '../../api/schemas'
 import {
   COMPANY_SIZE_LABELS,
@@ -52,7 +54,11 @@ export function LeadDetailPage() {
 
 function LeadDetail({ lead }: { readonly lead: LeadView }) {
   const navigate = useNavigate()
-  const info = useDemoInfo()
+  const acting = useActingUser()
+  // An AI control needs the AI switch and an AI permission (ORG-09, LLD 7.9.2).
+  const canScore = useCanUseAi('ai.score')
+  const canFollowUp = useCanUseAi('ai.followup')
+  const canUseAi = canScore || canFollowUp
   const [dialog, setDialog] = useState<'edit' | 'status' | 'convert' | null>(null)
   const can = (action: string) => lead.allowed_actions.includes(action)
   const name = fullName(lead)
@@ -62,7 +68,7 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
   const claim = useCrmMutation({
     mutationFn: () =>
       crmApi.leads.assign(lead.id, {
-        owner_id: info.data?.acting_user.id ?? null,
+        owner_id: acting?.id ?? null,
         expected_updated_at: lead.updated_at,
       }),
     success: 'Lead claimed',
@@ -125,7 +131,7 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
               <AssignAction
                 noun="lead"
                 currentOwnerId={lead.owner?.id ?? null}
-                allowUnassign={info.data?.acting_user.role === 'org_admin'}
+                allowUnassign={acting?.role === 'org_admin'}
                 assign={(ownerId) =>
                   crmApi.leads.assign(lead.id, {
                     owner_id: ownerId,
@@ -270,24 +276,26 @@ function LeadDetail({ lead }: { readonly lead: LeadView }) {
               </CardBody>
             </Card>
           ) : null}
-          <Card>
-            <CardHeader title="AI insights" />
-            <CardBody>
-              <p className="flex items-start gap-2 text-sm text-muted-foreground">
-                <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                <span>
-                  Not scored here. Use the{' '}
-                  <Link
-                    to={`/copilot?lead=${encodeURIComponent(lead.id)}`}
-                    className="font-medium text-primary underline-offset-4 hover:underline"
-                  >
-                    AI Copilot
-                  </Link>{' '}
-                  to score this lead or draft a follow-up. AI is off unless the server enables it.
-                </span>
-              </p>
-            </CardBody>
-          </Card>
+          {canUseAi ? (
+            <Card>
+              <CardHeader title="AI insights" />
+              <CardBody>
+                <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    Not scored here. Use the{' '}
+                    <Link
+                      to={`/copilot?lead=${encodeURIComponent(lead.id)}`}
+                      className="font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      AI Copilot
+                    </Link>{' '}
+                    to score this lead or draft a follow-up. AI is off unless the server enables it.
+                  </span>
+                </p>
+              </CardBody>
+            </Card>
+          ) : null}
         </aside>
       </div>
 

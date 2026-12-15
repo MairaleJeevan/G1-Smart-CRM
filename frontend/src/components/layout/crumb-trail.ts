@@ -16,6 +16,7 @@ export interface Crumb {
 /** The trail for a workspace path: the screen, then the record for a detail page. */
 export function crumbsFor(pathname: string): readonly Crumb[] {
   const [first, second] = pathname.split('/').filter(Boolean)
+  if (first === 'profile') return [{ label: 'Your profile' }]
   const screen = SCREENS.find((s) => s.path === `/${first ?? ''}`)
   if (!screen) return []
   const detail = second && first ? DETAIL_NAMES[first] : undefined

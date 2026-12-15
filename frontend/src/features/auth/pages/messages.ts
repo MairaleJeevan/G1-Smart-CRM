@@ -15,6 +15,14 @@ export function authErrorMessage(error: unknown): string {
       return 'This link is invalid or has expired. Ask for a new one.'
     case 'captcha_failed':
       return 'The CAPTCHA check failed. Try again.'
+    case 'current_password_incorrect':
+      return 'The current password is incorrect.'
+    case 'conflict':
+      return 'That email address is no longer available. Ask for the change again with another address.'
+    case 'validation_failed':
+      return 'Check the highlighted fields.'
+    case CLIENT_ERROR_CODES.sessionChanged:
+      return 'The signed-in account changed in another tab. Try again.'
     case CLIENT_ERROR_CODES.network:
       return 'The server could not be reached. Check your connection and try again.'
     default:
@@ -28,4 +36,12 @@ export function authErrorMessage(error: unknown): string {
 export function fieldError(error: unknown, field: string): string | undefined {
   if (!(error instanceof ApiError)) return undefined
   return error.details.find((d) => d.field === field)?.message
+}
+
+/** D3-37 `current_password_incorrect` belongs next to the current-password field. */
+export function currentPasswordError(error: unknown): string | undefined {
+  if (error instanceof ApiError && error.code === 'current_password_incorrect') {
+    return authErrorMessage(error)
+  }
+  return fieldError(error, 'body.current_password')
 }

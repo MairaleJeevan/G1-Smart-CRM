@@ -8,9 +8,10 @@
  * the frontend architecture (LLD Section 7): `waitingFor` records that.
  *
  * Not listed here on purpose:
- * - Account flows (sign up, log in, MFA, password reset, invitations): need LLD Section 4.
- * - CSV import (FRD §10) and the own profile: not part of the demo (no background jobs,
- *   no sign-in). Notifications: not in the demo.
+ * - Account flows (sign up, log in, verify email, password reset, invitations, email
+ *   change): public routes outside the shell. MFA and the platform console are not built.
+ * - The own profile (`/profile`): reached from the user menu.
+ * - CSV import (FRD §10): not built (no background jobs). Notifications: the top-bar bell.
  * - Platform console: Super Admin principal, its own shell (PLAT-06).
  *
  * UI "Companies" are LLD customers and UI "Deals" are LLD opportunities. `audience`

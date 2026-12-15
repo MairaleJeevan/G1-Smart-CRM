@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
+import { useCan } from '@/features/auth/auth-context'
 import { QueryError } from '@/features/demo/components'
 
 import type { TaskListParams } from '../../api/client'
@@ -125,6 +126,7 @@ function columns(onEdit: (task: Task) => void): readonly Column<Task>[] {
 
 export function TasksPage() {
   const url = useUrlState()
+  const canCreate = useCan('record.create')
   const [dialog, setDialog] = useState<{ readonly task?: Task } | null>(null)
   const view = url.get('view', 'my') === 'all' ? 'all' : 'my'
   const onEdit = useCallback((task: Task) => {
@@ -137,14 +139,16 @@ export function TasksPage() {
         title="Tasks"
         description="Follow-ups with due dates. Overdue means past due and not completed or cancelled."
         actions={
-          <Button
-            onClick={() => {
-              setDialog({})
-            }}
-          >
-            <Plus aria-hidden="true" />
-            New task
-          </Button>
+          canCreate ? (
+            <Button
+              onClick={() => {
+                setDialog({})
+              }}
+            >
+              <Plus aria-hidden="true" />
+              New task
+            </Button>
+          ) : undefined
         }
       />
       <Tabs
@@ -250,7 +254,8 @@ function AllTasks({ onEdit }: { readonly onEdit: (task: Task) => void }) {
   const priority = url.get('priority') as TaskPriority | ''
   const assignee = url.get('assignee')
   const overdue = url.get('overdue') === 'true'
-  const archived = url.get('archived') === 'only'
+  const canArchive = useCan('record.archive')
+  const archived = canArchive && url.get('archived') === 'only'
   const params: TaskListParams = {
     page: url.page,
     sort,
@@ -328,15 +333,17 @@ function AllTasks({ onEdit }: { readonly onEdit: (task: Task) => void }) {
           }}
           allLabel="Any due date"
         />
-        <FilterSelect
-          label="Records"
-          value={archived ? 'only' : ''}
-          options={[{ value: 'only', label: 'Archived only' }]}
-          onChange={(value) => {
-            url.set({ archived: value })
-          }}
-          allLabel="Active"
-        />
+        {canArchive ? (
+          <FilterSelect
+            label="Records"
+            value={archived ? 'only' : ''}
+            options={[{ value: 'only', label: 'Archived only' }]}
+            onChange={(value) => {
+              url.set({ archived: value })
+            }}
+            allLabel="Active"
+          />
+        ) : null}
       </Toolbar>
       {tasks.isError ? (
         <QueryError error={tasks.error} onRetry={() => void tasks.refetch()} />

@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FormAlert } from '@/features/crm/ui/form'
+import { ApiError } from '@/lib/api/errors'
 
 import { useAuth } from '../auth-context'
 import { returnPath } from '../return-path'
@@ -20,6 +21,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
   const [failure, setFailure] = useState<string | null>(null)
+  const [unverified, setUnverified] = useState(false)
   const [busy, setBusy] = useState(false)
 
   async function submit(event: SyntheticEvent) {
@@ -34,6 +36,7 @@ export function LoginPage() {
     if (next.email ?? next.password) return
     setBusy(true)
     setFailure(null)
+    setUnverified(false)
     try {
       const result = await api.login(parsedEmail.data ?? email, password)
       if ('mfa_required' in result) {
@@ -45,6 +48,7 @@ export function LoginPage() {
       await navigate(returnPath(location.state), { replace: true })
     } catch (error) {
       setFailure(authErrorMessage(error))
+      setUnverified(error instanceof ApiError && error.code === 'email_not_verified')
     } finally {
       setBusy(false)
       setPassword('')
@@ -53,7 +57,19 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Sign in" description="Use the email address and password of your account.">
-      {failure ? <FormAlert>{failure}</FormAlert> : null}
+      {failure ? (
+        <FormAlert>
+          {failure}
+          {unverified ? (
+            <>
+              {' '}
+              <Link className="font-medium underline" to="/verify-email">
+                Send a new link
+              </Link>
+            </>
+          ) : null}
+        </FormAlert>
+      ) : null}
       <form noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
         <Field label="Email address" required error={errors.email}>
           {(props) => (
@@ -85,11 +101,19 @@ export function LoginPage() {
           {busy ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
-      <p className="text-center text-sm">
-        <Link className="font-medium text-primary hover:underline" to="/forgot-password">
-          Forgot your password?
-        </Link>
-      </p>
+      <div className="space-y-2 text-center text-sm">
+        <p>
+          <Link className="font-medium text-primary hover:underline" to="/forgot-password">
+            Forgot your password?
+          </Link>
+        </p>
+        <p className="text-muted-foreground">
+          New to G1 Smart CRM?{' '}
+          <Link className="font-medium text-primary hover:underline" to="/signup">
+            Create an organization
+          </Link>
+        </p>
+      </div>
     </AuthLayout>
   )
 }
