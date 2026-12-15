@@ -39,6 +39,7 @@ from g1crm.shared.db.base import (
     Base,
     TenantMixin,
     TimestampMixin,
+    not_sent_on_insert,
     tenant_fk,
     value_set_check,
 )
@@ -156,8 +157,10 @@ class Contact(TenantMixin, TimestampMixin, ArchivableMixin, Base):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)  # empty: individual buyer
     owner_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     notes: Mapped[str | None] = mapped_column(Text)
-    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    erased_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    erased_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )
+    erased_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, server_default=not_sent_on_insert())
     search_text: Mapped[str] = mapped_column(
         Text,
         Computed(

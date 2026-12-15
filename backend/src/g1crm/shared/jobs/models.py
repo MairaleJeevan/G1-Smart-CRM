@@ -36,7 +36,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from g1crm.shared.db.base import Base, uuid_v7_default, value_set_check
+from g1crm.shared.db.base import Base, not_sent_on_insert, uuid_v7_default, value_set_check
 from g1crm.shared.jobs.types import JobStatus
 
 # Names written out in LLD 2.3.11 / 2.6.2, or derived by the 2.1.2 rule.
@@ -67,12 +67,16 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     max_attempts: Mapped[int] = mapped_column(SmallInteger, server_default="5")
     run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    locked_by: Mapped[str | None] = mapped_column(Text)
-    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_error: Mapped[str | None] = mapped_column(Text)
+    locked_by: Mapped[str | None] = mapped_column(Text, server_default=not_sent_on_insert())
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, server_default=not_sent_on_insert())
     dedupe_key: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 2.3.11: N
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )  # 2.3.11: N
 
     __table_args__ = (
         ForeignKeyConstraint(

@@ -65,6 +65,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     MetaData,
@@ -120,6 +121,16 @@ def uuid_v7_default() -> TextClause:
     T-DB-19 passes.
     """
     return text("util.uuid_v7()")
+
+
+def not_sent_on_insert() -> FetchedValue:
+    """``server_default`` of a nullable column that ``crm_tenant`` may not INSERT (LLD 2.5.5).
+
+    On INSERT the ORM sends NULL for every unset column without a server default, and
+    PostgreSQL then refuses the whole row ("permission denied"). This marker leaves the
+    column out of the statement. It adds no DEFAULT to the schema: the value is still NULL.
+    """
+    return FetchedValue()
 
 
 def value_set_check(column: str, values: Iterable[StrEnum]) -> str:

@@ -43,7 +43,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from g1crm.shared.db.base import Base, TenantMixin, tenant_fk, value_set_check
+from g1crm.shared.db.base import Base, TenantMixin, not_sent_on_insert, tenant_fk, value_set_check
 
 # Same rule as leads.ai_category (LLD 2.3.4, AI-05), on ``score``.
 CATEGORY_SQL: Final = (
@@ -275,7 +275,7 @@ class AILog(TenantMixin, Base):
     draft_activity_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     followup_decision: Mapped[str | None] = mapped_column(Text)
     followup_edit_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
-    approval_status: Mapped[str | None] = mapped_column(Text)
+    approval_status: Mapped[str | None] = mapped_column(Text, server_default=not_sent_on_insert())
     request_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
     __table_args__ = (
@@ -369,8 +369,12 @@ class AIUsage(Base):
     tokens_reserved: Mapped[int] = mapped_column(BigInteger, server_default="0")
     requests: Mapped[int] = mapped_column(Integer, server_default="0")
     errors: Mapped[int] = mapped_column(Integer, server_default="0")
-    notified_80_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    notified_100_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_80_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )
+    notified_100_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

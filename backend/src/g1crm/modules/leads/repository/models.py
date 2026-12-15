@@ -52,6 +52,7 @@ from g1crm.shared.db.base import (
     Base,
     TenantMixin,
     TimestampMixin,
+    not_sent_on_insert,
     tenant_fk,
     value_set_check,
 )
@@ -113,21 +114,25 @@ class Lead(TenantMixin, TimestampMixin, ArchivableMixin, Base):
     status: Mapped[str] = mapped_column(Text, server_default=LeadStatus.NEW.value)
     lost_reason: Mapped[str | None] = mapped_column(Text)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)  # empty: unassigned (VIS-07)
-    ai_score: Mapped[int | None] = mapped_column(SmallInteger)
+    ai_score: Mapped[int | None] = mapped_column(SmallInteger, server_default=not_sent_on_insert())
     ai_category: Mapped[str | None] = mapped_column(Text, Computed(AI_CATEGORY_SQL, persisted=True))
     ai_score_status: Mapped[str] = mapped_column(
         Text, server_default=AIScoreStatus.NOT_SCORED.value
     )
     ai_scoring_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    ai_scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_scored_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )
     ai_score_stale: Mapped[bool] = mapped_column(Boolean, server_default=false())
     converted_customer_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     converted_contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     converted_opportunity_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     converted_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
-    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    erased_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    erased_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=not_sent_on_insert()
+    )
+    erased_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, server_default=not_sent_on_insert())
     search_text: Mapped[str] = mapped_column(
         Text,
         Computed(
