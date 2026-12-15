@@ -99,6 +99,10 @@ async def test_a_locked_read_flushes_first_and_keeps_the_scope(store: Any) -> No
     assert await store(db).get(scope, uuid4(), for_update=True) is None
     assert session.log == ["execute", "flush", "execute"]
     assert session.statements[1].endswith("FOR UPDATE")
+
+    assert await store(db).get(scope, uuid4(), for_share=True) is None
+    assert session.log[3:] == ["flush", "execute"]
+    assert session.statements[2].endswith("FOR SHARE")
     for statement in session.statements:
         assert "organization_id = " in statement and "owner_id IN" in statement
 

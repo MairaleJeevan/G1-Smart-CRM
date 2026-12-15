@@ -170,6 +170,9 @@ async def test_an_integrity_query_is_an_exists_and_returns_no_column(
     assert "organization_id = " in statement and ORG in params.values()
     for condition in conditions:
         assert condition in statement
+    # LLD 3.9.1: the linked contact is held, and still only a yes or no comes back.
+    holds = check == "belongs_to_customer"
+    assert (statement.count("FOR SHARE"), session.flushes) == ((1, 1) if holds else (0, 0))
 
 
 @pytest.mark.asyncio

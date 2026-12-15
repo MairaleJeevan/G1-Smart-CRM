@@ -32,11 +32,10 @@ class LeadReferencePort(Protocol):
     @read_only
     async def lead_link(self, ctx: RequestContext, lead_id: UUID) -> RecordLink: ...
 
-    @read_only
     async def require_linkable_lead(
         self, ctx: RequestContext, lead_id: UUID, field: str
     ) -> RecordLink:
-        """Visible to the caller, or ``NotFound`` naming ``field`` (VIS-10)."""
+        """Visible to the caller, or ``NotFound`` naming ``field`` (VIS-10). Locks the lead."""
         ...
 
 
@@ -79,10 +78,11 @@ class OpportunityService(Protocol):
     @read_only
     async def link(self, ctx: RequestContext, opportunity_id: UUID) -> RecordLink: ...
 
-    @read_only
     async def require_linkable(
         self, ctx: RequestContext, opportunity_id: UUID, field: str
-    ) -> RecordLink: ...
+    ) -> RecordLink:
+        """Visible and not archived, or 404/422 naming ``field``. Locked ``FOR SHARE``."""
+        ...
 
     @read_only
     async def owner_of(self, ctx: RequestContext, opportunity_id: UUID) -> UUID | None: ...

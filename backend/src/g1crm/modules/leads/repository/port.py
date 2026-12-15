@@ -6,7 +6,8 @@
 - ``sql.py``: PostgreSQL over the ``leads`` table (LLD 2.3.4, revision 0006).
 
 Every read or write on behalf of a user takes the caller's ``VisibilityScope`` first.
-``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
+``get(for_update=True)`` locks a row that will change, ``get(for_share=True)`` a row that is
+being linked: until commit, and re-read (LLD 2.7.1, 3.9.1).
 Duplicate checks take an ``OrgScope`` with ``OrgScopePurpose.DUPLICATE_CHECK`` (T-ARCH-08).
 
 ``label_of`` (``LINKED_RECORD_LABEL``, VIS-09) reads across the organization without record
@@ -24,7 +25,12 @@ from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 class LeadStore(Protocol):
     async def get(
-        self, scope: VisibilityScope, lead_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        lead_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> LeadRecord | None:
         """The lead if it exists and is visible in ``scope`` (archived included)."""
         ...

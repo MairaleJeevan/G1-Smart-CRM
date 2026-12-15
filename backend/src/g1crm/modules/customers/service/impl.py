@@ -254,16 +254,18 @@ class CustomerServiceImpl:
             archived=hidden.archived,
         )
 
-    @read_only
     async def require_linkable(
         self, ctx: RequestContext, customer_id: UUID, field: str
     ) -> RecordLink:
-        record = await self._customers.get(self._policy.scope_for(ctx), customer_id)
+        # FOR SHARE (LLD 2.7.1): an archive waits for this link, or this reads its result.
+        record = await self._customers.get(self._policy.scope_for(ctx), customer_id, for_share=True)
         if record is None:
             raise not_found_field(field, "customer")
         if record.archived_at is not None:
             raise linked_archived(field)
-        return await self.link(ctx, customer_id)
+        return RecordLink(
+            type=RecordType.CUSTOMER, id=record.id, label=record.name, visible=True, archived=False
+        )
 
     @read_only
     async def owner_of(self, ctx: RequestContext, customer_id: UUID) -> UUID | None:
@@ -610,18 +612,23 @@ class ContactServiceImpl:
             archived=hidden.archived,
         )
 
-    @read_only
     async def require_linkable(
         self, ctx: RequestContext, contact_id: UUID, field: str
     ) -> RecordLink:
-        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id)
+        # FOR SHARE (LLD 2.7.1): an archive waits for this link, or this reads its result.
+        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id, for_share=True)
         if record is None:
             raise not_found_field(field, "contact")
         if record.archived_at is not None:
             raise linked_archived(field)
-        return await self.link(ctx, contact_id)
+        return RecordLink(
+            type=RecordType.CONTACT,
+            id=record.id,
+            label=record.full_name,
+            visible=True,
+            archived=False,
+        )
 
-    @read_only
     async def belongs_to_customer(
         self, ctx: RequestContext, contact_id: UUID, customer_id: UUID
     ) -> bool:
@@ -693,8 +700,9 @@ class ContactServiceImpl:
     ) -> tuple[ContactView, Warnings]:
         ctx.require(Permission.RECORD_CREATE)
         _email_or_phone(data.email, data.phone)
-        await self._check_customer(ctx, data.customer_id)
+        # Users are locked before records (LLD 3.9.1).
         owner = owner_id or await resolve_creation_owner(ctx, self._directory, data.owner_id)
+        await self._check_customer(ctx, data.customer_id)
         now = self._clock.now()
         record = ContactRecord(
             organization_id=ctx.organization_id,
@@ -721,6 +729,20 @@ class ContactServiceImpl:
         )
         return await self._view(ctx, record), warnings
 
+    async def _editable(
+        self,
+        ctx: RequestContext,
+        contact_id: UUID,
+        expected_updated_at: datetime,
+        *,
+        lock: bool = False,
+    ) -> ContactRecord:
+        record = await self._visible(ctx, contact_id, lock=lock)
+        require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
+        require_edit(ctx, record.owner_id)
+        require_fresh(record.updated_at, expected_updated_at)
+        return record
+
     async def update(
         self,
         ctx: RequestContext,
@@ -729,13 +751,15 @@ class ContactServiceImpl:
         expected_updated_at: datetime,
     ) -> tuple[ContactView, Warnings]:
         scope = self._policy.scope_for(ctx)
-        record = await self._visible(ctx, contact_id, lock=True)
-        require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
-        require_edit(ctx, record.owner_id)
-        require_fresh(record.updated_at, expected_updated_at)
         changes = data.changes()
+        if changes.get("customer_id") is not None:
+            # A customer is locked before its contacts (LLD 3.9.1): validate, lock the new
+            # customer, then lock the contact and validate it again.
+            record = await self._editable(ctx, contact_id, expected_updated_at)
+            if changes["customer_id"] != record.customer_id:
+                await self._check_customer(ctx, changes["customer_id"])
+        record = await self._editable(ctx, contact_id, expected_updated_at, lock=True)
         if "customer_id" in changes and changes["customer_id"] != record.customer_id:
-            await self._check_customer(ctx, changes["customer_id"])
             if await self._opportunities.contact_used_with_other_customer(
                 ctx, record.id, changes["customer_id"]
             ):

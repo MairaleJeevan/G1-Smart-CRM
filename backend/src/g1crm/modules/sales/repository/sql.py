@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from g1crm.modules.sales.domain.records import OpportunityRecord
 from g1crm.modules.sales.repository.models import Opportunity
-from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation
+from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation, write_updated_at
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, ScopeRule, VisibilityScope
@@ -150,9 +150,20 @@ class SqlOpportunityRepository:
         self._session = session
 
     async def get(
-        self, scope: VisibilityScope, record_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        record_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> OpportunityRecord | None:
-        row = await self._rows.get(scope, record_id, include_archived=True, for_update=for_update)
+        row = await self._rows.get(
+            scope,
+            record_id,
+            include_archived=True,
+            for_update=for_update,
+            for_share=for_share,
+        )
         return opportunity_record(row) if row is not None else None
 
     async def lock_many(
@@ -200,6 +211,7 @@ class SqlOpportunityRepository:
         before = [opportunity_record(row) for row in rows]
         for row in rows:
             row.owner_id, row.updated_at = new_owner_id, now
+            write_updated_at(row)
         await self._session.flush()
         return before
 
@@ -218,6 +230,7 @@ class SqlOpportunityRepository:
         values = _opportunity_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        write_updated_at(row)
         await self._session.flush()
         return record
 

@@ -44,7 +44,12 @@ class OpportunityRepository:
             raise ScopeViolation("The record belongs to another organization.")
 
     async def get(
-        self, scope: VisibilityScope, record_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        record_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> OpportunityRecord | None:
         return self._get(scope, record_id)
 

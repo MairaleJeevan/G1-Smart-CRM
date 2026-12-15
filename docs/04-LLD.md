@@ -1,7 +1,7 @@
 # G1 SMART CRM
 # LOW-LEVEL DESIGN DOCUMENT (LLD)
 
-**Document Version:** 1.10  
+**Document Version:** 1.11  
 **Project:** G1 Smart CRM  
 **Reference Documents:** 01-BRD.md (v1.2), 02-FRD.md (v1.2), 03-HLD.md (v1.1)  
 **Approval authority:** the Project Owner, sole approving authority (see "Approval Authority" below)  
@@ -31,6 +31,7 @@
 | 1.8 | 2026-12-12 | **Section 6 (v0.1) approved by the Project Owner** (sole approving authority) on 2026-12-12, subject to the open decision requests in Section 6.21.1. Decisions D6-1 to D6-40 are approved (D6-40: the cost model only; the limit values stay open as OQ6-6). Open questions OQ6-1 to OQ6-12, gaps G6-1 to G6-16 (including the HLD and BRD wording items G6-13 and G6-14) and proposed Section 1 refinements R-24 to R-30 stay open as separate decision requests; none is applied to Sections 1 to 5, Section 7, the HLD, the FRD or the BRD. Dependencies on the Section 5 and Section 7 drafts stay as marked; their proposals are not approved by this approval. Status lines, the decision register (6.21, new 6.21.1), 6.26 and 6.27 updated. No reviewer names or signatures are recorded. **No technical content changed.** Sections 1 to 5 and Section 7 unchanged. |
 | 1.9 | 2026-12-12 | **Section 6 v0.2: Project Owner decisions for the first AI implementation step (data-block encoder).** (1) Correction of approved text: Section 6.10.2 step 3 now names the escapes `\u003c`, `\u003e` and `\u0026` for `<`, `>` and `&`; in v0.1 the targets were lost, so the step read as a no-op. The intended behaviour (T-AI-09) is unchanged. (2) Refinement R-24 (AI module files marked `(new)` in 6.2.3) **approved**; it takes precedence over Section 1.2.1 until folded in, and Section 1.2.1 itself is not edited. (3) New approved decisions D6-41 (`DataBlockKind` values `scoring_input`, `followup_input`, `tool_result`) and D6-42 (`encode_user_element`, permitted elements `question` and `extra_instructions` only). (4) New test T-AI-49 (only the encoder builds the `crm_data` wrapper; production source only). Registers 6.18, 6.19, 6.20, 6.21, 6.21.1, 6.23.1 and 6.24.2 updated. R-25 to R-30 and every OQ6 and G6 item remain open. No other technical content changed. Sections 1 to 5 and Section 7 unchanged, except the approval-status statement of Section 1 (1.19), which now lists R-24 among the refinements that take precedence. |
 | 1.10 | 2026-12-12 | **Clarifications approved by the Project Owner after the review of the data-block encoder; no architecture change.** CL6-1 (Section 6.10.2): user text is encoded as one JSON string literal inside `<question>` or `<extra_instructions>`; its effect on model comprehension is to be measured by the evaluation suite (E4, E5). CL6-2 (6.10.2): NaN, positive and negative infinity and lone surrogates are refused with a fixed `ValueError` message that contains no input and keeps no original exception. CL1-1 (Sections 1.2 and 1.14): `backend/pyproject.toml` (`[tool.importlinter]`) is the single import-linter configuration; there is no `.importlinter` file, and the contracts of 1.14 are unchanged. Section 6 v0.3: 6.10.2, 6.16.2, 6.19 (T-AI-09), 6.21.1 and 6.27 updated. Section 1: clarification notes added to 1.2 and 1.14 and listed in 1.19; no Section 1 rule, contract or layout changed. |
+| 1.11 | 2026-12-15 | **Lock order for linked records, approved by the Project Owner (D3-44).** Section 3.9.1: CRM record rows are locked in the table order leads, customers, contacts, opportunities; a record that is being linked is locked `FOR SHARE` (as Section 2.7.1 already required for customers and contacts) and is validated again after the lock. Section 2.7.1 refers to the rule. No change to the schema, grants, RLS policies or API contracts. |
 
 ### Approval Authority (v1.0)
 
@@ -2973,7 +2974,7 @@ A cross-organization index is a performance structure, not an access path. Acces
 | Archive | `UPDATE … SET archived_at = now(), archived_by = :user`. The audit entry is written in the same transaction. |
 | Restore | Both columns set back to `NULL`, with an audit entry. |
 | Effect | Partial indexes drop the row from lists, search, duplicate checks and dashboards (AUD-12). Exports, AI context builders and assistant tools add `archived_at IS NULL` through the repository scope. |
-| Guards (service, in the same transaction) | No customer with open opportunities (AUD-11). No new links to archived customers or contacts (CUST-06): the FK cannot see archive state, so the linking service checks it under `SELECT … FOR SHARE` on the target. |
+| Guards (service, in the same transaction) | No customer with open opportunities (AUD-11). No new links to archived customers or contacts (CUST-06): the FK cannot see archive state, so the linking service checks it under `SELECT … FOR SHARE` on the target. Lock order: Section 3.9.1. |
 | Deletion | No login role has `DELETE` on CRM record tables (grants to `crm_tenant`, Section 2.5.5). Rows leave only through erasure (which keeps the row) or the closure purge. |
 
 ### 2.7.2 Personal data erasure (AUD-20, AUD-21) (C4)
@@ -4400,15 +4401,28 @@ All platform endpoints require a Super Admin session with MFA (Section 3.5.2). T
 - Every successful write sets `updated_at` to the transaction time and returns the new value.
 - `archive`, `restore`, `erase` and bulk lead actions do not use `expected_updated_at`. Their effect does not depend on field values the user is looking at, and they are validated against the current state (D3-22).
 - **Validate under lock (v0.7, L4).** A write is validated against values locked until commit, never against values read earlier without a lock:
-  - Record rows are locked `FOR UPDATE`.
+  - Record rows that change are locked `FOR UPDATE`.
+  - Record rows that are being linked, and do not change, are locked `FOR SHARE` (Section 2.7.1; v1.11, D3-44). Two requests that link the same record do not wait for each other. Archiving, reassigning or editing that record waits for them, and they wait for it.
   - User rows that a check depends on are locked `FOR SHARE`. These are the target owner or assignee and, for bulk actions, the caller (D3-43).
   - `crm_tenant` has the `UPDATE` grants and policies that these locks require (Section 2.5.3).
 - **Lock order (v0.7).** To keep deadlocks rare, every request takes locks in this order:
   1. the `organizations` row;
   2. `users` rows, in ascending `id`;
-  3. CRM record rows, one table at a time, in ascending `id`.
+  3. CRM record rows, one table at a time, in ascending `id`, and the tables in this order (v1.11, D3-44):
+     1. `leads`;
+     2. `customers`;
+     3. `contacts`;
+     4. `opportunities`.
 
-  This applies to the single-record actions (LEAD-API-05 to 07) and to bulk actions (LEAD-API-09). PostgreSQL still detects any remaining deadlock. The transaction it aborts is rolled back completely (500), and the client may retry.
+  This applies to every write that locks more than one row: linking, conversion, archiving, single and bulk reassignment (LEAD-API-05 to 07 and 09, CUST-07, ORG-04) and stage removal. PostgreSQL still detects any remaining deadlock. The transaction it aborts is rolled back completely (500), and the client may retry.
+- **Applying the record order (v1.11, D3-44).**
+  - Only the rows that the request names, or that a cascade moves, are locked. All locks are taken inside the request's `UnitOfWork` transaction and held until it ends.
+  - The locking query carries the caller's visibility scope. After a wait, PostgreSQL evaluates it again on the newest row version. Organization, visibility, existence, archive state and "the contact belongs to the customer" are therefore checked on locked rows. A record that left the scope is not found; an archived one is refused with `linked_record_archived`.
+  - Some requests learn the links only from a record that comes later in the order: `PATCH` of an opportunity or a contact. They read that record without a lock and validate it, lock the linked records, and then lock the record itself and validate it again. `expected_updated_at` guarantees that both reads saw the same links. A request that changes no link locks only its own record.
+  - When only the customer of an opportunity changes, its contact is locked too, including a contact that the caller cannot see. That check returns a yes or no and nothing else (`OrgScopePurpose.LINKED_RECORD_INTEGRITY`).
+  - Foreign key checks take `FOR KEY SHARE` locks on the linked rows by themselves. Those rows are already locked by then, so the order holds.
+  - A row locked `FOR SHARE` is never locked `FOR UPDATE` later in the same transaction: two requests doing this would deadlock.
+  - The handlers of `UserRecordsReassignmentRequested` (ORG-04) and `CustomerOwnerChanged` (CUST-07) lock rows, so their order in `api/events_wiring.py` follows this rule.
 
 ### 3.9.2 Idempotency
 
@@ -4662,6 +4676,7 @@ The Project Owner, the sole approving authority, approved these with Section 3 o
 | D3-41 | **(v0.6)** Public token flows that need both an `auth` function and an organization-scoped change (accepting an invitation, confirming an email change) use two transactions, as stated in 3.7. If the second transaction fails, the token is already spent and the user requests a new link (G3-7, G3-8). | One transaction across `crm_auth` and `crm_app` | Section 2 gives these steps to different database roles; one connection cannot hold both. G3-7 and G3-8 are resolved in Section 2 v0.6 without changing this. |
 | D3-42 | **(v0.6)** The lead a contact was converted from is found with the lead filter `converted_contact_id`, not a field of `ContactView`. | A `converted_from_lead` field filled through a port | Customers sit below leads (§1.13), and the filter applies lead visibility. |
 | D3-43 | **(v0.7)** Before a bulk lead action, the caller's own `users` row, and the rows of a Manager's team members, are locked `FOR SHARE` and re-read. If role, status or team membership differ from the request context, the whole request is refused with 409 `context_changed`, and the client may retry. | Evaluate the bulk action against the re-read values; or trust the context loaded at the start of the request | The context is loaded before any lock (§1.5). Without the re-check, a role change or team move committed between context load and the bulk write could let up to 100 changes run on rights the caller no longer has (VIS-11). Refusing the request is simpler and safer than re-deriving permissions halfway through it. A new error code (R-12). **Approved by the Project Owner (LLD v1.0).** |
+| D3-44 | **(v1.11)** CRM record rows are locked in the table order leads, customers, contacts, opportunities. Linked records are locked `FOR SHARE` and validated again under the lock (3.9.1). | Lock only the record that changes; or check the links again with a trigger | The FK does not see `archived_at`, so without the lock a record could be linked while its archive was being committed (CUST-06, AUD-11). Without a table order, the lock would cause deadlocks with conversion, CUST-07 and ORG-04. A trigger would need a Section 2 change. |
 
 ### 3.13.1 Decision status (LLD v1.0)
 
@@ -4675,6 +4690,7 @@ The Project Owner is the sole approving authority (LLD v1.0). "Approved" means a
 | D3-36 | Approved | Ports R-15 change Section 1 | Fold into Section 1 (document update) |
 | D3-38 | Locking: approved. Partial success: **Open** decision request. | Per-lead results, as specified | Project Owner decision on partial success |
 | D3-43 | Approved | – | – |
+| D3-44 | Approved by the Project Owner (LLD v1.11) | – | – |
 | D3-20, D3-24 | **Open** decision requests | Rules as written in 3.8 | Project Owner decision |
 | FC-3 | **Open** (proposed FRD change) | 3.8.18: outcome only on an explicit choice. Differs from the FRD §13.3 acceptance wording. | Project Owner decision |
 | OQ3-1, OQ3-2, OQ3-5, OQ3-6, OQ3-8, OQ3-9, OQ3-10 | Approved with the proposed answers; none adds a feature. OQ3-1 is implemented through G3-3. | – | – |

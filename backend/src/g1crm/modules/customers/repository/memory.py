@@ -48,7 +48,12 @@ class _ScopedTable[R: OwnedRecord]:
         return record if record is not None and owned_visible(scope, record) else None
 
     async def get(
-        self, scope: VisibilityScope, record_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        record_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> R | None:
         return self._get(scope, record_id)
 

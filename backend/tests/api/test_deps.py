@@ -139,12 +139,12 @@ def test_subscriptions_are_exactly_those_of_the_modules_in_service() -> None:
         ),
         (
             "UserRecordsReassignmentRequested",
-            "customers",
+            "leads",
             "reassign_user_records",
         ),
         (
             "UserRecordsReassignmentRequested",
-            "leads",
+            "customers",
             "reassign_user_records",
         ),
         (

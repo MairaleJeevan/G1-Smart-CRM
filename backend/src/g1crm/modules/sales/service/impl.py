@@ -87,6 +87,7 @@ CONTACT_FIELD: Final = "body.primary_contact_id"
 LEAD_FIELD: Final = "body.associated_lead_id"
 MOVE_TO_FIELD: Final = "query.move_to_stage_id"
 STAGE_FIELD: Final = "body.stage_id"
+LINK_FIELDS: Final = frozenset({"customer_id", "primary_contact_id", "associated_lead_id"})
 UPCOMING_DAYS: Final = 30
 NEXT_CLOSES: Final = 5
 
@@ -229,10 +230,13 @@ class OpportunityServiceImpl:
         contact_id: UUID | None,
         lead_id: UUID | None,
         *,
-        changed: frozenset[str] = frozenset({"customer_id", "primary_contact_id", "lead"}),
+        changed: frozenset[str] = LINK_FIELDS,
     ) -> None:
         """FRD §3.8: a buyer is required; the contact belongs to the customer; linked
-        records are visible and customers and contacts are not archived (CUST-06)."""
+        records are visible and customers and contacts are not archived (CUST-06).
+
+        Locks the linked records until commit, in the order of LLD 3.9.1: lead, customer,
+        contact. The opportunity itself is locked after them."""
         if customer_id is None and contact_id is None:
             raise ValidationFailed(
                 "A customer or a primary contact is required.",
@@ -240,13 +244,19 @@ class OpportunityServiceImpl:
                     ErrorDetail(CUSTOMER_FIELD, "buyer_required", "Choose a customer or a contact.")
                 ],
             )
+        if lead_id is not None and "associated_lead_id" in changed and self._leads is not None:
+            await self._leads.require_linkable_lead(ctx, lead_id, LEAD_FIELD)
         if customer_id is not None and "customer_id" in changed:
             await self._customers.require_linkable(ctx, customer_id, CUSTOMER_FIELD)
         if contact_id is not None:
             if "primary_contact_id" in changed:
                 await self._contacts.require_linkable(ctx, contact_id, CONTACT_FIELD)
-            if customer_id is not None and not await self._contacts.belongs_to_customer(
-                ctx, contact_id, customer_id
+            # Also when only the customer changes: the contact stays locked, so it cannot move
+            # to another customer before this commits.
+            if (
+                customer_id is not None
+                and changed & {"customer_id", "primary_contact_id"}
+                and not await self._contacts.belongs_to_customer(ctx, contact_id, customer_id)
             ):
                 raise ValidationFailed(
                     "The contact does not belong to the customer.",
@@ -258,8 +268,6 @@ class OpportunityServiceImpl:
                         )
                     ],
                 )
-        if lead_id is not None and "lead" in changed and self._leads is not None:
-            await self._leads.require_linkable_lead(ctx, lead_id, LEAD_FIELD)
 
     async def _record_audit(
         self,
@@ -446,16 +454,22 @@ class OpportunityServiceImpl:
             archived=hidden.archived,
         )
 
-    @read_only
     async def require_linkable(
         self, ctx: RequestContext, opportunity_id: UUID, field: str
     ) -> RecordLink:
-        record = await self._repo.get(self._policy.scope_for(ctx), opportunity_id)
+        # FOR SHARE (LLD 2.7.1): an archive waits for this link, or this reads its result.
+        record = await self._repo.get(self._policy.scope_for(ctx), opportunity_id, for_share=True)
         if record is None:
             raise not_found_field(field, "opportunity")
         if record.archived_at is not None:
             raise linked_archived(field)
-        return await self.link(ctx, opportunity_id)
+        return RecordLink(
+            type=RecordType.OPPORTUNITY,
+            id=record.id,
+            label=record.name,
+            visible=True,
+            archived=False,
+        )
 
     @read_only
     async def owner_of(self, ctx: RequestContext, opportunity_id: UUID) -> UUID | None:
@@ -485,10 +499,11 @@ class OpportunityServiceImpl:
     ) -> OpportunityView:
         ctx.require(Permission.RECORD_CREATE)
         stage = await self._stage(ctx, data.stage_id)
+        # Users are locked before records (LLD 3.9.1).
+        owner = owner_id or await resolve_creation_owner(ctx, self._directory, data.owner_id)
         await self._check_links(
             ctx, data.customer_id, data.primary_contact_id, data.associated_lead_id
         )
-        owner = owner_id or await resolve_creation_owner(ctx, self._directory, data.owner_id)
         now = self._clock.now()
         draft = OpportunityRecord(
             organization_id=ctx.organization_id,
@@ -523,6 +538,20 @@ class OpportunityServiceImpl:
         await self._record_audit(ctx, record.id, AuditAction.CREATED)
         return await self._view(ctx, record)
 
+    async def _editable(
+        self,
+        ctx: RequestContext,
+        opportunity_id: UUID,
+        expected_updated_at: datetime,
+        *,
+        lock: bool = False,
+    ) -> OpportunityRecord:
+        record = await self._visible(ctx, opportunity_id, lock=lock)
+        require_changeable(ctx, record.archived_at, NOT_FOUND)
+        require_edit(ctx, record.owner_id)
+        require_fresh(record.updated_at, expected_updated_at)
+        return record
+
     async def update(
         self,
         ctx: RequestContext,
@@ -530,27 +559,23 @@ class OpportunityServiceImpl:
         data: OpportunityUpdate,
         expected_updated_at: datetime,
     ) -> OpportunityView:
-        record = await self._visible(ctx, opportunity_id, lock=True)
-        require_changeable(ctx, record.archived_at, NOT_FOUND)
-        require_edit(ctx, record.owner_id)
-        require_fresh(record.updated_at, expected_updated_at)
         changes = data.changes()
+        if changes.keys() & LINK_FIELDS:
+            # Linked records are locked before the opportunity (LLD 3.9.1): validate, lock the
+            # links, then lock the opportunity and validate it again. ``expected_updated_at``
+            # makes sure that both reads saw the same links.
+            record = await self._editable(ctx, opportunity_id, expected_updated_at)
+            linked = {k: changes.get(k, getattr(record, k)) for k in LINK_FIELDS}
+            moved = frozenset(k for k, v in linked.items() if getattr(record, k) != v)
+            await self._check_links(
+                ctx,
+                linked["customer_id"],
+                linked["primary_contact_id"],
+                linked["associated_lead_id"],
+                changed=moved,
+            )
+        record = await self._editable(ctx, opportunity_id, expected_updated_at, lock=True)
         changed = dataclasses.replace(record, **changes, updated_at=self._clock.now())
-        moved = frozenset(
-            k
-            for k, v in changes.items()
-            if getattr(record, k) != v and k in ("customer_id", "primary_contact_id")
-        )
-        lead_moved = "associated_lead_id" in changes and changes["associated_lead_id"] != (
-            record.associated_lead_id
-        )
-        await self._check_links(
-            ctx,
-            changed.customer_id,
-            changed.primary_contact_id,
-            changed.associated_lead_id,
-            changed=moved | ({"lead"} if lead_moved else set()),
-        )
         await self._repo.save(self._policy.scope_for(ctx), changed)
         before = {k: getattr(record, k) for k in changes}
         await self._record_audit(ctx, record.id, AuditAction.UPDATED, before, changes)

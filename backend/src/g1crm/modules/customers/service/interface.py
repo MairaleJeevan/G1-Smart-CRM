@@ -93,11 +93,12 @@ class CustomerService(Protocol):
         """Names a customer for another record (VIS-09); ``NotFound`` if it does not exist."""
         ...
 
-    @read_only
     async def require_linkable(
         self, ctx: RequestContext, customer_id: UUID, field: str
     ) -> RecordLink:
-        """CUST-06 and VIS-10: visible and not archived, or 404/422 naming ``field``."""
+        """CUST-06 and VIS-10: visible and not archived, or 404/422 naming ``field``. The
+        customer is locked ``FOR SHARE`` until commit, so it stays linkable. Callers follow the
+        lock order of LLD 3.9.1."""
         ...
 
     @read_only
@@ -164,16 +165,17 @@ class ContactService(Protocol):
     @read_only
     async def link(self, ctx: RequestContext, contact_id: UUID) -> RecordLink: ...
 
-    @read_only
     async def require_linkable(
         self, ctx: RequestContext, contact_id: UUID, field: str
-    ) -> RecordLink: ...
+    ) -> RecordLink:
+        """As for customers; the contact is locked ``FOR SHARE`` until commit."""
+        ...
 
-    @read_only
     async def belongs_to_customer(
         self, ctx: RequestContext, contact_id: UUID, customer_id: UUID
     ) -> bool:
-        """FRD 3.8: a yes or no, also for a linked contact the caller cannot see."""
+        """FRD 3.8: a yes or no, also for a linked contact the caller cannot see. A yes locks
+        the contact ``FOR SHARE``, so it stays true until commit."""
         ...
 
     @read_only

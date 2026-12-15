@@ -38,7 +38,13 @@ from g1crm.modules.customers.domain.records import (
     normalized_name,
 )
 from g1crm.modules.customers.repository.models import Contact, Customer
-from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation, require_purpose
+from g1crm.shared.db.scoped import (
+    OrgRepository,
+    ScopedRepository,
+    ScopeViolation,
+    require_purpose,
+    write_updated_at,
+)
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeRule, VisibilityScope
@@ -216,7 +222,7 @@ class _ContactOrgRows(OrgRepository[Contact]):
         self, scope: OrgScope, contact_id: UUID, customer_id: UUID
     ) -> bool:
         return await self._holds(
-            scope, Contact.id == contact_id, Contact.customer_id == customer_id
+            scope, Contact.id == contact_id, Contact.customer_id == customer_id, for_share=True
         )
 
 
@@ -243,9 +249,20 @@ class SqlCustomerRepository:
         self._session = session
 
     async def get(
-        self, scope: VisibilityScope, customer_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        customer_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> CustomerRecord | None:
-        row = await self._rows.get(scope, customer_id, include_archived=True, for_update=for_update)
+        row = await self._rows.get(
+            scope,
+            customer_id,
+            include_archived=True,
+            for_update=for_update,
+            for_share=for_share,
+        )
         return customer_record(row) if row is not None else None
 
     async def lock_many(
@@ -308,6 +325,7 @@ class SqlCustomerRepository:
         values = _customer_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        write_updated_at(row)
         await self._session.flush()
         return record
 
@@ -323,9 +341,20 @@ class SqlContactRepository:
         self._session = session
 
     async def get(
-        self, scope: VisibilityScope, contact_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        contact_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> ContactRecord | None:
-        row = await self._rows.get(scope, contact_id, include_archived=True, for_update=for_update)
+        row = await self._rows.get(
+            scope,
+            contact_id,
+            include_archived=True,
+            for_update=for_update,
+            for_share=for_share,
+        )
         return contact_record(row) if row is not None else None
 
     async def lock_many(
@@ -396,6 +425,7 @@ class SqlContactRepository:
         before = [contact_record(row) for row in rows]
         for row in rows:
             row.owner_id, row.updated_at = new_owner_id, now
+            write_updated_at(row)
         await self._session.flush()
         return before
 
@@ -413,6 +443,7 @@ class SqlContactRepository:
         values = _contact_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        write_updated_at(row)
         await self._session.flush()
         return record
 

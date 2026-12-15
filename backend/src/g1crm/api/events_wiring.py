@@ -9,7 +9,8 @@ Rows are added here as the modules arrive (F6). The planned subscriptions of LLD
 - ``LeadOwnerChanged``, ``CustomerOwnerChanged``, ``ContactOwnerChanged``,
   ``OpportunityOwnerChanged`` (leads, customers, sales) → work: update
   ``related_owner_id``; notifications: assignment.
-- ``UserRecordsReassignmentRequested`` (organization) → leads, customers, sales, work (ORG-04).
+- ``UserRecordsReassignmentRequested`` (organization) → leads, customers, sales, work (ORG-04),
+  in this order: handlers run in the order of ``SUBSCRIPTIONS`` and lock records as they go.
 - ``CustomerOwnerChanged`` with cascade (customers) → customers: contacts; sales: open
   opportunities (CUST-07).
 - ``TaskAssigned``, ``TaskOverdue`` (work) → notifications.
@@ -46,12 +47,13 @@ class Subscription:
 
 
 SUBSCRIPTIONS: tuple[Subscription, ...] = (
-    # CUST-07: the customer's contacts and open opportunities follow it.
+    # CUST-07: the customer's contacts and open opportunities follow it, in lock order.
     Subscription(CustomerOwnerChanged, customers.move_contacts_with_customer),
     Subscription(CustomerOwnerChanged, sales.move_open_opportunities_with_customer),
-    # ORG-04: each module moves its own records, one table at a time (LLD 3.9.1).
-    Subscription(UserRecordsReassignmentRequested, customers.reassign_user_records),
+    # ORG-04: each module moves its own records, one table at a time, in the lock order of
+    # LLD 3.9.1: leads, customers, contacts, opportunities. Do not reorder.
     Subscription(UserRecordsReassignmentRequested, leads.reassign_user_records),
+    Subscription(UserRecordsReassignmentRequested, customers.reassign_user_records),
     Subscription(UserRecordsReassignmentRequested, sales.reassign_user_records),
     # NOTIF-02: "assigned to you by someone else".
     Subscription(LeadOwnerChanged, notifications.lead_assigned),

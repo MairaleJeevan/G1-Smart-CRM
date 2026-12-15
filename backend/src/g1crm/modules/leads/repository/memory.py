@@ -53,7 +53,12 @@ class InMemoryLeadRepository:
         return record if record is not None and is_visible(scope, record) else None
 
     async def get(
-        self, scope: VisibilityScope, lead_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        lead_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> LeadRecord | None:
         return self._get(scope, lead_id)
 

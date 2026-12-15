@@ -33,7 +33,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.modules.leads.domain.status import DecisionMaker, LeadSource, LeadStatus, LeadTimeline
 from g1crm.modules.leads.repository.models import Lead
-from g1crm.shared.db.scoped import OrgRepository, ScopedRepository, ScopeViolation, require_purpose
+from g1crm.shared.db.scoped import (
+    OrgRepository,
+    ScopedRepository,
+    ScopeViolation,
+    require_purpose,
+    write_updated_at,
+)
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.records import LinkedLabel
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose, ScopeRule, VisibilityScope
@@ -202,9 +208,20 @@ class SqlLeadRepository:
         self._session = session
 
     async def get(
-        self, scope: VisibilityScope, lead_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        lead_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> LeadRecord | None:
-        row = await self._rows.get(scope, lead_id, include_archived=True, for_update=for_update)
+        row = await self._rows.get(
+            scope,
+            lead_id,
+            include_archived=True,
+            for_update=for_update,
+            for_share=for_share,
+        )
         return lead_record(row) if row is not None else None
 
     async def lock_many(
@@ -267,6 +284,7 @@ class SqlLeadRepository:
         values = _lead_values(record)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        write_updated_at(row)
         await self._session.flush()
         return record
 

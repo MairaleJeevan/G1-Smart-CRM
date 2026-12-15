@@ -563,16 +563,18 @@ class LeadServiceImpl:
         """``LeadReferencePort`` of sales."""
         return await self.link(ctx, lead_id)
 
-    @read_only
     async def require_linkable_lead(
         self, ctx: RequestContext, lead_id: UUID, field: str
     ) -> RecordLink:
-        record = await self._repo.get(self._policy.scope_for(ctx), lead_id)
+        # FOR SHARE (LLD 2.7.1): an archive waits for this link, or this reads its result.
+        record = await self._repo.get(self._policy.scope_for(ctx), lead_id, for_share=True)
         if record is None:
             raise not_found_field(field, "lead")
         if record.archived_at is not None:
             raise linked_archived(field)
-        return await self.link(ctx, lead_id)
+        return RecordLink(
+            type=RecordType.LEAD, id=record.id, label=record.full_name, visible=True, archived=False
+        )
 
     @read_only
     async def owner_of(self, ctx: RequestContext, lead_id: UUID) -> UUID | None:
@@ -596,8 +598,8 @@ class LeadServiceImpl:
     async def create(self, ctx: RequestContext, data: LeadCreate) -> tuple[LeadView, Warnings]:
         ctx.require(Permission.RECORD_CREATE)
         _email_or_phone(data.email, data.phone)
+        owner = await self._creation_owner(ctx, data)  # users before records (LLD 3.9.1)
         await self._check_customer(ctx, data.customer_id)
-        owner = await self._creation_owner(ctx, data)
         now = self._clock.now()
         record = LeadRecord(
             organization_id=ctx.organization_id,

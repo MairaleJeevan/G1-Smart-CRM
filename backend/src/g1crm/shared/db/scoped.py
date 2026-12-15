@@ -31,6 +31,7 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, false, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from g1crm.shared.db.base import TenantMixin
 from g1crm.shared.errors import PermissionDenied
@@ -62,6 +63,13 @@ def require_purpose(scope: OrgScope, purpose: OrgScopePurpose) -> None:
     """Refuse any scope but an ``OrgScope`` opened for exactly ``purpose``."""
     if not isinstance(scope, OrgScope) or scope.purpose is not purpose:
         raise ScopeViolation(f"This query needs OrgScopePurpose.{purpose.name}.")
+
+
+def write_updated_at(row: Any) -> None:
+    """Send ``updated_at`` with the UPDATE even if it did not change. Two changes in one clock
+    tick have the same time; ``onupdate`` would then store the transaction time instead, and
+    the ``expected_updated_at`` given to the client would be stale at once (LLD 3.9.1)."""
+    flag_modified(row, "updated_at")
 
 
 def _column(model: type[Any], name: str) -> ColumnElement[Any]:
@@ -168,21 +176,25 @@ class ScopedRepository[ModelT: TenantMixin]:
         *,
         include_archived: bool = False,
         for_update: bool = False,
+        for_share: bool = False,
     ) -> ModelT | None:
-        """``for_update`` locks the row until commit and re-reads it (LLD 3.9.1)."""
+        """``for_update`` locks a row that will change, ``for_share`` a row that is being linked:
+        until commit, and re-read (LLD 2.7.1, 3.9.1)."""
         statement = self._select(scope, include_archived=include_archived).where(
             self.model.id == id
         )
-        if for_update:
-            statement = await self._locking(statement)
+        if for_update or for_share:
+            statement = await self._locking(statement, share=not for_update)
         result = await self._session.execute(statement)
         return result.scalar_one_or_none()
 
-    async def _locking(self, statement: Select[tuple[ModelT]]) -> Select[tuple[ModelT]]:
-        """``FOR UPDATE`` over the newest row versions. Pending changes are sent first, so
-        the re-read cannot overwrite them."""
+    async def _locking(
+        self, statement: Select[tuple[ModelT]], *, share: bool = False
+    ) -> Select[tuple[ModelT]]:
+        """``FOR UPDATE`` or ``FOR SHARE`` over the newest row versions. Pending changes are
+        sent first, so the re-read cannot overwrite them."""
         await self._session.flush()
-        return statement.with_for_update().execution_options(populate_existing=True)
+        return statement.with_for_update(read=share).execution_options(populate_existing=True)
 
     async def lock_many(
         self, scope: VisibilityScope, ids: Sequence[UUID], *, include_archived: bool = False
@@ -272,13 +284,20 @@ class OrgRepository[ModelT: TenantMixin]:
         row = result.one_or_none()
         return LinkedLabel(row[0], " ".join(row[2:]), row[1]) if row is not None else None
 
-    async def _holds(self, scope: OrgScope, *conditions: ColumnElement[bool]) -> bool:
-        """Whether a record of the organization meets every condition. Never which one."""
+    async def _holds(
+        self, scope: OrgScope, *conditions: ColumnElement[bool], for_share: bool = False
+    ) -> bool:
+        """Whether a record of the organization meets every condition. Never which one.
+        ``for_share`` locks that record, so that a yes stays true until commit; the conditions
+        are evaluated again after a wait. Use it with a condition on the ID (LLD 3.9.1)."""
         require_purpose(scope, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
         if not conditions:
             raise ScopeViolation("An integrity check needs a condition.")
         matching = select(self.model.id).where(
             self.model.organization_id == scope.organization_id, *conditions
         )
+        if for_share:
+            await self._session.flush()
+            matching = matching.with_for_update(read=True)
         result = await self._session.execute(select(matching.exists()))
         return bool(result.scalar())

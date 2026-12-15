@@ -6,7 +6,7 @@ connection of the concurrency tests logs in as ``crm_worker`` (the same ``crm_te
 """
 
 import asyncio
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -572,6 +572,42 @@ async def test_aud_11_the_archive_waits_for_a_deal_being_created(
     with pytest.raises(OpenOpportunities):
         await waiting
     await second.rollback()
+
+
+class StoppedClock:
+    at = datetime.now(UTC)
+
+    def now(self) -> datetime:
+        return self.at
+
+
+async def test_two_changes_in_one_clock_tick_keep_the_time_given_to_the_client(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """``onupdate=now()`` must not replace an ``updated_at`` that happens to be the same."""
+    mine, boss = tenants[0], admin(tenants[0])
+    uow = make_uow(app_engine, build_event_bus())
+    await uow.begin(boss.organization_id, boss.user_id)
+    services = ServiceContainer(uow, make_settings(), clock=StoppedClock())
+    uow.bind(boss, services)
+    ids = {t: seeded(mine, t) for t in ("leads", "customers", "contacts", "opportunities")}
+    for table, record_id in ids.items():
+        service: Any = getattr(services, table)
+        if table == "customers":  # it has an open opportunity
+            view = await service.get(boss, record_id)
+            for name in ("One", "Two"):
+                edit = CustomerUpdate(name=name, expected_updated_at=view.updated_at)
+                view, _warnings = await service.update(boss, record_id, edit, view.updated_at)
+        else:
+            await service.archive(boss, record_id)
+            await service.restore(boss, record_id)
+    await uow.commit()
+
+    uow, services = await begin(app_engine, boss)
+    for table, record_id in ids.items():
+        stored = await getattr(services, table).get(boss, record_id)
+        assert stored.updated_at == StoppedClock.at, table
+    await uow.rollback()
 
 
 # ---------------------------------------------------------------- linked records

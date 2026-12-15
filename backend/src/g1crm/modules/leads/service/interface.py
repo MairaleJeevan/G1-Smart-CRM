@@ -105,10 +105,12 @@ class LeadService(Protocol):
     @read_only
     async def owner_of(self, ctx: RequestContext, lead_id: UUID) -> UUID | None: ...
 
-    @read_only
     async def require_linkable_lead(
         self, ctx: RequestContext, lead_id: UUID, field: str
-    ) -> RecordLink: ...
+    ) -> RecordLink:
+        """Visible and not archived, or 404/422 naming ``field``. The lead is locked
+        ``FOR SHARE`` until commit, so it stays linkable (LLD 3.9.1)."""
+        ...
 
     async def create(self, ctx: RequestContext, data: LeadCreate) -> tuple[LeadView, Warnings]: ...
 

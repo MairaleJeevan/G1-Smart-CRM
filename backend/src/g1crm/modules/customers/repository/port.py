@@ -6,7 +6,8 @@
 - ``sql.py``: PostgreSQL over the ``customers`` and ``contacts`` tables (revision 0005).
 
 Every read or write on behalf of a user takes the caller's ``VisibilityScope`` first.
-``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
+``get(for_update=True)`` locks a row that will change, ``get(for_share=True)`` a row that is
+being linked: until commit, and re-read (LLD 2.7.1, 3.9.1).
 Duplicate checks take an ``OrgScope`` with ``OrgScopePurpose.DUPLICATE_CHECK`` (T-ARCH-08).
 
 ``label_of`` and ``belongs_to_customer`` read across the organization without record
@@ -26,7 +27,12 @@ from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 class CustomerStore(Protocol):
     async def get(
-        self, scope: VisibilityScope, customer_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        customer_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> CustomerRecord | None:
         """The customer if it exists and is visible (archived included); otherwise None."""
         ...
@@ -66,7 +72,12 @@ class CustomerStore(Protocol):
 
 class ContactStore(Protocol):
     async def get(
-        self, scope: VisibilityScope, contact_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        contact_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> ContactRecord | None: ...
 
     async def visible(
@@ -102,7 +113,8 @@ class ContactStore(Protocol):
     async def belongs_to_customer(
         self, scope: OrgScope, contact_id: UUID, customer_id: UUID
     ) -> bool:
-        """Whether the contact exists and is of the customer (``LINKED_RECORD_INTEGRITY``)."""
+        """Whether the contact exists and is of the customer (``LINKED_RECORD_INTEGRITY``). A
+        yes locks the contact ``FOR SHARE`` until commit (LLD 3.9.1)."""
         ...
 
     async def reassign_owner(

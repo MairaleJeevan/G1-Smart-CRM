@@ -6,7 +6,8 @@
 - ``sql.py``: PostgreSQL over the ``opportunities`` table (LLD 2.3.5, revision 0006).
 
 Every read or write on behalf of a user takes the caller's ``VisibilityScope`` first.
-``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
+``get(for_update=True)`` locks a row that will change, ``get(for_share=True)`` a row that is
+being linked: until commit, and re-read (LLD 2.7.1, 3.9.1).
 
 ``label_of`` (``LINKED_RECORD_LABEL``, VIS-09) and the AUD-11 and OQ-3 checks
 (``LINKED_RECORD_INTEGRITY``) read across the organization without record visibility; they
@@ -25,7 +26,12 @@ from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 class OpportunityStore(Protocol):
     async def get(
-        self, scope: VisibilityScope, record_id: UUID, *, for_update: bool = False
+        self,
+        scope: VisibilityScope,
+        record_id: UUID,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> OpportunityRecord | None:
         """The opportunity if it exists and is visible (archived included); otherwise None."""
         ...
