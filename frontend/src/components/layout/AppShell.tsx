@@ -12,10 +12,14 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 
+import { useAuth } from '@/features/auth/auth-context'
+import { NotificationsMenu } from '@/features/auth/NotificationsMenu'
+import { UserMenu } from '@/features/auth/UserMenu'
 import { ToastProvider } from '@/features/crm/ui/Toaster'
 import { DemoBanner, LoadingRegion, Skeleton } from '@/features/demo/components'
 
 import { Brand } from './Brand'
+import { Breadcrumbs } from './Breadcrumbs'
 import { PageContainer } from './PageContainer'
 import { EnvironmentNotice } from './EnvironmentNotice'
 import { SidebarNav } from './SidebarNav'
@@ -23,13 +27,14 @@ import { SidebarNav } from './SidebarNav'
 const MAIN_CONTENT_ID = 'main-content'
 
 /**
- * Organization workspace layout: navy sidebar from the `lg` breakpoint, a top bar with a
- * menu sheet below it. No user menu or notifications: each needs an authenticated session
- * (LLD Section 4). Notifications of saves and errors appear as toasts (ToastProvider). The Demo Mode banner sits above
- * every page: the data comes from the backend demo endpoints, in memory, with no sign-in.
+ * Organization workspace layout: navy sidebar from the `lg` breakpoint, a menu sheet below
+ * it, and a top bar with breadcrumbs on every size. In session mode the top bar holds the
+ * notifications bell and the user menu; in demo mode a Demo badge and the Demo Mode banner
+ * (fictional in-memory data, no sign-in). Saves and errors appear as toasts.
  */
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const { mode } = useAuth()
 
   return (
     <ToastProvider>
@@ -54,10 +59,15 @@ export function AppShell() {
         </aside>
 
         <div className="flex min-h-dvh flex-col lg:pl-64">
-          <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6 lg:hidden">
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur sm:px-6">
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Open navigation menu">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="lg:hidden"
+                  aria-label="Open navigation menu"
+                >
                   <Menu aria-hidden="true" />
                 </Button>
               </SheetTrigger>
@@ -84,15 +94,27 @@ export function AppShell() {
                 </div>
               </SheetContent>
             </Sheet>
-            <span className="text-sm font-semibold tracking-tight text-foreground">
+            <span className="text-sm font-semibold tracking-tight text-foreground lg:hidden">
               G1 Smart CRM
             </span>
-            <span className="ml-auto rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-              Demo
-            </span>
+            <div className="hidden min-w-0 sm:block">
+              <Breadcrumbs />
+            </div>
+            <div className="ml-auto flex items-center gap-1">
+              {mode === 'session' ? (
+                <>
+                  <NotificationsMenu />
+                  <UserMenu />
+                </>
+              ) : (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                  Demo
+                </span>
+              )}
+            </div>
           </header>
 
-          <DemoBanner />
+          {mode === 'demo' ? <DemoBanner /> : null}
           <main id={MAIN_CONTENT_ID} tabIndex={-1} className="flex-1 outline-none">
             <Suspense fallback={<PageLoading />}>
               <Outlet />

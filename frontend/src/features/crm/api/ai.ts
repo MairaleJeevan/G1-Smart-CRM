@@ -8,8 +8,9 @@
  */
 import { z } from 'zod'
 
-import { env } from '@/config/env'
-import { createApiClient, type ApiClient } from '@/lib/api/client'
+import type { ApiClient } from '@/lib/api/client'
+
+import { appApiClient } from '@/features/auth/app-client'
 
 import { recordLinkSchema } from './schemas'
 
@@ -247,4 +248,4 @@ export function createAiApi(client: ApiClient) {
   }
 }
 
-export const aiApi = createAiApi(createApiClient(undefined, env.demoApiBasePath))
+export const aiApi = createAiApi(appApiClient)

@@ -277,7 +277,7 @@ export function fakeCrm(override?: (call: Call) => Response | undefined) {
   const calls: Call[] = []
   const handler: FetchHandler = (url, init) => {
     const parsed = new URL(url, 'http://localhost')
-    const path = parsed.pathname.replace(/^\/demo\/api\/v1/, '')
+    const path = parsed.pathname.replace(/^\/(demo\/)?api\/v1/, '') // demo or session mode
     const method = init?.method ?? 'GET'
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     const call = { method, path, query: parsed.searchParams, body }

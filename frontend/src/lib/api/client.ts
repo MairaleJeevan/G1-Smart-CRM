@@ -10,9 +10,11 @@
  * - turns every failure into an `ApiError`, with the ERR-01 code, details and
  *   reference ID when present (UI-03).
  *
- * What it deliberately does not do yet: authentication. No `Authorization` header and
- * no refresh or CSRF handling are added until LLD Section 4 is approved. The access
- * token will then be attached here, from memory only (HLD 10.1, ADR-08).
+ * Authentication (LLD 3.10.1, approved Section 3): when the client is given a
+ * `SessionHooks`, it sends the in-memory access token as `Authorization: Bearer …` and
+ * reports a 401 to `onUnauthorized`, so the session layer can refresh or end the session.
+ * The token never touches storage (HLD 10.1, ADR-08). Without hooks (the demo endpoints)
+ * no credential header is sent.
  */
 import type { z } from 'zod'
 
@@ -36,6 +38,16 @@ export interface RequestOptions {
   readonly query?: Query
   readonly body?: unknown
   readonly signal?: AbortSignal
+  /** Extra headers, for example `X-CSRF-Token` on refresh and logout (LLD 3.10.1). */
+  readonly headers?: Readonly<Record<string, string>>
+}
+
+/** How an authenticated client reads the access token and reports a lost session. */
+export interface SessionHooks {
+  /** The current access token, or `null` when there is none. Memory only. */
+  readonly accessToken: () => string | null
+  /** Called with every 401 answer (LLD 3.4 `authentication_required` and others). */
+  readonly onUnauthorized?: (error: ApiError) => void
 }
 
 export interface ApiResult<T> {
@@ -124,6 +136,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 export function createApiClient(
   fetchFn: FetchFn = (input, init) => fetch(input, init),
   basePath: string = API_BASE_PATH,
+  session?: SessionHooks,
 ): ApiClient {
   async function send(
     path: string,
@@ -131,6 +144,9 @@ export function createApiClient(
     accept = 'application/json',
   ): Promise<Response> {
     const headers = new Headers({ Accept: accept })
+    for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value)
+    const token = session?.accessToken() ?? null
+    if (token) headers.set('Authorization', `Bearer ${token}`)
     const init: RequestInit = {
       method: options.method ?? 'GET',
       headers,
@@ -151,7 +167,11 @@ export function createApiClient(
       if (isAbortError(error)) throw error
       throw new ApiError(0, CLIENT_ERROR_CODES.network, 'The server could not be reached.')
     }
-    if (!response.ok) throw await toApiError(response)
+    if (!response.ok) {
+      const error = await toApiError(response)
+      if (response.status === 401) session?.onUnauthorized?.(error)
+      throw error
+    }
     return response
   }
 

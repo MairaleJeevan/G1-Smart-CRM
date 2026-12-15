@@ -8,7 +8,9 @@
 import { z } from 'zod'
 
 import { env } from '@/config/env'
-import { createApiClient, type ApiClient, type Query } from '@/lib/api/client'
+import type { ApiClient, Query } from '@/lib/api/client'
+
+import { appApiClient } from '@/features/auth/app-client'
 
 import {
   activityLoggedSchema,
@@ -446,7 +448,7 @@ export function createCrmApi(client: ApiClient) {
 export type CrmApi = ReturnType<typeof createCrmApi>
 
 /** The application's demo CRM API, on the configured same-origin demo base path. */
-export const crmApi = createCrmApi(createApiClient(undefined, env.demoApiBasePath))
+export const crmApi = createCrmApi(appApiClient)
 
 /** Same-origin URL of the performance CSV export, for a plain download link. */
 export function performanceExportUrl(params: RangeParams): string {
