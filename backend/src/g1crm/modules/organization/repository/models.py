@@ -8,7 +8,7 @@ Tables: ``organizations``, ``users``, ``teams``, ``pipeline_stages`` (schema ``p
 - Value-set and length checks that Section 2.3.1 describes without a name are named
   ``<column>``, ``<column>_length``, ``<column>_format`` or ``<column>_non_negative``
   (decision B6).
-- No ``relationship()`` is declared: models are defined, not yet used by any repository.
+- No ``relationship()`` is declared. ``sql.py`` reads these models.
 
 Not expressible here, created by the hand-written revision ``0002_organization``
 (LLD Section 2.8.2): RLS, ``FORCE``, the policies of Section 2.5.3 and the column grants of
@@ -34,7 +34,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, synonym
 
 from g1crm.modules.organization.domain.enums import PipelineStageType
 from g1crm.modules.organization.repository import names
@@ -58,6 +58,8 @@ class Organization(TimestampMixin, Base):
     __tablename__ = "organizations"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=uuid_v7_default())
+    # Not a column: lets ``OrgRepository._select`` scope this table like every other one.
+    organization_id: Mapped[uuid.UUID] = synonym("id")
     name: Mapped[str] = mapped_column(Text)
     business_email: Mapped[str] = mapped_column(Text)
     contact_number: Mapped[str] = mapped_column(Text)

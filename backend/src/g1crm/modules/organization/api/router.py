@@ -37,9 +37,9 @@ def build_router(
     Pipeline = Annotated[PipelineService, Depends(pipeline)]  # noqa: N806
     router = APIRouter()
 
-    @router.get("/users", response_model=DataEnvelope[list[UserView]])
-    async def list_users(ctx: Ctx, service: Users) -> DataEnvelope[list[UserView]]:
-        return DataEnvelope[list[UserView]](data=await service.list_users(ctx))
+    @router.get("/users", response_model=DataEnvelope[list[UserView | UserSummary]])
+    async def list_users(ctx: Ctx, service: Users) -> DataEnvelope[list[UserView | UserSummary]]:
+        return DataEnvelope[list[UserView | UserSummary]](data=await service.list_users(ctx))
 
     @router.get("/users/assignable", response_model=DataEnvelope[list[UserSummary]])
     async def assignable(

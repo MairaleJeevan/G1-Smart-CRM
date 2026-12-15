@@ -1,5 +1,5 @@
-"""Organization DTOs (LLD 3.8.4 ``UserView``/``UserSummary``, 3.8.5 ``TeamView``,
-3.8.6 ``StageView``)."""
+"""Organization DTOs (LLD 3.8.1 ``OrganizationSummary``, 3.8.3 ``OrganizationView``,
+3.8.4 ``UserView``/``UserSummary``, 3.8.5 ``TeamView``, 3.8.6 ``StageView``)."""
 
 from datetime import datetime
 from enum import StrEnum
@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from g1crm.modules.organization.domain.enums import PipelineStageType
-from g1crm.shared.context import Role, UserStatus
+from g1crm.shared.context import OrganizationStatus, Role, UserStatus, ViewerScope
 from g1crm.shared.records import UserRef
 
 
@@ -23,6 +23,30 @@ class AssignPurpose(StrEnum):
     TASK = "task"
 
 
+class OrganizationSummary(_View):
+    """What every role may read (D3-15)."""
+
+    id: UUID
+    name: str
+    currency: str
+    default_country: str
+    default_timezone: str
+    status: OrganizationStatus
+    ai_enabled: bool
+
+
+class OrganizationView(OrganizationSummary):
+    """Org Admin only (ORG-API-01)."""
+
+    business_email: str
+    contact_number: str
+    viewer_scope: ViewerScope
+    ideal_customer_profile: str | None
+    ai_monthly_token_limit: int
+    status_reason: str | None
+    updated_at: datetime
+
+
 class UserSummary(_View):
     id: UUID
     full_name: str
@@ -34,7 +58,11 @@ class UserView(UserSummary):
     email: str
     timezone: str
     status: UserStatus
+    invited_by: UserRef | None
+    activated_at: datetime | None
+    deactivated_at: datetime | None
     created_at: datetime
+    updated_at: datetime
 
 
 class TeamView(_View):
@@ -43,6 +71,7 @@ class TeamView(_View):
     manager: UserRef
     member_count: int
     created_at: datetime
+    updated_at: datetime
 
 
 class TeamDetail(TeamView):
@@ -59,6 +88,8 @@ class StageView(_View):
 
 __all__ = [
     "AssignPurpose",
+    "OrganizationSummary",
+    "OrganizationView",
     "PipelineStageType",
     "StageView",
     "TeamDetail",

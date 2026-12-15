@@ -1,1 +1,1 @@
-"""Organization repository: ORM models and (later) repositories. Private to the module."""
+"""Organization repository: interface, ORM models and repositories. Private to the module."""

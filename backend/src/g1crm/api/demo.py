@@ -152,7 +152,7 @@ def build_demo_services(clock: Clock | None = None) -> DemoServices:
     events = _DemoEvents(bus)
     audit = AuditServiceImpl(tables.audit, clock)
     directory = UserDirectoryImpl(tables.organization)
-    teams = TeamServiceImpl(tables.organization, directory)
+    teams = TeamServiceImpl(tables.organization)
     pipeline = PipelineServiceImpl(tables.organization)
     customers = CustomerServiceImpl(
         tables.customers, tables.contacts, directory, audit, events, ports, clock

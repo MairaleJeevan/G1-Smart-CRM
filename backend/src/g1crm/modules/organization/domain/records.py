@@ -1,4 +1,4 @@
-"""Organization records used by the in-memory directory (LLD 2.3.1 ``users``, ``teams``,
+"""Organization records (LLD 2.3.1 ``organizations``, ``users``, ``teams``,
 ``pipeline_stages``). Plain values: no I/O."""
 
 from dataclasses import dataclass
@@ -6,7 +6,25 @@ from datetime import datetime
 from uuid import UUID
 
 from g1crm.modules.organization.domain.enums import PipelineStageType
-from g1crm.shared.context import Role, UserStatus
+from g1crm.shared.context import OrganizationStatus, Role, UserStatus, ViewerScope
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OrganizationRecord:
+    id: UUID
+    name: str
+    business_email: str
+    contact_number: str
+    default_country: str
+    currency: str
+    default_timezone: str
+    viewer_scope: ViewerScope
+    ai_enabled: bool
+    ideal_customer_profile: str | None
+    status: OrganizationStatus
+    status_reason: str | None
+    ai_monthly_token_limit: int
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -19,7 +37,11 @@ class UserRecord:
     team_id: UUID | None
     timezone: str
     status: UserStatus
+    invited_by: UUID | None = None
+    activated_at: datetime | None = None
+    deactivated_at: datetime | None = None
     created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -29,6 +51,7 @@ class TeamRecord:
     name: str
     manager_id: UUID
     created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

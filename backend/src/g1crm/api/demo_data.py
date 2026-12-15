@@ -147,6 +147,7 @@ def _users(now: datetime) -> OrganizationTables:
             timezone=DEMO_TIMEZONE,
             status=UserStatus.ACTIVE,
             created_at=now - timedelta(days=200),
+            updated_at=now - timedelta(days=200),
         )
         for u in DEMO_USERS
     ]
@@ -157,6 +158,7 @@ def _users(now: datetime) -> OrganizationTables:
             name="North Region (demo)",
             manager_id=VIKRAM,
             created_at=now - timedelta(days=200),
+            updated_at=now - timedelta(days=200),
         ),
         TeamRecord(
             organization_id=ORG,
@@ -164,6 +166,7 @@ def _users(now: datetime) -> OrganizationTables:
             name="West Region (demo)",
             manager_id=SNEHA,
             created_at=now - timedelta(days=200),
+            updated_at=now - timedelta(days=200),
         ),
     ]
     stages = [

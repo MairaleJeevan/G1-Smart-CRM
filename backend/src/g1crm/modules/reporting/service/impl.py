@@ -18,6 +18,7 @@ from g1crm.modules.leads.service import LeadService
 from g1crm.modules.organization.service import (
     TeamService,
     UserDirectory,
+    UserSummary,
     UserView,
 )
 from g1crm.modules.reporting.service.dtos import (
@@ -131,13 +132,15 @@ class ReportingServiceImpl:
             )
         return frozenset({user_id}), UserRef(id=user_id, full_name=names[user_id])
 
-    async def _report_users(self, ctx: RequestContext) -> list[UserView]:
+    async def _report_users(self, ctx: RequestContext) -> list[UserSummary]:
         """DASH-10: one row per user in scope (Org Admin: organization; Manager: team)."""
         ctx.require(Permission.REPORT_PERFORMANCE)
-        users = [
+        # A UserSummary carries no status: that listing is active users only (USR-API-01).
+        users: list[UserSummary] = [
             u
             for u in await self._directory.list_users(ctx)
-            if u.status is UserStatus.ACTIVE and u.role is not Role.VIEWER
+            if not (isinstance(u, UserView) and u.status is not UserStatus.ACTIVE)
+            and u.role is not Role.VIEWER
         ]
         if ctx.role is Role.SALES_MANAGER:
             team = ctx.team_member_ids | {ctx.user_id}
