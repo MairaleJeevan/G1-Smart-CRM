@@ -23,6 +23,7 @@ Not yet used by the services: they call the synchronous demo repositories. Switc
 needs the async service refactor and a database to verify against (F3a, RB-01 run).
 """
 
+from collections.abc import Sequence
 from typing import Any, ClassVar, Final
 from uuid import UUID
 
@@ -235,9 +236,17 @@ class SqlCustomerRepository:
         self._org_rows = _CustomerOrgRows(session)
         self._session = session
 
-    async def get(self, scope: VisibilityScope, customer_id: UUID) -> CustomerRecord | None:
-        row = await self._rows.get(scope, customer_id, include_archived=True)
+    async def get(
+        self, scope: VisibilityScope, customer_id: UUID, *, for_update: bool = False
+    ) -> CustomerRecord | None:
+        row = await self._rows.get(scope, customer_id, include_archived=True, for_update=for_update)
         return customer_record(row) if row is not None else None
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[CustomerRecord]:
+        rows = await self._rows.lock_many(scope, record_ids, include_archived=True)
+        return [customer_record(row) for row in rows]
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True
@@ -302,9 +311,17 @@ class SqlContactRepository:
         self._org_rows = _ContactOrgRows(session)
         self._session = session
 
-    async def get(self, scope: VisibilityScope, contact_id: UUID) -> ContactRecord | None:
-        row = await self._rows.get(scope, contact_id, include_archived=True)
+    async def get(
+        self, scope: VisibilityScope, contact_id: UUID, *, for_update: bool = False
+    ) -> ContactRecord | None:
+        row = await self._rows.get(scope, contact_id, include_archived=True, for_update=for_update)
         return contact_record(row) if row is not None else None
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[ContactRecord]:
+        rows = await self._rows.lock_many(scope, record_ids, include_archived=True)
+        return [contact_record(row) for row in rows]
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True

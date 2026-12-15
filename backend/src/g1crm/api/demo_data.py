@@ -24,9 +24,11 @@ from g1crm.modules.customers.repository.memory import ContactRepository, Custome
 from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.modules.leads.domain.status import DecisionMaker, LeadSource, LeadStatus, LeadTimeline
 from g1crm.modules.leads.repository.memory import InMemoryLeadRepository
+from g1crm.modules.notifications.repository.memory import InMemoryNotificationRepository
 from g1crm.modules.organization.domain.enums import PipelineStageType
 from g1crm.modules.organization.domain.records import (
     DEFAULT_STAGES,
+    OrganizationRecord,
     StageRecord,
     TeamRecord,
     UserRecord,
@@ -43,7 +45,13 @@ from g1crm.modules.work.domain.records import (
     TaskStatus,
 )
 from g1crm.modules.work.repository.memory import WorkTables
-from g1crm.shared.context import OrganizationStatus, OrgSettingsSnapshot, Role, UserStatus
+from g1crm.shared.context import (
+    OrganizationStatus,
+    OrgSettingsSnapshot,
+    Role,
+    UserStatus,
+    ViewerScope,
+)
 from g1crm.shared.phone import to_e164
 from g1crm.shared.records import RecordKey, RecordType
 
@@ -180,7 +188,23 @@ def _users(now: datetime) -> OrganizationTables:
         )
         for i, (name, kind) in enumerate(DEFAULT_STAGES)
     ]
-    return OrganizationTables(users, team_rows, stages)
+    organization = OrganizationRecord(
+        id=ORG,
+        name="G1 Demo Organization (fictional)",
+        business_email="hello@example.com",
+        contact_number=_phone(1)[1],
+        default_country=DEMO_ORG_SETTINGS.default_country,
+        currency=DEMO_ORG_SETTINGS.currency,
+        default_timezone=DEMO_TIMEZONE,
+        viewer_scope=ViewerScope.ORGANIZATION,
+        ai_enabled=DEMO_ORG_SETTINGS.ai_enabled,
+        ideal_customer_profile=None,
+        status=DEMO_ORG_SETTINGS.status,
+        status_reason=None,
+        ai_monthly_token_limit=0,
+        updated_at=now - timedelta(days=200),
+    )
+    return OrganizationTables(users, team_rows, stages, [organization])
 
 
 # (key, name, industry, size, owner, days ago)
@@ -873,6 +897,7 @@ class DemoTables:
     opportunities: OpportunityRepository
     work: WorkTables
     audit: AuditTable
+    notifications: InMemoryNotificationRepository
 
     def snapshot(self) -> tuple[object, ...]:
         return (
@@ -883,11 +908,15 @@ class DemoTables:
             self.work.tasks.snapshot(),
             self.work.activities.snapshot(),
             self.audit.snapshot(),
+            self.notifications.table.snapshot(),
+            self.organization.snapshot(),
         )
 
     def restore(self, snapshot: tuple[object, ...]) -> None:
         """Undo every change of a failed request (LEAD-12 all-or-nothing)."""
-        customers, contacts, leads, deals, tasks, activities, audit = snapshot
+        customers, contacts, leads, deals, tasks, activities, audit, notices, organization = (
+            snapshot
+        )
         self.customers.table.restore(customers)  # type: ignore[arg-type]
         self.contacts.table.restore(contacts)  # type: ignore[arg-type]
         self.leads.table.restore(leads)  # type: ignore[arg-type]
@@ -895,6 +924,8 @@ class DemoTables:
         self.work.tasks.restore(tasks)  # type: ignore[arg-type]
         self.work.activities.restore(activities)  # type: ignore[arg-type]
         self.audit.restore(audit)  # type: ignore[arg-type]
+        self.notifications.table.restore(notices)  # type: ignore[arg-type]
+        self.organization.restore(organization)  # type: ignore[arg-type]
 
 
 def build_demo_tables(now: datetime) -> DemoTables:
@@ -910,6 +941,7 @@ def build_demo_tables(now: datetime) -> DemoTables:
         opportunities=OpportunityRepository(_deals(seed, stage_types)),
         work=WorkTables(_tasks(seed), _activities(seed)),
         audit=AuditTable(),
+        notifications=InMemoryNotificationRepository(),
     )
     for n, (key, action, at, actor, changes) in enumerate(sorted(seed.audit, key=lambda e: e[2])):
         tables.audit.insert(

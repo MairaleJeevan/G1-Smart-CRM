@@ -8,12 +8,12 @@ Append-style table: ``created_at`` only, no ``updated_at``.
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 from typing import Final
 
 from sqlalchemy import CheckConstraint, DateTime, Index, Text, Uuid, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from g1crm.modules.notifications.domain.records import NotificationType
 from g1crm.shared.db.base import Base, TenantMixin, tenant_fk, value_set_check
 
 TARGET_COLUMNS: Final = {
@@ -25,16 +25,6 @@ TARGET_COLUMNS: Final = {
     "import_id": "imports",
     "export_id": "exports",
 }
-
-
-class NotificationType(StrEnum):
-    RECORD_ASSIGNED = "record_assigned"
-    TASK_ASSIGNED = "task_assigned"
-    TASK_OVERDUE = "task_overdue"
-    IMPORT_FINISHED = "import_finished"
-    LARGE_EXPORT = "large_export"
-    AI_LIMIT_80 = "ai_limit_80"
-    AI_LIMIT_100 = "ai_limit_100"
 
 
 class Notification(TenantMixin, Base):

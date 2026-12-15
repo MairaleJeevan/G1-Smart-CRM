@@ -8,8 +8,10 @@ write goes through the caller's ``VisibilityScope`` (LLD 1.6). Not visible means
 (AUD-01). Conversion (LEAD-10 to 14) calls the customers and sales services; the request's
 unit of work makes it all-or-nothing (LEAD-12).
 
-Not implemented: AI scoring (the demo has no AI path; leads read "not scored"), bulk actions
-(LEAD-15), erasure (AUD-20) and notifications (NOTIF-02).
+Records are validated under their row lock (LLD 3.9.1): user rows are locked before leads.
+
+Not implemented: AI scoring writes (``set_scoring_state``, ``record_ai_score``: revision 0012,
+RB-05; leads read "not scored") and erasure (AUD-20, RB-05).
 """
 
 import dataclasses
@@ -36,6 +38,12 @@ from g1crm.modules.leads.domain.records import LeadRecord
 from g1crm.modules.leads.domain.status import LeadSource, LeadStatus, check_status_change
 from g1crm.modules.leads.repository.port import LeadRepository
 from g1crm.modules.leads.service.dtos import (
+    MAX_BULK_LEADS,
+    BulkLeadAction,
+    BulkLeadChange,
+    BulkLeadResult,
+    BulkOutcome,
+    BulkResult,
     ContactAction,
     ConversionRequest,
     ConversionResult,
@@ -44,29 +52,36 @@ from g1crm.modules.leads.service.dtos import (
     LeadConversion,
     LeadCreate,
     LeadFilter,
+    LeadFollowUpInput,
     LeadMetrics,
+    LeadScoringInput,
     LeadStatusCounts,
     LeadSummary,
     LeadUpdate,
     LeadView,
+    LinkedCustomerInput,
     SourceRow,
 )
+from g1crm.modules.leads.service.events import LeadCreated, LeadOwnerChanged
 from g1crm.modules.organization.service import UserDirectory
 from g1crm.modules.sales.service import OpportunityCreate, OpportunityService
 from g1crm.shared.clock import Clock
 from g1crm.shared.context import Permission, RequestContext, Role
 from g1crm.shared.envelopes import DuplicateMatch, Warning, possible_duplicate
 from g1crm.shared.errors import (
+    Conflict,
     ErrorDetail,
+    G1Error,
     InvalidTransition,
     NotFound,
     PermissionDenied,
     RecordReadOnly,
     ValidationFailed,
 )
+from g1crm.shared.events import EventPublisher
 from g1crm.shared.ids import new_id
 from g1crm.shared.inmemory import sort_and_page
-from g1crm.shared.pagination import Page, PageRequest, SortSpec
+from g1crm.shared.pagination import Page, PageRequest, SortDirection, SortSpec
 from g1crm.shared.phone import to_e164
 from g1crm.shared.readonly import read_only
 from g1crm.shared.record_rules import (
@@ -85,6 +100,7 @@ from g1crm.shared.records import (
     DateRange,
     RecordKey,
     RecordLink,
+    RecordRef,
     RecordType,
     UserRef,
     local_date,
@@ -100,6 +116,8 @@ UNKNOWN_USER: Final = "Unknown user"
 type Warnings = list[Warning]
 type Matches = list[DuplicateMatch]
 type History = list[AuditEntryView]
+type LeadSummaries = list[LeadSummary]
+type LeadRefs = list[RecordRef]
 
 
 def _email_or_phone(email: str | None, phone: str | None) -> None:
@@ -125,6 +143,21 @@ def _given[T](value: T | None) -> T:
     return value
 
 
+def _bulk_ids(ids: Sequence[UUID]) -> None:
+    if not 1 <= len(ids) <= MAX_BULK_LEADS or len(set(ids)) != len(ids):
+        message = f"Choose 1 to {MAX_BULK_LEADS} different leads."
+        raise ValidationFailed(
+            message, details=[ErrorDetail("body.lead_ids", "invalid_selection", message)]
+        )
+
+
+def _bulk_code(error: G1Error) -> str:
+    """The reason of one failed lead: ``lost_reason_required`` rather than the general
+    ``validation_failed``."""
+    details = error.details if isinstance(error, ValidationFailed) else ()
+    return details[0].code if details else error.code
+
+
 def _audit_value(value: object) -> object:
     return value.value if isinstance(value, LeadStatus | LeadSource) else value
 
@@ -138,6 +171,7 @@ class LeadServiceImpl:
         contacts: ContactService,
         opportunities: OpportunityService,
         audit: AuditService,
+        events: EventPublisher,
         clock: Clock,
         policy: VisibilityPolicy | None = None,
     ) -> None:
@@ -147,12 +181,15 @@ class LeadServiceImpl:
         self._contacts = contacts
         self._opportunities = opportunities
         self._audit = audit
+        self._events = events
         self._clock = clock
         self._policy = policy or VisibilityPolicy()
 
     # ------------------------------------------------------------------ helpers
-    async def _visible(self, ctx: RequestContext, lead_id: UUID) -> LeadRecord:
-        record = await self._repo.get(self._policy.scope_for(ctx), lead_id)
+    async def _visible(
+        self, ctx: RequestContext, lead_id: UUID, *, lock: bool = False
+    ) -> LeadRecord:
+        record = await self._repo.get(self._policy.scope_for(ctx), lead_id, for_update=lock)
         if record is None:
             raise NotFound(NOT_FOUND)
         require_readable(ctx, record.archived_at, NOT_FOUND)
@@ -321,6 +358,75 @@ class LeadServiceImpl:
             for r in items
         ]
         return Page.of(summaries, page, total)
+
+    @read_only
+    async def search(self, ctx: RequestContext, text: str, limit: int = 20) -> LeadSummaries:
+        if not text.strip():
+            return []
+        page = await self.list(
+            ctx,
+            LeadFilter(q=text),
+            PageRequest(page_size=limit),
+            SortSpec("created_at", SortDirection.DESC),
+        )
+        return [*page.items]
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, lead_id: UUID) -> RecordRef:
+        record = await self._visible(ctx, lead_id)
+        return RecordRef(record.id, record.owner_id, record.archived_at is not None)
+
+    @read_only
+    async def find_by_converted_contact(self, ctx: RequestContext, contact_id: UUID) -> LeadRefs:
+        return [
+            RecordRef(r.id, r.owner_id, r.archived_at is not None)
+            for r in await self._repo.visible(self._policy.scope_for(ctx))
+            if r.converted_contact_id == contact_id
+            and (r.archived_at is None or ctx.has(Permission.RECORD_ARCHIVE))
+        ]
+
+    @read_only
+    async def get_scoring_input(self, ctx: RequestContext, lead_id: UUID) -> LeadScoringInput:
+        record = await self._visible(ctx, lead_id)  # not found before any permission (A3)
+        ctx.require(Permission.AI_SCORE)
+        customer: LinkedCustomerInput | None = None
+        if record.customer_id is not None:
+            try:
+                linked = await self._customers.get(ctx, record.customer_id)
+            except NotFound:
+                pass  # a customer the caller cannot see is never sent to the model (VIS-09)
+            else:
+                customer = LinkedCustomerInput(
+                    industry=linked.industry, company_size=linked.company_size
+                )
+        return LeadScoringInput(
+            company_name=record.company_name,
+            job_title=record.job_title,
+            industry=record.industry,
+            company_size=record.company_size,
+            source=record.source,
+            estimated_budget=record.estimated_budget,
+            requirements=record.requirements,
+            timeline=record.timeline,
+            decision_maker=record.decision_maker,
+            status=record.status,
+            notes=record.notes,
+            linked_customer=customer,
+            lead_age_days=max(0, (self._clock.now() - record.created_at).days),
+        )
+
+    @read_only
+    async def get_followup_input(self, ctx: RequestContext, lead_id: UUID) -> LeadFollowUpInput:
+        record = await self._visible(ctx, lead_id)
+        ctx.require(Permission.AI_FOLLOWUP)
+        return LeadFollowUpInput(
+            first_name=record.first_name,
+            job_title=record.job_title,
+            company_name=record.company_name,
+            industry=record.industry,
+            requirements=record.requirements,
+            status=record.status,
+        )
 
     def _counts(self, rows: Sequence[LeadRecord]) -> LeadStatusCounts:
         counts = Counter(r.status for r in rows)
@@ -509,6 +615,15 @@ class LeadServiceImpl:
         warnings = await self.check_duplicates(ctx, record.email, record.phone_raw)
         await self._repo.add(self._policy.scope_for(ctx), record)
         await self._audit_change(ctx, record.id, AuditAction.CREATED)
+        await self._events.publish(
+            ctx,
+            LeadCreated(
+                organization_id=ctx.organization_id,
+                occurred_at=now,
+                actor_user_id=ctx.user_id,
+                lead_id=record.id,
+            ),
+        )
         return await self._view(ctx, record), warnings
 
     async def update(
@@ -518,7 +633,7 @@ class LeadServiceImpl:
         data: LeadUpdate,
         expected_updated_at: datetime,
     ) -> tuple[LeadView, Warnings]:
-        record = await self._visible(ctx, lead_id)
+        record = await self._visible(ctx, lead_id, lock=True)
         self._changeable(ctx, record)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -546,20 +661,37 @@ class LeadServiceImpl:
     ) -> LeadView:
         record = await self._visible(ctx, lead_id)  # 404 before any permission check (A3)
         ctx.require(Permission.RECORD_ASSIGN)
+        self._check_assign(ctx, record, owner_id, expected_updated_at)
+        if owner_id is not None:
+            await self._directory.assert_can_assign_to(ctx, owner_id, field=OWNER_FIELD)
+        # Users are locked before records (LLD 3.9.1), so the lead is validated again here:
+        # two executives claiming the same lead cannot both succeed.
+        record = await self._visible(ctx, lead_id, lock=True)
+        self._check_assign(ctx, record, owner_id, expected_updated_at)
+        return await self._view(ctx, await self._set_owner(ctx, record, owner_id))
+
+    def _check_assign(
+        self, ctx: RequestContext, record: LeadRecord, owner_id: UUID | None, expected: datetime
+    ) -> None:
+        """LEAD-04: Org Admin anyone or null (D3-21); Manager self or team; Executive claims."""
         self._changeable(ctx, record)
-        require_fresh(record.updated_at, expected_updated_at)
-        # LEAD-04: Org Admin anyone or null (D3-21); Manager self or team; Executive claims.
+        require_fresh(record.updated_at, expected)
         if ctx.role is Role.SALES_EXECUTIVE and not (
             record.owner_id is None and owner_id == ctx.user_id
         ):
             raise PermissionDenied("Executives can only claim unassigned leads.")
-        if owner_id is None:
-            if ctx.role is not Role.ORG_ADMIN:
-                raise PermissionDenied("Only an Org Admin may unassign a lead.")
-        else:
-            await self._directory.assert_can_assign_to(ctx, owner_id, field=OWNER_FIELD)
+        self._check_unassign(ctx, owner_id)
+
+    def _check_unassign(self, ctx: RequestContext, owner_id: UUID | None) -> None:
+        if owner_id is None and ctx.role is not Role.ORG_ADMIN:
+            raise PermissionDenied("Only an Org Admin may unassign a lead.")
+
+    async def _set_owner(
+        self, ctx: RequestContext, record: LeadRecord, owner_id: UUID | None
+    ) -> LeadRecord:
+        """Save, audit and publish. The lead and the new owner are already checked."""
         if owner_id == record.owner_id:
-            return await self._view(ctx, record)
+            return record
         changed = dataclasses.replace(record, owner_id=owner_id, updated_at=self._clock.now())
         await self._repo.save(self._policy.scope_for(ctx), changed)
         ids = frozenset(u for u in (record.owner_id, owner_id) if u is not None)
@@ -571,7 +703,18 @@ class LeadServiceImpl:
             {"owner": names.get(record.owner_id) if record.owner_id else None},
             {"owner": names.get(owner_id) if owner_id else None},
         )
-        return await self._view(ctx, changed)
+        await self._events.publish(
+            ctx,
+            LeadOwnerChanged(
+                organization_id=ctx.organization_id,
+                occurred_at=changed.updated_at,
+                actor_user_id=ctx.user_id,
+                lead_id=record.id,
+                previous_owner_id=record.owner_id,
+                new_owner_id=owner_id,
+            ),
+        )
+        return changed
 
     async def change_status(
         self,
@@ -581,10 +724,15 @@ class LeadServiceImpl:
         lost_reason: str | None,
         expected_updated_at: datetime,
     ) -> LeadView:
-        record = await self._visible(ctx, lead_id)
+        record = await self._visible(ctx, lead_id, lock=True)
         self._changeable(ctx, record)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
+        return await self._view(ctx, await self._set_status(ctx, record, status, lost_reason))
+
+    async def _set_status(
+        self, ctx: RequestContext, record: LeadRecord, status: LeadStatus, lost_reason: str | None
+    ) -> LeadRecord:
         check_status_change(record.status, status, lost_reason)
         # OQ-10: a lead leaving Lost keeps its lost reason (history is in the audit trail).
         changed = dataclasses.replace(
@@ -600,12 +748,80 @@ class LeadServiceImpl:
             before["lost_reason"] = record.lost_reason
             after["lost_reason"] = changed.lost_reason
         await self._audit_change(ctx, record.id, AuditAction.STATUS_CHANGED, before, after)
-        return await self._view(ctx, changed)
+        return changed
+
+    async def bulk_update(
+        self, ctx: RequestContext, ids: Sequence[UUID], change: BulkLeadChange
+    ) -> BulkResult:
+        """LEAD-API-09, in the order of LLD 3.8.7: caller (D3-43), target, leads, validation
+        under the locks, writes. Every check of a lead runs before its first write, so a
+        skipped lead leaves nothing behind (D3-38: there are no savepoints)."""
+        assigning = change.action is BulkLeadAction.ASSIGN
+        ctx.require(Permission.RECORD_ASSIGN if assigning else Permission.RECORD_EDIT)
+        if ctx.role not in (Role.ORG_ADMIN, Role.SALES_MANAGER):
+            raise PermissionDenied("Only Org Admins and Managers change leads in bulk.")
+        _bulk_ids(ids)
+        if assigning:
+            self._check_unassign(ctx, change.owner_id)
+        target = change.owner_id
+        await self._directory.assert_context_current(
+            ctx, frozenset({target}) if target is not None else frozenset()
+        )
+        if target is not None:
+            await self._directory.assert_can_assign_to(ctx, target, field=OWNER_FIELD)
+        locked = {r.id: r for r in await self._repo.lock_many(self._policy.scope_for(ctx), ids)}
+        errors: dict[UUID, str] = {}
+        for lead_id in ids:
+            try:
+                await self._bulk_one(ctx, locked.get(lead_id), change)
+            except (Conflict, NotFound, PermissionDenied, ValidationFailed) as error:
+                errors[lead_id] = _bulk_code(error)
+        return BulkResult(
+            results=[
+                BulkLeadResult(
+                    lead_id=lead_id,
+                    outcome=BulkOutcome.FAILED if lead_id in errors else BulkOutcome.UPDATED,
+                    error_code=errors.get(lead_id),
+                )
+                for lead_id in ids
+            ],
+            updated=len(ids) - len(errors),
+            failed=len(errors),
+        )
+
+    async def _bulk_one(
+        self, ctx: RequestContext, record: LeadRecord | None, change: BulkLeadChange
+    ) -> None:
+        if record is None:
+            raise NotFound(NOT_FOUND)
+        self._changeable(ctx, record)
+        if change.status is None:
+            await self._set_owner(ctx, record, change.owner_id)
+        else:
+            require_edit(ctx, record.owner_id)
+            await self._set_status(ctx, record, change.status, change.lost_reason)
+
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        ctx.require(Permission.ORG_ADMINISTER)
+        scope = self._policy.scope_for(ctx)
+        owned = [r.id for r in await self._repo.visible(scope) if r.owner_id == from_user_id]
+        moved = 0
+        for record in await self._repo.lock_many(scope, owned):
+            if (
+                record.owner_id == from_user_id
+                and record.archived_at is None
+                and record.status is not LeadStatus.CONVERTED
+            ):
+                await self._set_owner(ctx, record, to_user_id)
+                moved += 1
+        return moved
 
     async def convert(
         self, ctx: RequestContext, lead_id: UUID, data: ConversionRequest
     ) -> ConversionResult:
-        record = await self._visible(ctx, lead_id)
+        record = await self._visible(ctx, lead_id, lock=True)
         ctx.require(Permission.LEAD_CONVERT)
         self._changeable(ctx, record)
         require_edit(ctx, record.owner_id)
@@ -710,7 +926,7 @@ class LeadServiceImpl:
 
     async def _set_archived(self, ctx: RequestContext, lead_id: UUID, *, archive: bool) -> LeadView:
         scope = self._policy.scope_for(ctx)
-        record = await self._repo.get(scope, lead_id)
+        record = await self._repo.get(scope, lead_id, for_update=True)
         if record is None:
             raise NotFound(NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)

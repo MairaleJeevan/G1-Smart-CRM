@@ -10,9 +10,10 @@ codes by ``values.py`` (``created`` -> ``create``). ``changes`` is the LLD array
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from g1crm.modules.audit.domain.entries import AuditEntryView, FieldChange
+from g1crm.modules.audit.domain.entries import AuditEntryView, AuditQuery, FieldChange
 from g1crm.modules.audit.repository.memory import require_audit_read
 from g1crm.modules.audit.repository.models import AuditEntry
 from g1crm.modules.audit.repository.values import (
@@ -23,6 +24,7 @@ from g1crm.modules.audit.repository.values import (
 )
 from g1crm.shared.context import ActorKind
 from g1crm.shared.db.scoped import OrgRepository, ScopeViolation
+from g1crm.shared.pagination import PageRequest
 from g1crm.shared.records import RecordKey
 from g1crm.shared.visibility import OrgScope
 
@@ -88,6 +90,37 @@ class SqlAuditRepository:
         )
         result = await self._session.execute(statement)
         return [audit_entry(row) for row in result.scalars().all()]
+
+    async def search(
+        self, scope: OrgScope, query: AuditQuery, page: PageRequest, *, newest_first: bool
+    ) -> tuple[list[AuditEntryView], int]:
+        require_audit_read(scope)
+        statement = self._rows._select(scope)
+        if query.actor_user_id is not None:
+            statement = statement.where(AuditEntry.actor_user_id == query.actor_user_id)
+        if query.record_types:
+            codes = sorted(record_type_to_db(t) for t in query.record_types)
+            statement = statement.where(AuditEntry.record_type.in_(codes))
+        if query.record_id is not None:
+            statement = statement.where(AuditEntry.record_id == query.record_id)
+        if query.actions:
+            statement = statement.where(
+                AuditEntry.action.in_(sorted(action_to_db(a) for a in query.actions))
+            )
+        if query.since is not None:
+            statement = statement.where(AuditEntry.occurred_at >= query.since)
+        if query.before is not None:
+            statement = statement.where(AuditEntry.occurred_at < query.before)
+        total = await self._session.execute(select(func.count()).select_from(statement.subquery()))
+        order = (
+            (AuditEntry.occurred_at.desc(), AuditEntry.id.desc())
+            if newest_first
+            else (AuditEntry.occurred_at, AuditEntry.id)
+        )
+        result = await self._session.execute(
+            statement.order_by(*order).offset(page.offset).limit(page.limit)
+        )
+        return [audit_entry(row) for row in result.scalars().all()], total.scalar_one()
 
 
 __all__ = ["SqlAuditRepository", "audit_entry", "audit_row"]

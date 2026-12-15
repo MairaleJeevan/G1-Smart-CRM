@@ -6,7 +6,7 @@ stays synchronous: it serves demo seeding and test fixtures only, never a servic
 """
 
 import dataclasses
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -38,8 +38,16 @@ class OpportunityRepository:
         if record.organization_id != scope.organization_id:
             raise ScopeViolation("The record belongs to another organization.")
 
-    async def get(self, scope: VisibilityScope, record_id: UUID) -> OpportunityRecord | None:
+    async def get(
+        self, scope: VisibilityScope, record_id: UUID, *, for_update: bool = False
+    ) -> OpportunityRecord | None:
         return self._get(scope, record_id)
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[OpportunityRecord]:
+        found = (self._get(scope, record_id) for record_id in sorted(set(record_ids)))
+        return [record for record in found if record is not None]
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True

@@ -22,7 +22,7 @@ modules, services and routers unchanged.
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, Request
@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from g1crm.api.demo_data import DEMO_ADMIN, DemoTables, build_demo_tables
 from g1crm.api.deps import get_demo_context
+from g1crm.api.events_wiring import build_event_bus
 from g1crm.api.public_routes import DEMO_PREFIX
 from g1crm.modules.ai.api.router import build_router as ai_router
 from g1crm.modules.ai.crm import CrmServices
@@ -39,12 +40,17 @@ from g1crm.modules.ai.service.impl import AIOrchestrator, AISwitch
 from g1crm.modules.ai.usage.meter import UsageMeter
 from g1crm.modules.audit.service.impl import AuditServiceImpl
 from g1crm.modules.customers.api.router import build_router as customers_router
-from g1crm.modules.customers.service import ContactPoint, CustomerOwnerChanged
+from g1crm.modules.customers.service import ContactPoint
 from g1crm.modules.customers.service.impl import ContactServiceImpl, CustomerServiceImpl
 from g1crm.modules.leads.api.router import build_router as leads_router
+from g1crm.modules.leads.service.currency import LeadCurrencyUsage
 from g1crm.modules.leads.service.impl import LeadServiceImpl
+from g1crm.modules.notifications.service.impl import NotificationServiceImpl
 from g1crm.modules.organization.api.router import build_router as organization_router
+from g1crm.modules.organization.repository.memory_writes import InMemoryOrganizationWriter
 from g1crm.modules.organization.service.impl import (
+    OrganizationServiceImpl,
+    OrganizationWrites,
     PipelineServiceImpl,
     TeamServiceImpl,
     UserDirectoryImpl,
@@ -52,6 +58,7 @@ from g1crm.modules.organization.service.impl import (
 from g1crm.modules.reporting.api.router import build_router as reporting_router
 from g1crm.modules.reporting.service.impl import ReportingServiceImpl
 from g1crm.modules.sales.api.router import build_router as sales_router
+from g1crm.modules.sales.service.currency import OpportunityCurrencyUsage
 from g1crm.modules.sales.service.impl import OpportunityServiceImpl
 from g1crm.modules.work.api.router import build_router as work_router
 from g1crm.modules.work.service.impl import ActivityServiceImpl, TaskServiceImpl
@@ -114,6 +121,8 @@ class _DemoEvents:
 class DemoServices:
     tables: DemoTables
     clock: Clock
+    audit: AuditServiceImpl
+    organization: OrganizationServiceImpl
     directory: UserDirectoryImpl
     teams: TeamServiceImpl
     pipeline: PipelineServiceImpl
@@ -124,47 +133,41 @@ class DemoServices:
     tasks: TaskServiceImpl
     activities: ActivityServiceImpl
     reporting: ReportingServiceImpl
+    notifications: NotificationServiceImpl
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-
-
-async def cascade_customer_owner(
-    ctx: RequestContext, container: ServiceContainerProtocol, event: CustomerOwnerChanged
-) -> None:
-    """CUST-07: with ``reassign_linked``, contacts and Open-stage opportunities of the
-    customer that had the previous owner move to the new owner."""
-    if not event.cascade:
-        return
-    services = cast(DemoServices, container)
-    await services.contacts.reassign_for_customer(
-        ctx, event.customer_id, event.previous_owner_id, event.new_owner_id
-    )
-    await services.opportunities.reassign_open_for_customer(
-        ctx, event.customer_id, event.previous_owner_id, event.new_owner_id
-    )
 
 
 def build_demo_services(clock: Clock | None = None) -> DemoServices:
     clock = clock or SystemClock()
     tables = build_demo_tables(clock.now())
     ports = _LatePorts()
-    bus = EventBus()
-    bus.subscribe(CustomerOwnerChanged, cascade_customer_owner)
-    events = _DemoEvents(bus)
+    events = _DemoEvents(build_event_bus())
     audit = AuditServiceImpl(tables.audit, clock)
-    directory = UserDirectoryImpl(tables.organization)
-    teams = TeamServiceImpl(tables.organization)
-    pipeline = PipelineServiceImpl(tables.organization)
+    writes = OrganizationWrites(
+        InMemoryOrganizationWriter(tables.organization), audit, events, clock
+    )
+    organization = OrganizationServiceImpl(
+        tables.organization,
+        writes=writes,
+        currency_usage=(
+            LeadCurrencyUsage(tables.leads),
+            OpportunityCurrencyUsage(tables.opportunities),
+        ),
+    )
+    directory = UserDirectoryImpl(tables.organization, writes=writes)
+    teams = TeamServiceImpl(tables.organization, writes=writes)
+    pipeline = PipelineServiceImpl(tables.organization, writes=writes)
     customers = CustomerServiceImpl(
         tables.customers, tables.contacts, directory, audit, events, ports, clock
     )
     contacts = ContactServiceImpl(
-        tables.contacts, tables.customers, customers, directory, audit, ports, ports, clock
+        tables.contacts, tables.customers, customers, directory, audit, ports, ports, events, clock
     )
     opportunities = OpportunityServiceImpl(
-        tables.opportunities, customers, contacts, pipeline, directory, audit, clock
+        tables.opportunities, customers, contacts, pipeline, directory, audit, events, clock
     )
     leads = LeadServiceImpl(
-        tables.leads, directory, customers, contacts, opportunities, audit, clock
+        tables.leads, directory, customers, contacts, opportunities, audit, events, clock
     )
     opportunities.connect_leads(leads)
     ports.opportunities = opportunities
@@ -172,10 +175,17 @@ def build_demo_services(clock: Clock | None = None) -> DemoServices:
     related = RelatedRecords(leads, customers, contacts, opportunities)
     tasks = TaskServiceImpl(tables.work, related, directory, audit, clock, None)
     activities = ActivityServiceImpl(tables.work, related, directory, audit, tasks, clock)
-    reporting = ReportingServiceImpl(leads, opportunities, tasks, directory, teams, clock)
+    reporting = ReportingServiceImpl(
+        leads, customers, contacts, opportunities, tasks, directory, teams, clock
+    )
+    notifications = NotificationServiceImpl(
+        tables.notifications, leads, customers, contacts, opportunities, directory, clock
+    )
     services = DemoServices(
         tables=tables,
         clock=clock,
+        audit=audit,
+        organization=organization,
         directory=directory,
         teams=teams,
         pipeline=pipeline,
@@ -186,6 +196,7 @@ def build_demo_services(clock: Clock | None = None) -> DemoServices:
         tasks=tasks,
         activities=activities,
         reporting=reporting,
+        notifications=notifications,
     )
     events.container = services
     return services

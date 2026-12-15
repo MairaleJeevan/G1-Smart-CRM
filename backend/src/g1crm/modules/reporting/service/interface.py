@@ -11,6 +11,7 @@ from uuid import UUID
 from g1crm.modules.reporting.service.dtos import (
     DashboardView,
     LeadReport,
+    OwnershipSummary,
     PerformanceReport,
     PipelineReport,
     RangeName,
@@ -21,6 +22,11 @@ from g1crm.shared.readonly import read_only
 
 
 class ReportingService(Protocol):
+    @read_only
+    async def ownership_summary(self, ctx: RequestContext, user_id: UUID) -> OwnershipSummary:
+        """USR-API-10: Org Admin only; ``NotFound`` for a user who does not exist."""
+        ...
+
     @read_only
     async def dashboard(
         self,

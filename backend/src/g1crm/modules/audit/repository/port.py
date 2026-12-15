@@ -13,8 +13,9 @@ asking for its history (LEAD-08, OPP-14).
 from typing import Protocol
 from uuid import UUID
 
-from g1crm.modules.audit.domain.entries import AuditEntryView
+from g1crm.modules.audit.domain.entries import AuditEntryView, AuditQuery
 from g1crm.shared.context import ActorKind
+from g1crm.shared.pagination import PageRequest
 from g1crm.shared.records import RecordKey
 from g1crm.shared.visibility import OrgScope
 
@@ -28,6 +29,12 @@ class AuditRepository(Protocol):
 
     async def history(self, scope: OrgScope, record: RecordKey) -> list[AuditEntryView]:
         """The record's entries, newest first; same instant: last recorded first."""
+        ...
+
+    async def search(
+        self, scope: OrgScope, query: AuditQuery, page: PageRequest, *, newest_first: bool
+    ) -> tuple[list[AuditEntryView], int]:
+        """One page of the matching entries by time, then ID, and the total count."""
         ...
 
 

@@ -104,16 +104,17 @@ forbidden_modules = [
     "g1crm.modules.sales.repository",
     "g1crm.modules.work.repository",
     "g1crm.modules.audit.repository",
+    "g1crm.modules.notifications.repository",
 ]
 
 # C1 (LLD 1.13): module order, top to bottom. A module may import only modules below it.
-# Partial: identity, notifications, dataio and platform do not exist yet.
+# Partial: identity, dataio and platform have no service yet.
 [[tool.importlinter.contracts]]
 name = "C1 (partial): module layers"
 type = "layers"
 layers = [
     "g1crm.modules.ai",
-    "g1crm.modules.reporting",
+    "g1crm.modules.reporting | g1crm.modules.notifications",
     "g1crm.modules.work",
     "g1crm.modules.leads",
     "g1crm.modules.sales",
@@ -132,6 +133,7 @@ allow_indirect_imports = true
 source_modules = [
     "g1crm.modules.ai",
     "g1crm.modules.reporting",
+    "g1crm.modules.notifications",
     "g1crm.modules.work",
     "g1crm.modules.leads",
     "g1crm.modules.sales",
@@ -141,6 +143,7 @@ forbidden_modules = [
     "g1crm.modules.organization.domain",
     "g1crm.modules.organization.api",
     "g1crm.modules.organization.service.impl",
+    "g1crm.modules.customers.handlers",
     "g1crm.modules.customers.repository",
     "g1crm.modules.customers.domain",
     "g1crm.modules.customers.api",
@@ -154,8 +157,10 @@ forbidden_modules = [
 name = "C2 (partial): upper modules never reach into leads, sales or work internals"
 type = "forbidden"
 allow_indirect_imports = true
-source_modules = ["g1crm.modules.ai", "g1crm.modules.reporting"]
+source_modules = ["g1crm.modules.ai", "g1crm.modules.reporting", "g1crm.modules.notifications"]
 forbidden_modules = [
+    "g1crm.modules.leads.handlers",
+    "g1crm.modules.sales.handlers",
     "g1crm.modules.leads.repository",
     "g1crm.modules.leads.domain",
     "g1crm.modules.leads.api",
@@ -194,6 +199,7 @@ source_modules = [
     "g1crm.modules.sales",
     "g1crm.modules.work",
     "g1crm.modules.reporting",
+    "g1crm.modules.notifications",
     "g1crm.modules.organization",
     "g1crm.modules.audit",
     "g1crm.modules.ai.service",
@@ -286,8 +292,8 @@ source_modules = ["g1crm.modules"]
 forbidden_modules = ["g1crm.api"]
 
 # C10 (LLD 1.14): inside a module, api → service → repository → domain. Layers in
-# parentheses may be absent (reporting has no repository; audit has no api). Jobs and
-# handlers join the top layer when they exist.
+# parentheses may be absent (reporting has no repository; audit has no api). Event handlers
+# share the top layer with the api; jobs join it when they exist.
 [[tool.importlinter.contracts]]
 name = "C10 (partial): inside a module: api, service, repository, domain"
 type = "layers"
@@ -298,6 +304,7 @@ containers = [
     "g1crm.modules.organization",
     "g1crm.modules.work",
     "g1crm.modules.reporting",
+    "g1crm.modules.notifications",
     "g1crm.modules.audit",
 ]
-layers = ["(api)", "service", "(repository)", "(domain)"]
+layers = ["(api) | (handlers)", "service", "(repository)", "(domain)"]

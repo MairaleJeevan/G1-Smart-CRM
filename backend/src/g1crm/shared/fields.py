@@ -12,6 +12,7 @@ import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, ClassVar, Final
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
     AfterValidator,
@@ -57,6 +58,15 @@ _OptionalMulti = (BeforeValidator(_blank_to_none), AfterValidator(_multi_line))
 
 # Required single-line text.
 Name = Annotated[str, *_Required, Field(min_length=1, max_length=60)]
+Text40 = Annotated[str, *_Required, Field(min_length=1, max_length=40)]
+TeamName = Annotated[str, *_Required, Field(min_length=2, max_length=60)]
+PersonName = Annotated[str, *_Required, Field(min_length=2, max_length=100)]
+RequiredEmail = Annotated[
+    str, *_Required, Field(min_length=1, max_length=254, pattern=EMAIL_PATTERN)
+]
+RequiredPhone = Annotated[str, *_Required, Field(min_length=7, max_length=20)]
+CountryCode = Annotated[str, *_Required, Field(pattern=r"^[A-Z]{2}$")]
+CurrencyCode = Annotated[str, *_Required, Field(pattern=r"^[A-Z]{3}$")]
 Text120 = Annotated[str, *_Required, Field(min_length=1, max_length=120)]
 Text200 = Annotated[str, *_Required, Field(min_length=1, max_length=200)]
 # Optional single-line text (empty becomes null).
@@ -69,6 +79,20 @@ OptionalEmail = Annotated[
     Annotated[str, Field(min_length=1, max_length=254, pattern=EMAIL_PATTERN)] | None, *_Optional
 ]
 OptionalPhone = Annotated[Annotated[str, Field(min_length=7, max_length=20)] | None, *_Optional]
+
+
+def _time_zone(value: str) -> str:
+    """An IANA time zone name (LLD 2.3.1: validated by the application)."""
+    try:
+        ZoneInfo(value)
+    except (ValueError, OSError, ZoneInfoNotFoundError) as error:
+        raise ValueError("Unknown time zone.") from error
+    return value
+
+
+TimeZoneName = Annotated[
+    str, *_Required, Field(min_length=1, max_length=64), AfterValidator(_time_zone)
+]
 OptionalWebsite = Annotated[
     Annotated[str, Field(min_length=1, max_length=2048, pattern=r"^https?://\S+$")] | None,
     *_Optional,

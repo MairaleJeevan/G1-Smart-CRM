@@ -25,6 +25,8 @@ ACTION_TO_DB: Final[Mapping[AuditAction, AuditActionCode]] = MappingProxyType(
         AuditAction.CONVERTED: AuditActionCode.CONVERT,
         AuditAction.ARCHIVED: AuditActionCode.ARCHIVE,
         AuditAction.RESTORED: AuditActionCode.RESTORE,
+        AuditAction.DELETED: AuditActionCode.DELETE,
+        AuditAction.SETTINGS_CHANGED: AuditActionCode.SETTINGS_CHANGE,
     }
 )
 ACTION_FROM_DB: Final[Mapping[AuditActionCode, AuditAction]] = MappingProxyType(

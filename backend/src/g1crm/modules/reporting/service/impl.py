@@ -14,7 +14,13 @@ from decimal import Decimal
 from typing import Any, Final
 from uuid import UUID
 
-from g1crm.modules.leads.service import LeadService
+from g1crm.modules.customers.service import (
+    ContactFilter,
+    ContactService,
+    CustomerFilter,
+    CustomerService,
+)
+from g1crm.modules.leads.service import LeadFilter, LeadService, LeadStatus
 from g1crm.modules.organization.service import (
     TeamService,
     UserDirectory,
@@ -27,6 +33,7 @@ from g1crm.modules.reporting.service.dtos import (
     DashboardView,
     LeadReport,
     OwnerOutcome,
+    OwnershipSummary,
     PerformanceReport,
     PerformanceRow,
     PipelineReport,
@@ -42,12 +49,17 @@ from g1crm.modules.reporting.service.dtos import (
     ratio,
 )
 from g1crm.modules.reporting.service.ranges import resolve_range
-from g1crm.modules.sales.service import CountValue, OpportunityService
-from g1crm.modules.work.service import TaskService
+from g1crm.modules.sales.service import (
+    CountValue,
+    DealStatus,
+    OpportunityFilter,
+    OpportunityService,
+)
+from g1crm.modules.work.service import TaskFilter, TaskService, TaskStatus
 from g1crm.shared.clock import Clock
 from g1crm.shared.context import Permission, RequestContext, Role, UserStatus, ViewerScope
 from g1crm.shared.errors import ErrorDetail, NotFound, PermissionDenied
-from g1crm.shared.pagination import SortDirection, SortSpec
+from g1crm.shared.pagination import PageRequest, SortDirection, SortSpec
 from g1crm.shared.readonly import read_only
 from g1crm.shared.records import DateRange, UserRef
 
@@ -81,6 +93,8 @@ class ReportingServiceImpl:
     def __init__(
         self,
         leads: LeadService,
+        customers: CustomerService,
+        contacts: ContactService,
         opportunities: OpportunityService,
         tasks: TaskService,
         directory: UserDirectory,
@@ -88,11 +102,49 @@ class ReportingServiceImpl:
         clock: Clock,
     ) -> None:
         self._leads = leads
+        self._customers = customers
+        self._contacts = contacts
         self._opportunities = opportunities
         self._tasks = tasks
         self._directory = directory
         self._teams = teams
         self._clock = clock
+
+    @read_only
+    async def ownership_summary(self, ctx: RequestContext, user_id: UUID) -> OwnershipSummary:
+        ctx.require(Permission.ORG_ADMINISTER)
+        await self._directory.get_user(ctx, user_id)
+        owners, one, newest = frozenset({user_id}), PageRequest(page_size=1), SortSpec("created_at")
+        leads = await self._leads.list(
+            ctx,
+            LeadFilter(owner_ids=owners, statuses=frozenset(LeadStatus) - {LeadStatus.CONVERTED}),
+            one,
+            newest,
+        )
+        customers = await self._customers.list(ctx, CustomerFilter(owner_ids=owners), one, newest)
+        contacts = await self._contacts.list(ctx, ContactFilter(owner_ids=owners), one, newest)
+        opportunities = await self._opportunities.list(
+            ctx,
+            OpportunityFilter(owner_ids=owners, statuses=frozenset({DealStatus.OPEN})),
+            one,
+            newest,
+        )
+        tasks = await self._tasks.list(
+            ctx,
+            TaskFilter(
+                assignee_ids=owners,
+                statuses=frozenset({TaskStatus.PENDING, TaskStatus.IN_PROGRESS}),
+            ),
+            one,
+            newest,
+        )
+        return OwnershipSummary(
+            leads=leads.total_items,
+            customers=customers.total_items,
+            contacts=contacts.total_items,
+            open_opportunities=opportunities.total_items,
+            open_tasks=tasks.total_items,
+        )
 
     # ------------------------------------------------------------------ helpers
     def _range(

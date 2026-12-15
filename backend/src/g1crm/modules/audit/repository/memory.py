@@ -8,9 +8,10 @@ demo seeding, the demo reset and test fixtures.
 from collections.abc import Iterator
 from uuid import UUID
 
-from g1crm.modules.audit.domain.entries import AuditEntryView
+from g1crm.modules.audit.domain.entries import AuditEntryView, AuditQuery
 from g1crm.shared.context import ActorKind
 from g1crm.shared.db.scoped import ScopeViolation
+from g1crm.shared.pagination import PageRequest
 from g1crm.shared.records import RecordKey
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose
 
@@ -42,6 +43,17 @@ class AuditTable:
         ]
         entries.sort(key=lambda pair: (pair[1].occurred_at, pair[0]), reverse=True)
         return [e for _, e in entries]
+
+    async def search(
+        self, scope: OrgScope, query: AuditQuery, page: PageRequest, *, newest_first: bool
+    ) -> tuple[list[AuditEntryView], int]:
+        require_audit_read(scope)
+        found = sorted(
+            (e for e in self.rows(scope.organization_id) if query.matches(e)),
+            key=lambda e: (e.occurred_at, e.id),
+            reverse=newest_first,
+        )
+        return found[page.offset : page.offset + page.limit], len(found)
 
     def snapshot(self) -> list[tuple[UUID, AuditEntryView]]:
         return list(self._rows)

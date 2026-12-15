@@ -90,6 +90,93 @@ class Assignment(Input):
     expected_updated_at: datetime
 
 
+MAX_BULK_LEADS: Final = 100  # LEAD-15
+
+
+class BulkLeadAction(StrEnum):
+    ASSIGN = "assign"
+    CHANGE_STATUS = "change_status"
+
+
+class BulkLeadChange(Input):
+    """LEAD-API-09. ``owner_id: null`` unassigns (Org Admin only, D3-21), so for ``assign`` it
+    must be sent explicitly: leaving it out is never read as "unassign these leads"."""
+
+    action: BulkLeadAction
+    owner_id: UUID | None = None
+    status: LeadStatus | None = None
+    lost_reason: OptionalText500 = None
+
+    @model_validator(mode="after")
+    def _complete(self) -> "BulkLeadChange":
+        if self.action is BulkLeadAction.ASSIGN:
+            if "owner_id" not in self.model_fields_set:
+                raise ValueError("owner_id is required to assign leads.")
+            if self.status is not None or self.lost_reason is not None:
+                raise ValueError("status and lost_reason do not apply to an assignment.")
+        else:
+            if self.status is None:
+                raise ValueError("status is required to change the status.")
+            if self.owner_id is not None:
+                raise ValueError("owner_id does not apply to a status change.")
+        return self
+
+
+class BulkOutcome(StrEnum):
+    UPDATED = "updated"
+    FAILED = "failed"
+
+
+class BulkLeadResult(View):
+    lead_id: UUID
+    outcome: BulkOutcome
+    error_code: str | None = None
+
+
+class BulkResult(View):
+    """One result per requested lead, in request order."""
+
+    results: list[BulkLeadResult]
+    updated: int
+    failed: int
+
+
+class LinkedCustomerInput(View):
+    industry: str | None
+    company_size: CompanySize | None
+
+
+class LeadScoringInput(View):
+    """The FRD AI-03 lead fields (LLD 6.6.2). By construction there is no name, email, phone,
+    owner, creator or database ID."""
+
+    company_name: str | None
+    job_title: str | None
+    industry: str | None
+    company_size: CompanySize | None
+    source: LeadSource
+    estimated_budget: Money | None
+    requirements: str | None
+    timeline: LeadTimeline
+    decision_maker: DecisionMaker
+    status: LeadStatus
+    notes: str | None
+    linked_customer: LinkedCustomerInput | None
+    lead_age_days: int
+
+
+class LeadFollowUpInput(View):
+    """The FRD AI-22 lead fields (LLD 6.6.4): the first name, but no last name, email, phone
+    or owner."""
+
+    first_name: str
+    job_title: str | None
+    company_name: str | None
+    industry: str | None
+    requirements: str | None
+    status: LeadStatus
+
+
 class LeadDuplicateCheck(Input):
     email: OptionalEmail = None
     phone: OptionalPhone = None

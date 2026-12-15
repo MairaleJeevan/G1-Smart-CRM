@@ -15,3 +15,12 @@ class CustomerOwnerChanged(DomainEvent):
     previous_owner_id: UUID
     new_owner_id: UUID
     cascade: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ContactOwnerChanged(DomainEvent):
+    """Assignment, a CUST-07 cascade or a bulk reassignment (ORG-04)."""
+
+    contact_id: UUID
+    previous_owner_id: UUID
+    new_owner_id: UUID

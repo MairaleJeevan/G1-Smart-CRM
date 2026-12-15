@@ -122,8 +122,41 @@ def test_the_app_wires_one_event_bus() -> None:
     assert get_event_bus(cast(Any, _Request(app))) is app.state.event_bus
 
 
-def test_no_subscription_is_invented_before_the_modules_exist() -> None:
-    assert SUBSCRIPTIONS == ()
+def _described(subscription: Subscription) -> tuple[str, str, str]:
+    handler = cast(Any, subscription.handler)
+    module = handler.__module__.removeprefix("g1crm.modules.").removesuffix(".handlers")
+    return subscription.event_type.__name__, module, handler.__name__
+
+
+def test_subscriptions_are_exactly_those_of_the_modules_in_service() -> None:
+    """LLD 1.9. Work (RB-03), identity (F5), ai and dataio (F7) subscribe to nothing yet."""
+    assert [_described(s) for s in SUBSCRIPTIONS] == [
+        ("CustomerOwnerChanged", "customers", "move_contacts_with_customer"),
+        (
+            "CustomerOwnerChanged",
+            "sales",
+            "move_open_opportunities_with_customer",
+        ),
+        (
+            "UserRecordsReassignmentRequested",
+            "customers",
+            "reassign_user_records",
+        ),
+        (
+            "UserRecordsReassignmentRequested",
+            "leads",
+            "reassign_user_records",
+        ),
+        (
+            "UserRecordsReassignmentRequested",
+            "sales",
+            "reassign_user_records",
+        ),
+        ("LeadOwnerChanged", "notifications", "lead_assigned"),
+        ("CustomerOwnerChanged", "notifications", "customer_assigned"),
+        ("ContactOwnerChanged", "notifications", "contact_assigned"),
+        ("OpportunityOwnerChanged", "notifications", "opportunity_assigned"),
+    ]
 
 
 def test_build_event_bus_registers_each_subscription() -> None:

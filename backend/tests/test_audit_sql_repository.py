@@ -68,6 +68,8 @@ def test_rows_carry_the_lld_codes_and_map_back(action: AuditAction) -> None:
             "converted": "convert",
             "archived": "archive",
             "restored": "restore",
+            "deleted": "delete",
+            "settings_changed": "settings_change",
         }[action.value]
     )
     assert (row.record_type, row.actor_kind) == ("lead", "user")

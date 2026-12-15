@@ -20,7 +20,7 @@ from g1crm.modules.customers.service.dtos import (
     CustomerView,
     DuplicateCheck,
 )
-from g1crm.modules.customers.service.events import CustomerOwnerChanged
+from g1crm.modules.customers.service.events import ContactOwnerChanged, CustomerOwnerChanged
 from g1crm.modules.customers.service.interface import (
     ContactService,
     CustomerService,
@@ -35,6 +35,7 @@ __all__ = [
     "ContactAssign",
     "ContactCreate",
     "ContactFilter",
+    "ContactOwnerChanged",
     "ContactPoint",
     "ContactService",
     "ContactSummary",

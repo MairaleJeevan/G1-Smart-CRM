@@ -6,8 +6,12 @@ composition root: ``LeadDuplicatePort`` of customers (contact duplicate checks, 
 
 Additions to the LLD Protocol for the demo dashboard and reports: ``status_counts`` and
 ``metrics`` (the LLD lists ``metrics``; ``status_counts`` is a convenience over it).
+
+Not here: ``set_scoring_state`` and ``record_ai_score`` (AI-C9). They are the only AI write
+path of the LLD and need the security functions of revision 0012 (RB-05).
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -15,11 +19,15 @@ from uuid import UUID
 from g1crm.modules.audit.service import AuditEntryView
 from g1crm.modules.leads.domain.status import LeadStatus
 from g1crm.modules.leads.service.dtos import (
+    BulkLeadChange,
+    BulkResult,
     ConversionRequest,
     ConversionResult,
     LeadCreate,
     LeadFilter,
+    LeadFollowUpInput,
     LeadMetrics,
+    LeadScoringInput,
     LeadStatusCounts,
     LeadSummary,
     LeadUpdate,
@@ -29,10 +37,12 @@ from g1crm.shared.context import RequestContext
 from g1crm.shared.envelopes import Warning
 from g1crm.shared.pagination import Page, PageRequest, SortSpec
 from g1crm.shared.readonly import read_only
-from g1crm.shared.records import DateRange, RecordLink
+from g1crm.shared.records import DateRange, RecordLink, RecordRef
 
 type Warnings = list[Warning]
 type History = list[AuditEntryView]
+type LeadSummaries = list[LeadSummary]
+type LeadRefs = list[RecordRef]
 
 
 class LeadService(Protocol):
@@ -45,6 +55,29 @@ class LeadService(Protocol):
     async def list(
         self, ctx: RequestContext, filters: LeadFilter, page: PageRequest, sort: SortSpec
     ) -> Page[LeadSummary]: ...
+
+    @read_only
+    async def search(self, ctx: RequestContext, text: str, limit: int = 20) -> LeadSummaries:
+        """Visible leads that are not archived and match every word, newest first."""
+        ...
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, lead_id: UUID) -> RecordRef: ...
+
+    @read_only
+    async def find_by_converted_contact(self, ctx: RequestContext, contact_id: UUID) -> LeadRefs:
+        """The visible leads that were converted into this contact (CUST-03, LEAD-13)."""
+        ...
+
+    @read_only
+    async def get_scoring_input(self, ctx: RequestContext, lead_id: UUID) -> LeadScoringInput:
+        """FRD AI-03 fields only: no name, email or phone. Needs ``ai.score``."""
+        ...
+
+    @read_only
+    async def get_followup_input(self, ctx: RequestContext, lead_id: UUID) -> LeadFollowUpInput:
+        """FRD AI-22 fields only: first name, no email or phone. Needs ``ai.followup``."""
+        ...
 
     @read_only
     async def status_counts(self, ctx: RequestContext) -> LeadStatusCounts: ...
@@ -103,6 +136,21 @@ class LeadService(Protocol):
         lost_reason: str | None,
         expected_updated_at: datetime,
     ) -> LeadView: ...
+
+    async def bulk_update(
+        self, ctx: RequestContext, ids: Sequence[UUID], change: BulkLeadChange
+    ) -> BulkResult:
+        """LEAD-API-09 (LEAD-15): Org Admin and Manager, 1 to 100 different leads. A lead that
+        fails its own checks is skipped and reported. Whether a batch may partly succeed is
+        still an open Project Owner decision (D3-38); this is the behaviour the LLD specifies."""
+        ...
+
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        """ORG-04: Org Admin; the number of leads moved. Converted leads are read-only
+        (LEAD-14) and, like archived ones, keep their owner."""
+        ...
 
     async def convert(
         self, ctx: RequestContext, lead_id: UUID, data: ConversionRequest

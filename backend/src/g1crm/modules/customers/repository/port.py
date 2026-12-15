@@ -6,6 +6,7 @@
 - ``sql.py``: PostgreSQL over the ``customers`` and ``contacts`` tables (revision 0005).
 
 Every read or write on behalf of a user takes the caller's ``VisibilityScope`` first.
+``get(for_update=True)`` locks the row until commit and re-reads it (LLD 3.9.1).
 Duplicate checks take an ``OrgScope`` with ``OrgScopePurpose.DUPLICATE_CHECK`` (T-ARCH-08).
 
 Two operations read or write across the organization without record visibility and have
@@ -15,6 +16,7 @@ handler). The demo implements them; ``sql.py`` does not, until the Project Owner
 how they are scoped. Until then the PostgreSQL repositories cannot replace the demo ones.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -24,13 +26,22 @@ from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 
 class CustomerStore(Protocol):
-    async def get(self, scope: VisibilityScope, customer_id: UUID) -> CustomerRecord | None:
+    async def get(
+        self, scope: VisibilityScope, customer_id: UUID, *, for_update: bool = False
+    ) -> CustomerRecord | None:
         """The customer if it exists and is visible (archived included); otherwise None."""
         ...
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True
     ) -> list[CustomerRecord]: ...
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[CustomerRecord]:
+        """Lock the visible records among ``record_ids`` until commit, in ascending ID order,
+        and re-read them. The others are left out, whatever the reason (LLD 3.8.7)."""
+        ...
 
     async def find_duplicates(
         self,
@@ -57,11 +68,20 @@ class CustomerLookup(Protocol):
 
 
 class ContactStore(Protocol):
-    async def get(self, scope: VisibilityScope, contact_id: UUID) -> ContactRecord | None: ...
+    async def get(
+        self, scope: VisibilityScope, contact_id: UUID, *, for_update: bool = False
+    ) -> ContactRecord | None: ...
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True
     ) -> list[ContactRecord]: ...
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[ContactRecord]:
+        """Lock the visible records among ``record_ids`` until commit, in ascending ID order,
+        and re-read them. The others are left out, whatever the reason (LLD 3.8.7)."""
+        ...
 
     async def find_duplicates(
         self,

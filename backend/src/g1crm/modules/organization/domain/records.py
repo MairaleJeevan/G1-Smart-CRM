@@ -25,6 +25,9 @@ class OrganizationRecord:
     status_reason: str | None
     ai_monthly_token_limit: int
     updated_at: datetime
+    closure_requested_at: datetime | None = None
+    closure_requested_by: UUID | None = None
+    closure_due_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

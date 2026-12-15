@@ -49,6 +49,10 @@ class InMemoryTable[R: TenantRecord]:
         self._rows[key] = record
         return record
 
+    def remove(self, organization_id: UUID, record_id: UUID) -> None:
+        if self._rows.pop((organization_id, record_id), None) is None:
+            raise ScopeViolation("Only an existing record can be deleted.")
+
     def snapshot(self) -> dict[tuple[UUID, UUID], R]:
         return dict(self._rows)  # records are frozen: a shallow copy is a full snapshot
 

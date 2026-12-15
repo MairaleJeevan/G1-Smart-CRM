@@ -42,7 +42,7 @@ def test_unknown_audit_values_are_refused() -> None:
     with pytest.raises(UnmappedAuditValue):
         action_from_db("dropped")
     with pytest.raises(UnmappedAuditValue):
-        record_type_from_db("team")  # a database value with no shared RecordType yet
+        record_type_from_db("import")  # a database value with no shared RecordType yet
 
 
 @pytest.mark.parametrize("record_type", list(RecordType))

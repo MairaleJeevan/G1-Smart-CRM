@@ -8,7 +8,7 @@ The methods match ``port.LeadRepository`` (async). ``all_rows`` stays synchronou
 demo seeding and test fixtures only, never a service.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from uuid import UUID
 
 from g1crm.modules.leads.domain.records import LeadRecord
@@ -51,8 +51,16 @@ class InMemoryLeadRepository:
         record = self.table.get(scope.organization_id, lead_id)
         return record if record is not None and is_visible(scope, record) else None
 
-    async def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
+    async def get(
+        self, scope: VisibilityScope, lead_id: UUID, *, for_update: bool = False
+    ) -> LeadRecord | None:
         return self._get(scope, lead_id)
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[LeadRecord]:
+        found = (self._get(scope, record_id) for record_id in sorted(set(record_ids)))
+        return [record for record in found if record is not None]
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True

@@ -1,8 +1,8 @@
 """In-memory organization, user directory, teams and pipeline stages. **Demo only**.
 
-Read-only in the demo: user and team management needs authentication (invitations,
-sessions; FRD AUTH-09, ORG-02), which is blocked until F4b/F5. The async methods match
-``port.OrganizationRepository``.
+The async methods match ``port.OrganizationRepository``. Changes go through
+``memory_writes.py``; the demo has no route for them, because invitations and sessions
+(FRD AUTH-09, ORG-02) are blocked until F4b/F5.
 """
 
 from collections import Counter
@@ -43,6 +43,21 @@ class OrganizationTables:
         self.teams = InMemoryTable(teams)
         self.stages = InMemoryTable(stages)
         self.organizations = {o.id: o for o in organizations}
+
+    def snapshot(self) -> tuple[object, ...]:
+        return (
+            self.users.snapshot(),
+            self.teams.snapshot(),
+            self.stages.snapshot(),
+            dict(self.organizations),
+        )
+
+    def restore(self, snapshot: tuple[object, ...]) -> None:
+        users, teams, stages, organizations = snapshot
+        self.users.restore(users)  # type: ignore[arg-type]
+        self.teams.restore(teams)  # type: ignore[arg-type]
+        self.stages.restore(stages)  # type: ignore[arg-type]
+        self.organizations = dict(organizations)  # type: ignore[call-overload]
 
     def _visible_users(self, scope: OrgScope, visible: VisibilityScope) -> list[UserRecord]:
         require_organization_config(scope, visible)

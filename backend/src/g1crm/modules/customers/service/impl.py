@@ -40,7 +40,7 @@ from g1crm.modules.customers.service.dtos import (
     CustomerUpdate,
     CustomerView,
 )
-from g1crm.modules.customers.service.events import CustomerOwnerChanged
+from g1crm.modules.customers.service.events import ContactOwnerChanged, CustomerOwnerChanged
 from g1crm.modules.customers.service.interface import LeadDuplicatePort, OpenOpportunityPort
 from g1crm.modules.organization.service import UserDirectory, resolve_creation_owner
 from g1crm.shared.clock import Clock
@@ -71,7 +71,7 @@ from g1crm.shared.record_rules import (
     require_fresh,
     require_readable,
 )
-from g1crm.shared.records import RecordKey, RecordLink, RecordType, UserRef
+from g1crm.shared.records import RecordKey, RecordLink, RecordRef, RecordType, UserRef
 from g1crm.shared.search import matches_words
 from g1crm.shared.visibility import OrgScopePurpose, VisibilityPolicy, VisibilityScope
 
@@ -133,8 +133,12 @@ class CustomerServiceImpl:
         self._policy = policy or VisibilityPolicy()
 
     # ------------------------------------------------------------------ reads
-    async def _visible(self, ctx: RequestContext, customer_id: UUID) -> CustomerRecord:
-        record = await self._customers.get(self._policy.scope_for(ctx), customer_id)
+    async def _visible(
+        self, ctx: RequestContext, customer_id: UUID, *, lock: bool = False
+    ) -> CustomerRecord:
+        record = await self._customers.get(
+            self._policy.scope_for(ctx), customer_id, for_update=lock
+        )
         if record is None:
             raise NotFound(CUSTOMER_NOT_FOUND)
         require_readable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
@@ -172,6 +176,11 @@ class CustomerServiceImpl:
     @read_only
     async def get(self, ctx: RequestContext, customer_id: UUID) -> CustomerView:
         return await self._view(ctx, await self._visible(ctx, customer_id))
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, customer_id: UUID) -> RecordRef:
+        record = await self._visible(ctx, customer_id)
+        return RecordRef(record.id, record.owner_id, record.archived_at is not None)
 
     @read_only
     async def history(self, ctx: RequestContext, customer_id: UUID) -> History:
@@ -331,7 +340,7 @@ class CustomerServiceImpl:
         expected_updated_at: datetime,
     ) -> tuple[CustomerView, Warnings]:
         scope = self._policy.scope_for(ctx)
-        record = await self._visible(ctx, customer_id)
+        record = await self._visible(ctx, customer_id, lock=True)
         require_changeable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -357,23 +366,32 @@ class CustomerServiceImpl:
     async def assign(
         self, ctx: RequestContext, customer_id: UUID, data: CustomerAssign
     ) -> CustomerView:
-        scope = self._policy.scope_for(ctx)
         record = await self._visible(ctx, customer_id)
         require_changeable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
         _require_reassign(ctx)
         require_fresh(record.updated_at, data.expected_updated_at)
         await self._directory.assert_can_assign_to(ctx, data.owner_id)
+        # Users are locked before records (LLD 3.9.1), so the record is validated again here.
+        record = await self._visible(ctx, customer_id, lock=True)
+        require_changeable(ctx, record.archived_at, CUSTOMER_NOT_FOUND)
+        require_fresh(record.updated_at, data.expected_updated_at)
         if data.owner_id == record.owner_id:
             return await self._view(ctx, record)
-        changed = dataclasses.replace(record, owner_id=data.owner_id, updated_at=self._clock.now())
-        await self._customers.save(scope, changed)
-        names = await self._directory.names(ctx, frozenset({record.owner_id, data.owner_id}))
+        changed = await self._set_owner(ctx, record, data.owner_id, cascade=data.reassign_linked)
+        return await self._view(ctx, changed)
+
+    async def _set_owner(
+        self, ctx: RequestContext, record: CustomerRecord, owner_id: UUID, *, cascade: bool
+    ) -> CustomerRecord:
+        changed = dataclasses.replace(record, owner_id=owner_id, updated_at=self._clock.now())
+        await self._customers.save(self._policy.scope_for(ctx), changed)
+        names = await self._directory.names(ctx, frozenset({record.owner_id, owner_id}))
         await self._audit.record(
             ctx,
             AuditEntryCreate(
                 RecordKey(RecordType.CUSTOMER, record.id),
                 AuditAction.ASSIGNED,
-                diff({"owner": names[record.owner_id]}, {"owner": names[data.owner_id]}),
+                diff({"owner": names[record.owner_id]}, {"owner": names[owner_id]}),
             ),
         )
         await self._events.publish(
@@ -384,17 +402,32 @@ class CustomerServiceImpl:
                 actor_user_id=ctx.user_id,
                 customer_id=record.id,
                 previous_owner_id=record.owner_id,
-                new_owner_id=data.owner_id,
-                cascade=data.reassign_linked,
+                new_owner_id=owner_id,
+                cascade=cascade,
             ),
         )
-        return await self._view(ctx, changed)
+        return changed
+
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        """ORG-04 handler step. No cascade: contacts and opportunities move by themselves,
+        when the Org Admin asked for them."""
+        ctx.require(Permission.ORG_ADMINISTER)
+        scope = self._policy.scope_for(ctx)
+        owned = [r.id for r in await self._customers.visible(scope) if r.owner_id == from_user_id]
+        moved = 0
+        for record in await self._customers.lock_many(scope, owned):
+            if record.owner_id == from_user_id and record.archived_at is None:
+                await self._set_owner(ctx, record, to_user_id, cascade=False)
+                moved += 1
+        return moved
 
     async def _set_archived(
         self, ctx: RequestContext, customer_id: UUID, *, archive: bool
     ) -> CustomerView:
         scope = self._policy.scope_for(ctx)
-        record = await self._customers.get(scope, customer_id)
+        record = await self._customers.get(scope, customer_id, for_update=True)
         if record is None:
             raise NotFound(CUSTOMER_NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)
@@ -434,9 +467,11 @@ class ContactServiceImpl:
         audit: AuditService,
         leads: LeadDuplicatePort,
         opportunities: OpenOpportunityPort,
+        events: EventPublisher,
         clock: Clock,
         policy: VisibilityPolicy | None = None,
     ) -> None:
+        self._events = events
         self._contacts = contacts
         self._customers = customers
         self._customer_service = customer_service
@@ -448,8 +483,10 @@ class ContactServiceImpl:
         self._policy = policy or VisibilityPolicy()
 
     # ------------------------------------------------------------------ reads
-    async def _visible(self, ctx: RequestContext, contact_id: UUID) -> ContactRecord:
-        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id)
+    async def _visible(
+        self, ctx: RequestContext, contact_id: UUID, *, lock: bool = False
+    ) -> ContactRecord:
+        record = await self._contacts.get(self._policy.scope_for(ctx), contact_id, for_update=lock)
         if record is None:
             raise NotFound(CONTACT_NOT_FOUND)
         require_readable(ctx, record.archived_at, CONTACT_NOT_FOUND)
@@ -485,6 +522,11 @@ class ContactServiceImpl:
     @read_only
     async def get(self, ctx: RequestContext, contact_id: UUID) -> ContactView:
         return await self._view(ctx, await self._visible(ctx, contact_id))
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, contact_id: UUID) -> RecordRef:
+        record = await self._visible(ctx, contact_id)
+        return RecordRef(record.id, record.owner_id, record.archived_at is not None)
 
     @read_only
     async def history(self, ctx: RequestContext, contact_id: UUID) -> History:
@@ -656,7 +698,7 @@ class ContactServiceImpl:
         expected_updated_at: datetime,
     ) -> tuple[ContactView, Warnings]:
         scope = self._policy.scope_for(ctx)
-        record = await self._visible(ctx, contact_id)
+        record = await self._visible(ctx, contact_id, lock=True)
         require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
         require_edit(ctx, record.owner_id)
         require_fresh(record.updated_at, expected_updated_at)
@@ -699,32 +741,72 @@ class ContactServiceImpl:
     async def assign(
         self, ctx: RequestContext, contact_id: UUID, data: ContactAssign
     ) -> ContactView:
-        scope = self._policy.scope_for(ctx)
         record = await self._visible(ctx, contact_id)
         require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
         _require_reassign(ctx)
         require_fresh(record.updated_at, data.expected_updated_at)
         await self._directory.assert_can_assign_to(ctx, data.owner_id)
+        # Users are locked before records (LLD 3.9.1), so the record is validated again here.
+        record = await self._visible(ctx, contact_id, lock=True)
+        require_changeable(ctx, record.archived_at, CONTACT_NOT_FOUND)
+        require_fresh(record.updated_at, data.expected_updated_at)
         if data.owner_id == record.owner_id:
             return await self._view(ctx, record)
-        changed = dataclasses.replace(record, owner_id=data.owner_id, updated_at=self._clock.now())
-        await self._contacts.save(scope, changed)
-        names = await self._directory.names(ctx, frozenset({record.owner_id, data.owner_id}))
+        changed = await self._set_owner(ctx, record, data.owner_id)
+        return await self._view(ctx, changed)
+
+    async def _owner_changed(
+        self, ctx: RequestContext, record: ContactRecord, owner_id: UUID, at: datetime
+    ) -> None:
+        """Audit and publish a change of owner that is already saved."""
+        names = await self._directory.names(ctx, frozenset({record.owner_id, owner_id}))
         await self._audit.record(
             ctx,
             AuditEntryCreate(
                 RecordKey(RecordType.CONTACT, record.id),
                 AuditAction.ASSIGNED,
-                diff({"owner": names[record.owner_id]}, {"owner": names[data.owner_id]}),
+                diff({"owner": names[record.owner_id]}, {"owner": names[owner_id]}),
             ),
         )
-        return await self._view(ctx, changed)
+        await self._events.publish(
+            ctx,
+            ContactOwnerChanged(
+                organization_id=ctx.organization_id,
+                occurred_at=at,
+                actor_user_id=ctx.user_id,
+                contact_id=record.id,
+                previous_owner_id=record.owner_id,
+                new_owner_id=owner_id,
+            ),
+        )
+
+    async def _set_owner(
+        self, ctx: RequestContext, record: ContactRecord, owner_id: UUID
+    ) -> ContactRecord:
+        changed = dataclasses.replace(record, owner_id=owner_id, updated_at=self._clock.now())
+        await self._contacts.save(self._policy.scope_for(ctx), changed)
+        await self._owner_changed(ctx, record, owner_id, changed.updated_at)
+        return changed
+
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        """ORG-04 handler step: the user's contacts that are not archived."""
+        ctx.require(Permission.ORG_ADMINISTER)
+        scope = self._policy.scope_for(ctx)
+        owned = [r.id for r in await self._contacts.visible(scope) if r.owner_id == from_user_id]
+        moved = 0
+        for record in await self._contacts.lock_many(scope, owned):
+            if record.owner_id == from_user_id and record.archived_at is None:
+                await self._set_owner(ctx, record, to_user_id)
+                moved += 1
+        return moved
 
     async def _set_archived(
         self, ctx: RequestContext, contact_id: UUID, *, archive: bool
     ) -> ContactView:
         scope = self._policy.scope_for(ctx)
-        record = await self._contacts.get(scope, contact_id)
+        record = await self._contacts.get(scope, contact_id, for_update=True)
         if record is None:
             raise NotFound(CONTACT_NOT_FOUND)
         require_archive_change(ctx, record.archived_at, archive=archive)
@@ -761,17 +843,9 @@ class ContactServiceImpl:
         """CUST-07 handler step: only contacts that had the previous owner move."""
         moved = 0
         now = self._clock.now()
-        names = await self._directory.names(ctx, frozenset({previous_owner_id, new_owner_id}))
         for record in await self._contacts.reassign_owner(
             ctx.organization_id, customer_id, previous_owner_id, new_owner_id, now
         ):
-            await self._audit.record(
-                ctx,
-                AuditEntryCreate(
-                    RecordKey(RecordType.CONTACT, record.id),
-                    AuditAction.ASSIGNED,
-                    diff({"owner": names[previous_owner_id]}, {"owner": names[new_owner_id]}),
-                ),
-            )
+            await self._owner_changed(ctx, record, new_owner_id, now)
             moved += 1
         return moved

@@ -23,6 +23,7 @@ over the ``leads`` table:
 Row-level security filters every statement again in the database (HLD 6.1).
 """
 
+from collections.abc import Sequence
 from typing import Any, ClassVar, Final
 from uuid import UUID
 
@@ -198,9 +199,17 @@ class SqlLeadRepository:
         self._org_rows = _LeadOrgRows(session)
         self._session = session
 
-    async def get(self, scope: VisibilityScope, lead_id: UUID) -> LeadRecord | None:
-        row = await self._rows.get(scope, lead_id, include_archived=True)
+    async def get(
+        self, scope: VisibilityScope, lead_id: UUID, *, for_update: bool = False
+    ) -> LeadRecord | None:
+        row = await self._rows.get(scope, lead_id, include_archived=True, for_update=for_update)
         return lead_record(row) if row is not None else None
+
+    async def lock_many(
+        self, scope: VisibilityScope, record_ids: Sequence[UUID]
+    ) -> list[LeadRecord]:
+        rows = await self._rows.lock_many(scope, record_ids, include_archived=True)
+        return [lead_record(row) for row in rows]
 
     async def visible(
         self, scope: VisibilityScope, *, include_archived: bool = True

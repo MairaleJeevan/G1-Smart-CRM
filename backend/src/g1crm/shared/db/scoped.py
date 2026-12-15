@@ -149,13 +149,44 @@ class ScopedRepository[ModelT: TenantMixin]:
         return statement.where(visibility_condition(model, self.rule, scope))
 
     async def get(
-        self, scope: VisibilityScope, id: UUID, *, include_archived: bool = False
+        self,
+        scope: VisibilityScope,
+        id: UUID,
+        *,
+        include_archived: bool = False,
+        for_update: bool = False,
     ) -> ModelT | None:
+        """``for_update`` locks the row until commit and re-reads it (LLD 3.9.1)."""
         statement = self._select(scope, include_archived=include_archived).where(
             self.model.id == id
         )
+        if for_update:
+            statement = await self._locking(statement)
         result = await self._session.execute(statement)
         return result.scalar_one_or_none()
+
+    async def _locking(self, statement: Select[tuple[ModelT]]) -> Select[tuple[ModelT]]:
+        """``FOR UPDATE`` over the newest row versions. Pending changes are sent first, so
+        the re-read cannot overwrite them."""
+        await self._session.flush()
+        return statement.with_for_update().execution_options(populate_existing=True)
+
+    async def lock_many(
+        self, scope: VisibilityScope, ids: Sequence[UUID], *, include_archived: bool = False
+    ) -> list[ModelT]:
+        """Lock the visible rows among ``ids`` in one statement, in ascending ID order. A row
+        that left the scope while this waited is not locked and not returned (LLD 3.8.7)."""
+        wanted = sorted(set(ids))
+        if not wanted:
+            self._check_scope(scope)
+            return []
+        statement = await self._locking(
+            self._select(scope, include_archived=include_archived)
+            .where(self.model.id.in_(wanted))
+            .order_by(self.model.id)
+        )
+        result = await self._session.execute(statement)
+        return list(result.scalars().all())
 
     async def get_many(self, scope: VisibilityScope, ids: Sequence[UUID]) -> list[ModelT]:
         wanted = sorted(set(ids))

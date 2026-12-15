@@ -10,7 +10,7 @@ offline AI evaluation fixtures only.
 """
 
 import dataclasses
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -52,8 +52,14 @@ class _ScopedTable[R: OwnedRecord]:
         record = self.table.get(scope.organization_id, record_id)
         return record if record is not None and owned_visible(scope, record) else None
 
-    async def get(self, scope: VisibilityScope, record_id: UUID) -> R | None:
+    async def get(
+        self, scope: VisibilityScope, record_id: UUID, *, for_update: bool = False
+    ) -> R | None:
         return self._get(scope, record_id)
+
+    async def lock_many(self, scope: VisibilityScope, record_ids: Sequence[UUID]) -> list[R]:
+        found = (self._get(scope, record_id) for record_id in sorted(set(record_ids)))
+        return [record for record in found if record is not None]
 
     async def visible(self, scope: VisibilityScope, *, include_archived: bool = True) -> list[R]:
         return [

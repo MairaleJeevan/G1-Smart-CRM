@@ -25,7 +25,7 @@ from g1crm.modules.sales.service.dtos import (
 from g1crm.shared.context import RequestContext
 from g1crm.shared.pagination import Page, PageRequest, SortSpec
 from g1crm.shared.readonly import read_only
-from g1crm.shared.records import DateRange, RecordLink
+from g1crm.shared.records import DateRange, RecordLink, RecordRef
 
 
 class LeadReferencePort(Protocol):
@@ -43,6 +43,9 @@ class LeadReferencePort(Protocol):
 class OpportunityService(Protocol):
     @read_only
     async def get(self, ctx: RequestContext, opportunity_id: UUID) -> OpportunityView: ...
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, opportunity_id: UUID) -> RecordRef: ...
 
     @read_only
     async def list(
@@ -117,6 +120,20 @@ class OpportunityService(Protocol):
     async def archive(self, ctx: RequestContext, opportunity_id: UUID) -> OpportunityView: ...
 
     async def restore(self, ctx: RequestContext, opportunity_id: UUID) -> OpportunityView: ...
+
+    async def remove_stage(
+        self, ctx: RequestContext, stage_id: UUID, move_to_stage_id: UUID | None = None
+    ) -> None:
+        """STG-API-05 (OPP-03): Org Admin. Moves every opportunity of the stage, archived ones
+        included, to another Open stage (D3-19) and removes the stage."""
+        ...
+
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        """ORG-04: Org Admin; the number of open, not archived opportunities moved. Closed ones
+        stay with the user they were won or lost by (FRD D2)."""
+        ...
 
     async def reassign_open_for_customer(
         self,

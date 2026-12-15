@@ -50,6 +50,9 @@ def organization_record(row: Organization) -> OrganizationRecord:
         status_reason=row.status_reason,
         ai_monthly_token_limit=row.ai_monthly_token_limit,
         updated_at=row.updated_at,
+        closure_requested_at=row.closure_requested_at,
+        closure_requested_by=row.closure_requested_by,
+        closure_due_at=row.closure_due_at,
     )
 
 

@@ -4,6 +4,7 @@ from g1crm.modules.audit.service.dtos import (
     AuditAction,
     AuditEntryCreate,
     AuditEntryView,
+    AuditFilter,
     FieldChange,
     diff,
 )
@@ -13,6 +14,7 @@ __all__ = [
     "AuditAction",
     "AuditEntryCreate",
     "AuditEntryView",
+    "AuditFilter",
     "AuditService",
     "FieldChange",
     "diff",

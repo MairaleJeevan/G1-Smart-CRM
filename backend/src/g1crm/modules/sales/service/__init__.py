@@ -19,6 +19,7 @@ from g1crm.modules.sales.service.dtos import (
     SalesMetrics,
     StageMove,
 )
+from g1crm.modules.sales.service.events import OpportunityOwnerChanged
 from g1crm.modules.sales.service.interface import LeadReferencePort, OpportunityService
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "OpportunityAssign",
     "OpportunityCreate",
     "OpportunityFilter",
+    "OpportunityOwnerChanged",
     "OpportunityService",
     "OpportunitySummary",
     "OpportunityUpdate",

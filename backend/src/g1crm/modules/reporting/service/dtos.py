@@ -134,6 +134,17 @@ class PerformanceRow(View):
     tasks_on_time_ratio: float | None
 
 
+class OwnershipSummary(View):
+    """USR-API-10 (ORG-04): what an Org Admin would reassign. Archived records and converted
+    leads are not counted: they keep their owner."""
+
+    leads: int
+    customers: int
+    contacts: int
+    open_opportunities: int
+    open_tasks: int
+
+
 class TeamRow(View):
     team_id: str
     team_name: str

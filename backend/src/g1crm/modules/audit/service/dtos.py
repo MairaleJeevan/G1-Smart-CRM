@@ -4,8 +4,16 @@ from g1crm.modules.audit.domain.entries import (
     AuditAction,
     AuditEntryCreate,
     AuditEntryView,
+    AuditFilter,
     FieldChange,
     diff,
 )
 
-__all__ = ["AuditAction", "AuditEntryCreate", "AuditEntryView", "FieldChange", "diff"]
+__all__ = [
+    "AuditAction",
+    "AuditEntryCreate",
+    "AuditEntryView",
+    "AuditFilter",
+    "FieldChange",
+    "diff",
+]

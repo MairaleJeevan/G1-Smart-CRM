@@ -35,7 +35,7 @@ from g1crm.shared.context import (
     UserStatus,
     ViewerScope,
 )
-from g1crm.shared.errors import NotFound, PermissionDenied
+from g1crm.shared.errors import NotFound, PermissionDenied, ValidationFailed
 from tests.factories import system_context, user_context
 from tests.support.fake_session import FakeSession
 
@@ -295,9 +295,15 @@ async def test_assignable_users_are_active_owners_in_scope() -> None:
     assert await ids(EXEC_CTX) == {EXEC}
     with pytest.raises(PermissionDenied):
         await ids(VIEWER_ORG_CTX)
-    for target in (LEFT, WEST_EXEC, FOREIGN):
+    for target in (WEST_EXEC, FOREIGN):
         with pytest.raises(NotFound):
             await directory.assert_can_assign_to(MANAGER_CTX, target)
+    # LLD 3.8.7: a user in scope who is not active is named as such (422), not hidden.
+    with pytest.raises(ValidationFailed) as error:
+        await directory.assert_can_assign_to(MANAGER_CTX, LEFT)
+    assert [(d.field, d.code) for d in error.value.details] == [
+        ("body.owner_id", "user_not_active")
+    ]
 
 
 @pytest.mark.asyncio

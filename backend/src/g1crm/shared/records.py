@@ -15,15 +15,19 @@ from pydantic import BaseModel, ConfigDict
 
 
 class RecordType(StrEnum):
-    """Audited CRM records (LLD 2.3.11 ``record_type``). The first four are the records a
-    task or an activity can relate to (LLD 2.3.6, ``RELATED_TYPES``); tasks are audited for
-    their status changes (TASK-05)."""
+    """Audited records (LLD 2.3.9 ``record_type``). The first four are the records a task or
+    an activity can relate to (LLD 2.3.6, ``RELATED_TYPES``); tasks are audited for their
+    status changes (TASK-05); the last four for Org Admin changes (AUD-01)."""
 
     LEAD = "lead"
     CONTACT = "contact"
     CUSTOMER = "customer"
     OPPORTUNITY = "opportunity"
     TASK = "task"
+    USER = "user"
+    TEAM = "team"
+    PIPELINE_STAGE = "pipeline_stage"
+    ORGANIZATION = "organization"
 
 
 RELATED_TYPES: Final = frozenset(
@@ -54,6 +58,15 @@ class RecordLink(BaseModel):
 class RecordKey:
     type: RecordType
     id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class RecordRef:
+    """A visible record without its personal data (LLD 1.8.3 ``get_ref``)."""
+
+    id: UUID
+    owner_id: UUID | None
+    archived: bool
 
 
 @dataclass(frozen=True, slots=True)

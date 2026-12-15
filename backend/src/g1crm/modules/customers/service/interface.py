@@ -30,14 +30,15 @@ from g1crm.modules.customers.service.dtos import (
     CustomerUpdate,
     CustomerView,
 )
-from g1crm.modules.customers.service.events import CustomerOwnerChanged
+from g1crm.modules.customers.service.events import ContactOwnerChanged, CustomerOwnerChanged
 from g1crm.shared.context import RequestContext
 from g1crm.shared.envelopes import DuplicateMatch, Warning
 from g1crm.shared.pagination import Page, PageRequest, SortSpec
 from g1crm.shared.readonly import read_only
-from g1crm.shared.records import RecordLink
+from g1crm.shared.records import RecordLink, RecordRef
 
 __all__ = [
+    "ContactOwnerChanged",
     "ContactService",
     "CustomerOwnerChanged",
     "CustomerService",
@@ -73,6 +74,9 @@ class LeadDuplicatePort(Protocol):
 class CustomerService(Protocol):
     @read_only
     async def get(self, ctx: RequestContext, customer_id: UUID) -> CustomerView: ...
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, customer_id: UUID) -> RecordRef: ...
 
     @read_only
     async def history(self, ctx: RequestContext, customer_id: UUID) -> History:
@@ -134,10 +138,19 @@ class CustomerService(Protocol):
 
     async def restore(self, ctx: RequestContext, customer_id: UUID) -> CustomerView: ...
 
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        """ORG-04: Org Admin; the number of records moved. Called by the event handler."""
+        ...
+
 
 class ContactService(Protocol):
     @read_only
     async def get(self, ctx: RequestContext, contact_id: UUID) -> ContactView: ...
+
+    @read_only
+    async def get_ref(self, ctx: RequestContext, contact_id: UUID) -> RecordRef: ...
 
     @read_only
     async def history(self, ctx: RequestContext, contact_id: UUID) -> History: ...
@@ -194,6 +207,12 @@ class ContactService(Protocol):
     async def archive(self, ctx: RequestContext, contact_id: UUID) -> ContactView: ...
 
     async def restore(self, ctx: RequestContext, contact_id: UUID) -> ContactView: ...
+
+    async def reassign_owned(
+        self, ctx: RequestContext, from_user_id: UUID, to_user_id: UUID
+    ) -> int:
+        """ORG-04: Org Admin; the number of records moved. Called by the event handler."""
+        ...
 
     async def reassign_for_customer(
         self,

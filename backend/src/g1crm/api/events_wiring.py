@@ -9,6 +9,7 @@ Rows are added here as the modules arrive (F6). The planned subscriptions of LLD
 - ``LeadOwnerChanged``, ``CustomerOwnerChanged``, ``ContactOwnerChanged``,
   ``OpportunityOwnerChanged`` (leads, customers, sales) → work: update
   ``related_owner_id``; notifications: assignment.
+- ``UserRecordsReassignmentRequested`` (organization) → leads, customers, sales, work (ORG-04).
 - ``CustomerOwnerChanged`` with cascade (customers) → customers: contacts; sales: open
   opportunities (CUST-07).
 - ``TaskAssigned``, ``TaskOverdue`` (work) → notifications.
@@ -19,13 +20,22 @@ Rows are added here as the modules arrive (F6). The planned subscriptions of LLD
 - ``OrganizationClosureRequested`` (organization) → identity: end non-admin sessions;
   notifications.
 
-None of these events or handlers exists yet, so ``SUBSCRIPTIONS`` is empty. No handler is
+``SUBSCRIPTIONS`` holds the rows whose publisher **and** handler exist (F6 Part 1). The others
+wait for their module: work (RB-03), ai and dataio jobs (F7), identity (F5). No handler is
 invented here.
 """
 
 from dataclasses import dataclass
 from typing import Any
 
+from g1crm.modules.customers import handlers as customers
+from g1crm.modules.customers.service import ContactOwnerChanged, CustomerOwnerChanged
+from g1crm.modules.leads import handlers as leads
+from g1crm.modules.leads.service import LeadOwnerChanged
+from g1crm.modules.notifications import handlers as notifications
+from g1crm.modules.organization.service import UserRecordsReassignmentRequested
+from g1crm.modules.sales import handlers as sales
+from g1crm.modules.sales.service import OpportunityOwnerChanged
 from g1crm.shared.events import DomainEvent, EventBus, EventHandler
 
 
@@ -35,7 +45,20 @@ class Subscription:
     handler: EventHandler[Any]
 
 
-SUBSCRIPTIONS: tuple[Subscription, ...] = ()
+SUBSCRIPTIONS: tuple[Subscription, ...] = (
+    # CUST-07: the customer's contacts and open opportunities follow it.
+    Subscription(CustomerOwnerChanged, customers.move_contacts_with_customer),
+    Subscription(CustomerOwnerChanged, sales.move_open_opportunities_with_customer),
+    # ORG-04: each module moves its own records, one table at a time (LLD 3.9.1).
+    Subscription(UserRecordsReassignmentRequested, customers.reassign_user_records),
+    Subscription(UserRecordsReassignmentRequested, leads.reassign_user_records),
+    Subscription(UserRecordsReassignmentRequested, sales.reassign_user_records),
+    # NOTIF-02: "assigned to you by someone else".
+    Subscription(LeadOwnerChanged, notifications.lead_assigned),
+    Subscription(CustomerOwnerChanged, notifications.customer_assigned),
+    Subscription(ContactOwnerChanged, notifications.contact_assigned),
+    Subscription(OpportunityOwnerChanged, notifications.opportunity_assigned),
+)
 
 
 def build_event_bus(subscriptions: tuple[Subscription, ...] = SUBSCRIPTIONS) -> EventBus:
