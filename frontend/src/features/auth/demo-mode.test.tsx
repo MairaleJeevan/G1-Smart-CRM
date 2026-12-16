@@ -1,5 +1,5 @@
 /** Demo mode (the default): no sign-in, the shell's demo badge, breadcrumbs, account pages. */
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { LEAD, fakeCrm } from '@/test/fake-crm'
@@ -47,6 +47,15 @@ describe('demo mode', () => {
     renderApp('/profile', fakeCrm().handler)
     expect(await screen.findByRole('heading', { name: 'Your profile' })).toBeVisible()
     expect(screen.getByText(/no profile to edit/)).toBeVisible()
+  })
+
+  it('has no sign-out to finish: /sign-out opens the workspace', async () => {
+    const api = fakeCrm()
+    const { router } = renderApp('/sign-out', api.handler)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/dashboard')
+    })
+    expect(api.calls.some((c) => c.path.startsWith('/auth/'))).toBe(false)
   })
 
   it('never sends a login from the demo', async () => {

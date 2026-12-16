@@ -6,7 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { createAuthApi, createSessionClient, type AuthApi, type SessionEvent } from './api'
+import {
+  createAuthApi,
+  createSessionClient,
+  LOGOUT_TIMEOUT_MS,
+  type AuthApi,
+  type SessionEvent,
+} from './api'
 import { createSessionStore, type SessionStore } from './session-store'
 import {
   createTabSync,
@@ -51,6 +57,8 @@ function browser() {
   let cookie = 1
   let principal = ME
   const refreshCalls: string[] = []
+  /** The answers to the next sign-outs; afterwards 204. */
+  const logoutAnswers: ((init: RequestInit) => Response | Promise<Response>)[] = []
 
   function environment(): TabSyncEnvironment {
     let deliver: ((event: MessageEvent) => void) | null = null
@@ -96,6 +104,10 @@ function browser() {
     }
     if (path === '/users/me') return Promise.resolve(ok(principal))
     if (path === '/organization') return Promise.resolve(ok(ORG))
+    if (path === '/auth/logout') {
+      const answer = logoutAnswers.shift()
+      return Promise.resolve(answer ? answer(init) : new Response(null, { status: 204 }))
+    }
     if (path === '/leads') {
       return Promise.resolve(
         headers.get('Authorization') === 'Bearer stale'
@@ -126,6 +138,7 @@ function browser() {
     posted,
     lockNames,
     refreshCalls,
+    logoutAnswers,
     fetchFn,
     calls: () => fetchFn.mock.calls,
     signInElsewhere(user: typeof ME) {
@@ -327,6 +340,41 @@ describe('changes of session in another tab', () => {
     expect(other.events).toEqual([{ type: 'signed-out' }])
   })
 
+  it('drops a refresh that was running when the user signed out', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    const statuses: string[] = []
+    a.store.subscribe((state) => statuses.push(state.status))
+    let answer: (response: Response) => void = () => undefined
+    b.fetchFn.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const running = a.api.refresh('reactive')
+    await vi.waitFor(() => {
+      expect(b.calls().at(-1)?.[0]).toBe('/api/v1/auth/refresh')
+    })
+
+    await a.api.logout().catch(() => undefined)
+    answer(ok({ access_token: 'late', expires_in: 900 }))
+
+    await expect(running).rejects.toThrow('changed')
+    expect(statuses).toEqual(['signing-out', 'anonymous'])
+    expect(a.store.accessToken()).toBeNull()
+  })
+
+  it('does not refresh for a late 401 while the user signs out', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    const before = b.refreshCalls.length
+
+    const leaving = a.api.logout().catch(() => undefined)
+    await expect(a.api.refreshAfterUnauthorized()).resolves.toBe('changed')
+    await leaving
+
+    expect(b.refreshCalls.length).toBe(before)
+    expect(a.store.getState().status).toBe('anonymous')
+  })
+
   it('never adopts a token from a message of an unknown version', async () => {
     const b = browser()
     const a = b.tab()
@@ -341,4 +389,367 @@ describe('changes of session in another tab', () => {
     expect(a.store.accessToken()).not.toBe('evil')
     expect(b.refreshCalls.length).toBe(before + 1) // it refreshed under the lock instead
   })
+})
+
+describe('a sign-out that fails', () => {
+  const never = () => new Promise<Response>(() => undefined)
+  const logouts = (b: ReturnType<typeof browser>) =>
+    b
+      .calls()
+      .filter(([url]) => url.endsWith('/auth/logout'))
+      .map(([, init]) => new Headers(init.headers).get('Authorization'))
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('is not reported as done, and drops the other tabs at once all the same', async () => {
+    const b = browser()
+    const a = b.tab()
+    const other = b.tab()
+    await a.api.restore()
+    await other.api.restore()
+    b.logoutAnswers.push(() => fail(503, 'unavailable'))
+
+    await expect(a.api.logout()).resolves.toBe(false)
+    expect(a.store.getState()).toMatchObject({ status: 'signout-unconfirmed', user: null })
+    expect(a.store.accessToken()).toBeNull()
+    expect(other.store.getState().status).toBe('anonymous')
+
+    await expect(a.api.retryLogout()).resolves.toBe(true)
+    expect(a.store.getState().status).toBe('anonymous')
+  })
+
+  it('refreshes first when the access token has expired (LLD 4.6.7)', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    const old = a.store.accessToken()
+    b.logoutAnswers.push(() => fail(401, 'authentication_required'))
+
+    await expect(a.api.logout()).resolves.toBe(true)
+
+    const sent = logouts(b)
+    expect(sent).toHaveLength(2)
+    expect(sent[0]).toBe(`Bearer ${old ?? ''}`)
+    expect(sent[1]).not.toBe(sent[0])
+    expect(a.store.accessToken()).toBeNull()
+  })
+
+  it('is done when the server also refuses the refresh cookie', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    b.logoutAnswers.push(() => {
+      b.fetchFn.mockImplementationOnce(() => Promise.resolve(fail(401, 'invalid_refresh')))
+      return fail(401, 'authentication_required')
+    })
+
+    await expect(a.api.logout()).resolves.toBe(true)
+    expect(a.store.getState().status).toBe('anonymous')
+  })
+
+  it('is not done when the refresh cookie could not be checked', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    b.logoutAnswers.push(() => {
+      b.fetchFn.mockImplementationOnce(() => Promise.resolve(fail(500, 'internal_error')))
+      return fail(401, 'authentication_required')
+    })
+
+    await expect(a.api.logout()).resolves.toBe(false)
+    expect(a.store.getState().status).toBe('signout-unconfirmed')
+  })
+
+  it('stops waiting for a server that never answers', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    vi.useFakeTimers()
+    b.logoutAnswers.push(never)
+
+    const leaving = a.api.logout()
+    await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS)
+
+    await expect(leaving).resolves.toBe(false)
+    expect(a.store.getState().status).toBe('signout-unconfirmed')
+  })
+
+  it('cannot end the session of a user who signs in meanwhile in another tab', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    let signal: AbortSignal | null | undefined
+    let answer: (response: Response) => void = () => undefined
+    b.logoutAnswers.push((init) => {
+      signal = init.signal
+      return new Promise((resolve) => (answer = resolve))
+    })
+    const leaving = a.api.logout()
+    b.signInElsewhere(OTHER)
+    b.posted.length = 0
+
+    await b.rawPost({
+      v: 1,
+      type: 'signed-in',
+      access_token: 'token-ravi',
+      expires_at: Date.now() + 900_000,
+      principal: 'user:u-ravi',
+    })
+    await vi.waitFor(() => {
+      expect(a.store.getState().user?.id).toBe('u-ravi')
+    })
+    answer(fail(401, 'authentication_required')) // late
+
+    await expect(leaving).resolves.toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(signal?.aborted).toBe(true)
+    expect(a.store.getState()).toMatchObject({ status: 'authenticated', user: { id: 'u-ravi' } })
+    expect(a.store.accessToken()).toBe('token-ravi')
+    expect(logouts(b)).toHaveLength(1) // not repeated with the new user's cookie
+    expect(b.posted).toEqual([])
+  })
+
+  it('is not undone or confirmed by messages of other tabs', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    b.logoutAnswers.push(() => fail(500, 'internal_error'))
+    await a.api.logout()
+    const refreshes = b.refreshCalls.length
+
+    await b.rawPost({ v: 1, type: 'signed-out' })
+    await b.rawPost({ v: 2, type: 'renamed' })
+
+    expect(a.store.getState().status).toBe('signout-unconfirmed')
+    expect(b.refreshCalls.length).toBe(refreshes)
+  })
+})
+
+describe('whose session a sign-out may end (LLD 7.8.7, D7-29 rule 3)', () => {
+  const count = (b: ReturnType<typeof browser>, path: string) =>
+    b.calls().filter(([url]) => url.endsWith(path)).length
+
+  /** Tab A's sign-out failed; then Ravi signed in elsewhere and the cookie is Ravi's. */
+  async function pendingWhileOtherSignsIn() {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    b.logoutAnswers.push(() => fail(503, 'unavailable'))
+    await expect(a.api.logout()).resolves.toBe(false)
+    b.signInElsewhere(OTHER)
+    b.posted.length = 0
+    return { a, b }
+  }
+
+  it('makes no call at all in a retry once this tab knows of the new user', async () => {
+    const { a, b } = await pendingWhileOtherSignsIn()
+    await b.rawPost({
+      v: 1,
+      type: 'signed-in',
+      access_token: 'token-ravi',
+      expires_at: Date.now() + 900_000,
+      principal: 'user:u-ravi',
+    })
+    await vi.waitFor(() => {
+      expect(a.store.getState().user?.id).toBe('u-ravi')
+    })
+    const refreshes = b.refreshCalls.length
+    const logouts = count(b, '/auth/logout')
+
+    await expect(a.api.retryLogout()).resolves.toBe(false)
+
+    expect(b.refreshCalls.length).toBe(refreshes)
+    expect(count(b, '/auth/logout')).toBe(logouts)
+    expect(a.store.accessToken()).toBe('token-ravi')
+  })
+
+  it.each([
+    [401, 'authentication_required'],
+    [403, 'csrf_failed'],
+  ])(
+    'never signs out the new user after a %i, even if the message was missed',
+    async (status, code) => {
+      const { a, b } = await pendingWhileOtherSignsIn()
+      b.logoutAnswers.push(() => fail(status, code))
+      const logouts = count(b, '/auth/logout')
+      const refreshes = b.refreshCalls.length
+
+      await expect(a.api.retryLogout()).resolves.toBe(false)
+      await vi.waitFor(() => {
+        expect(a.store.getState()).toMatchObject({
+          status: 'authenticated',
+          user: { id: 'u-ravi' },
+        })
+      })
+      expect(count(b, '/auth/logout')).toBe(logouts + 1) // the refused one, with Asha's token
+      expect(b.refreshCalls.length).toBe(refreshes + 1) // only to learn whose session it is
+      expect(b.posted).toEqual([]) // no tab is told to sign out
+      expect(a.store.getState()).toMatchObject({ status: 'authenticated', user: { id: 'u-ravi' } })
+      expect(a.events.at(-1)).toEqual({ type: 'switched', principalChanged: true })
+    },
+  )
+
+  it('signs nobody out when the owner of the session cannot be learned', async () => {
+    const { a, b } = await pendingWhileOtherSignsIn()
+    b.logoutAnswers.push(() => {
+      b.fetchFn
+        .mockImplementationOnce(() => Promise.resolve(ok({ access_token: 'x', expires_in: 900 })))
+        .mockImplementationOnce(() => Promise.resolve(fail(500, 'internal_error')))
+      return fail(403, 'csrf_failed')
+    })
+    const logouts = count(b, '/auth/logout')
+
+    await expect(a.api.retryLogout()).resolves.toBe(false)
+
+    expect(count(b, '/auth/logout')).toBe(logouts + 1)
+    expect(a.store.getState().status).toBe('signout-unconfirmed')
+  })
+
+  it('finishes the sign-out of the user who started it', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    b.logoutAnswers.push(
+      () => fail(503, 'unavailable'),
+      () => fail(403, 'csrf_failed'),
+    )
+    await a.api.logout()
+
+    await expect(a.api.retryLogout()).resolves.toBe(true)
+
+    expect(count(b, '/auth/logout')).toBe(3)
+    expect(a.store.getState().status).toBe('anonymous')
+  })
+
+  it('does not cut off a refresh when the time is up: that would spend the cookie', async () => {
+    const b = browser()
+    const a = b.tab()
+    await a.api.restore()
+    vi.useFakeTimers()
+    let signal: AbortSignal | null | undefined
+    b.logoutAnswers.push(() => {
+      b.fetchFn.mockImplementationOnce((_url, init) => {
+        signal = init.signal
+        return new Promise(() => undefined)
+      })
+      return fail(401, 'authentication_required')
+    })
+
+    const leaving = a.api.logout()
+    await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS)
+    await expect(leaving).resolves.toBe(false)
+    vi.useRealTimers()
+
+    expect(count(b, '/auth/refresh')).toBe(2)
+    expect(signal?.aborted ?? false).toBe(false)
+  })
+
+  it('after a reload, names the session and waits for a confirmation', async () => {
+    const b = browser()
+    const a = b.tab() // a new page load: nobody is remembered
+    a.store.signOutUnconfirmed()
+
+    await expect(a.api.retryLogout()).resolves.toBe(false)
+
+    expect(a.store.getState()).toMatchObject({
+      status: 'signout-unconfirmed',
+      user: null,
+      confirmSignOut: { id: 'u-asha' },
+    })
+    expect(a.store.accessToken()).toBeNull()
+    expect(count(b, '/auth/logout')).toBe(0)
+
+    // Ravi signs in elsewhere before the confirmation: still not signed out.
+    b.signInElsewhere(OTHER)
+    b.logoutAnswers.push(() => fail(403, 'csrf_failed'))
+    await expect(a.api.retryLogout()).resolves.toBe(false)
+    await vi.waitFor(() => {
+      expect(a.store.getState()).toMatchObject({ status: 'authenticated', user: { id: 'u-ravi' } })
+    })
+    expect(count(b, '/auth/logout')).toBe(1)
+  })
+})
+
+describe('a start-up check that is still running', () => {
+  /** Holds back one answer of the start-up check. */
+  async function restoring(heldPath: string) {
+    const b = browser()
+    const a = b.tab()
+    const real = b.fetchFn.getMockImplementation()
+    let release: () => void = () => undefined
+    let signal: AbortSignal | null | undefined
+    let held = false
+    b.fetchFn.mockImplementation((url, init) => {
+      if (held || !url.endsWith(heldPath) || !real) {
+        return real ? real(url, init) : Promise.reject(new Error('no fetch'))
+      }
+      held = true
+      signal = init.signal
+      return new Promise((resolve, reject) => {
+        release = () => {
+          real(url, init).then(resolve, reject)
+        }
+      })
+    })
+    const restore = a.api.restore()
+    await vi.waitFor(() => {
+      expect(held).toBe(true)
+    })
+    const statuses: string[] = []
+    a.store.subscribe((state) => statuses.push(state.status))
+    b.posted.length = 0
+    return {
+      a,
+      b,
+      restore,
+      statuses,
+      release: () => {
+        release()
+      },
+      signal: () => signal,
+    }
+  }
+
+  it.each(['/auth/refresh', '/users/me', '/organization'])(
+    'does not bring the user back after a sign-out (late %s)',
+    async (path) => {
+      const t = await restoring(path)
+
+      await t.b.rawPost({ v: 1, type: 'signed-out' })
+      t.release()
+
+      await expect(t.restore).resolves.toBe(false)
+      expect(t.statuses).toEqual(['anonymous'])
+      expect(t.a.store.accessToken()).toBeNull()
+      expect(t.b.posted).toEqual([]) // the token is not shared either
+    },
+  )
+
+  it.each([true, false])(
+    'neither replaces nor ends the session of a user who signed in (answered: %s)',
+    async (answered) => {
+      const t = await restoring('/auth/refresh')
+      t.b.fetchFn.mockImplementationOnce(() =>
+        Promise.resolve(
+          ok({ access_token: 'token-ravi', expires_in: 900, user: OTHER, organization: ORG }),
+        ),
+      )
+
+      await t.a.api.login('ravi@example.com', 'secret')
+      if (!answered) {
+        t.b.fetchFn.mockImplementation(() => Promise.resolve(fail(401, 'invalid_refresh')))
+      }
+      t.release()
+
+      await expect(t.restore).resolves.toBe(false)
+      expect(t.signal()?.aborted).toBe(true) // so its late cookie is not stored
+      expect(t.a.store.getState()).toMatchObject({
+        status: 'authenticated',
+        user: { id: 'u-ravi' },
+      })
+      expect(t.a.store.accessToken()).toBe('token-ravi')
+    },
+  )
 })

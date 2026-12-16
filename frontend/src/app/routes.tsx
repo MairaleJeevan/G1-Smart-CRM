@@ -3,7 +3,9 @@ import { Navigate, type RouteObject } from 'react-router'
 
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthRoot } from '@/features/auth/AuthRoot'
+import { SignOutPage } from '@/features/auth/pages/SignOutPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
+import { SIGN_OUT_PATH } from '@/features/auth/return-path'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RouteErrorPage } from '@/pages/RouteErrorPage'
 
@@ -155,6 +157,8 @@ export const ACCOUNT_PAGES: Readonly<Record<string, ReactNode>> = {
   '/accept-invitation': <AcceptInvitationPage />,
   '/confirm-email-change': <ConfirmEmailChangePage />,
   '/session-expired': <SessionExpiredPage />,
+  // Not its own chunk: it must open when the server cannot be reached.
+  [SIGN_OUT_PATH]: <SignOutPage />,
 }
 export const ACCOUNT_PATHS = Object.keys(ACCOUNT_PAGES)
 

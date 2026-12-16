@@ -10,16 +10,28 @@
  * - `expired`: the API refused the session (401); the user must sign in again;
  * - `switching`: another tab signed in or the principal changed (LLD 7.8.7). No token is
  *   handed out and the workspace is replaced by a neutral loading state until the new
- *   principal is known.
+ *   principal is known;
+ * - `signing-out`: this tab asked the API to end the session and waits for the answer;
+ * - `signout-unconfirmed`: the API did not confirm it, so the refresh cookie may still work.
+ *   Both hand out no token and hold no user.
  */
 import type { MeView, OrganizationSummary } from './schemas'
 
-export type SessionStatus = 'unknown' | 'anonymous' | 'authenticated' | 'expired' | 'switching'
+export type SessionStatus =
+  | 'unknown'
+  | 'anonymous'
+  | 'authenticated'
+  | 'expired'
+  | 'switching'
+  | 'signing-out'
+  | 'signout-unconfirmed'
 
 export interface SessionState {
   readonly status: SessionStatus
   readonly user: MeView | null
   readonly organization: OrganizationSummary | null
+  /** With `signout-unconfirmed` after a reload: whose session a retry would end. */
+  readonly confirmSignOut?: MeView
 }
 
 type Listener = (state: SessionState) => void
@@ -65,6 +77,19 @@ export function createSessionStore() {
     switching(): void {
       accessToken = null
       publish({ status: 'switching', user: null, organization: null })
+    },
+    signingOut(): void {
+      accessToken = null
+      publish({ status: 'signing-out', user: null, organization: null })
+    },
+    signOutUnconfirmed(confirmSignOut?: MeView): void {
+      accessToken = null
+      publish({
+        status: 'signout-unconfirmed',
+        user: null,
+        organization: null,
+        ...(confirmSignOut ? { confirmSignOut } : {}),
+      })
     },
     expired(): void {
       if (state.status !== 'authenticated') return

@@ -1,7 +1,7 @@
 import { LogOut, UserRound, UserRoundCog } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 
@@ -10,23 +10,9 @@ import { useAuth } from './auth-context'
 /** The signed-in user (MeView) and sign-out (AUTH-API-07). Session mode only. */
 export function UserMenu() {
   const { session, api } = useAuth()
-  const navigate = useNavigate()
-  const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const user = session.user
   if (!user) return null
-
-  async function signOut() {
-    setBusy(true)
-    try {
-      await api.logout()
-    } catch {
-      // The local session has ended in any case (api.logout clears it).
-    } finally {
-      setBusy(false)
-      await navigate('/login', { replace: true })
-    }
-  }
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -68,14 +54,10 @@ export function UserMenu() {
               Your profile
             </Link>
           </Button>
-          <Button
-            variant="outline"
-            className="mt-2 w-full"
-            disabled={busy}
-            onClick={() => void signOut()}
-          >
+          {/* The workspace closes at once; `/sign-out` reports what the server answers. */}
+          <Button variant="outline" className="mt-2 w-full" onClick={() => void api.logout()}>
             <LogOut aria-hidden="true" />
-            {busy ? 'Signing out…' : 'Sign out'}
+            Sign out
           </Button>
         </Popover.Content>
       </Popover.Portal>

@@ -21,7 +21,7 @@ const unreachable: FetchHandler = () => Promise.reject(new TypeError('Failed to 
 
 /**
  * Renders the real route table at `path` with a fresh query client (no retries, so error
- * states appear at once) and a fake global `fetch`. Returns the router and the fetch mock.
+ * states appear at once) and a fake global `fetch`. Returns the router, the fetch mock and the query client.
  */
 export function renderApp(path: string, handler: FetchHandler = unreachable) {
   const fetchMock = vi.fn((input: string, init?: RequestInit) =>
@@ -37,5 +37,5 @@ export function renderApp(path: string, handler: FetchHandler = unreachable) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return { router, fetchMock }
+  return { router, fetchMock, queryClient }
 }

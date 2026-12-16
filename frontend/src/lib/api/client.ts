@@ -48,6 +48,11 @@ export interface RequestOptions {
 export interface SessionHooks {
   /** The current access token, or `null` when there is none. Memory only. */
   readonly accessToken: () => string | null
+  /**
+   * Who is signed in now. A 401 for a request sent as someone else says nothing about the
+   * current session: it neither refreshes, repeats the request, nor ends that session.
+   */
+  readonly principal?: () => string | null
   /** Called with a 401 answer that a refresh did not cure (LLD 3.4, 7.8.4). */
   readonly onUnauthorized?: (error: ApiError) => void
   /** Called with every 403, so the session can refetch its permissions (LLD 7.9.2). */
@@ -190,17 +195,20 @@ export function createApiClient(
     options: RequestOptions,
     accept = 'application/json',
   ): Promise<Response> {
+    const sentAs = session?.principal?.()
+    const changed = () =>
+      new ApiError(
+        0,
+        CLIENT_ERROR_CODES.sessionChanged,
+        'The signed-in account changed in another tab.',
+      )
     let response = await attempt(path, options, accept)
+    if (response.status === 401 && session?.principal?.() !== sentAs) throw changed()
     if (response.status === 401 && session?.refresh && mayRefresh(path, options)) {
       const outcome = await session.refresh()
-      if (outcome === 'changed') {
-        throw new ApiError(
-          0,
-          CLIENT_ERROR_CODES.sessionChanged,
-          'The signed-in account changed in another tab.',
-        )
-      }
+      if (outcome === 'changed') throw changed()
       if (outcome === 'retry') response = await attempt(path, options, accept)
+      if (response.status === 401 && session.principal?.() !== sentAs) throw changed()
     }
     if (!response.ok) {
       const error = await toApiError(response)

@@ -12,6 +12,7 @@ import { z } from 'zod'
 
 import { createApiClient, type ApiClient } from '@/lib/api/client'
 import { API_BASE_PATH, type PageMeta } from '@/lib/api/contract'
+import { ApiError } from '@/lib/api/errors'
 
 import { csrfHeaders } from './csrf'
 import {
@@ -40,9 +41,12 @@ import {
 /** A proactive refresh starts this long before the access token expires. */
 export const REFRESH_MARGIN_SECONDS = 60
 
+/** Without an answer in this time, a sign-out counts as not confirmed. */
+export const LOGOUT_TIMEOUT_MS = 15_000
+
 /** What the provider must do when the session changes underneath the page (7.8.7). */
 export type SessionEvent =
-  /** Steps 2–4: cancel queries and clear the cache before anything else renders. */
+  /** Steps 2–4: the store has no user now, so the provider has cleared the query cache. */
   | { readonly type: 'switching' }
   /** Step 6: the new principal is known. Go home when it differs from the previous one. */
   | { readonly type: 'switched'; readonly principalChanged: boolean }
@@ -60,6 +64,7 @@ export function createSessionClient(
 ): ApiClient {
   return createApiClient(fetchFn, API_BASE_PATH, {
     accessToken: store.accessToken,
+    principal: () => store.getState().user?.id ?? null,
     onUnauthorized: () => {
       store.expired()
     },
@@ -67,6 +72,10 @@ export function createSessionClient(
     ...(onForbidden ? { onForbidden } : {}),
   })
 }
+
+/** The API refuses the credentials themselves (401, or 403 `csrf_failed`). */
+const isRefused = (error: unknown) =>
+  error instanceof ApiError && (error.status === 401 || error.status === 403)
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 
@@ -84,6 +93,12 @@ export function createAuthApi(
   let generation = 0
   let inflight: Promise<number> | null = null
   let lastReload = -Infinity
+  /** The access token of the session being signed out. Never handed to other requests. */
+  let leavingToken: string | null = null
+  /** Who started that sign-out: it may end only their session. Null after a reload. */
+  let leavingUser: MeView | null = null
+  /** Aborted when another user signs in, to cancel a sign-out or start-up check. */
+  let takeover = new AbortController()
   const listeners = new Set<(event: SessionEvent) => void>()
 
   const emit = (event: SessionEvent) => {
@@ -125,10 +140,11 @@ export function createAuthApi(
   }
 
   /** AUTH-API-06. Callers hold the refresh lock. */
-  const rotate = async () => {
+  const rotate = async (signal?: AbortSignal) => {
     const { data } = await client.request('/auth/refresh', refreshResultSchema, {
       method: 'POST',
       headers: csrfHeaders(),
+      ...(signal ? { signal } : {}),
     })
     return { token: data.access_token, expiresAt: now() + data.expires_in * 1000 }
   }
@@ -136,7 +152,106 @@ export function createAuthApi(
   function endSession(): void {
     generation += 1
     expiresAt = 0
+    leavingToken = null
+    leavingUser = null
     store.signedOut()
+  }
+
+  /** Another user is signing in: nothing still running may touch their cookies. */
+  function takeOver(): void {
+    takeover.abort()
+    takeover = new AbortController()
+  }
+
+  /**
+   * Ends the leaving user's session on the server, and nobody else's. Resolves to `null`
+   * only when that is certain: AUTH-API-07 answered 204, or the API refuses the refresh
+   * cookie, so nothing can reopen the session.
+   *
+   * When the access token is refused, the cookie gives another one, and ME-API-01 says whose
+   * it is before it is used (7.8.7, D7-29 rule 3): the same user's sign-out is repeated
+   * once; another user is not signed out, and this tab switches to them. After a reload
+   * nobody is remembered: resolves to the user found, whose sign-out must be confirmed.
+   */
+  async function revoke(attempt: AbortSignal, newUser: AbortSignal): Promise<MeView | null> {
+    const assertRunning = () => {
+      if (attempt.aborted) throw new Error('The sign-out was cancelled.')
+    }
+    const post = async (token: string) => {
+      assertRunning()
+      await client.requestNoContent('/auth/logout', {
+        method: 'POST',
+        headers: { ...csrfHeaders(), ...bearer(token) },
+        signal: attempt,
+      })
+    }
+    if (leavingToken) {
+      try {
+        await post(leavingToken)
+        return null
+      } catch (error) {
+        if (!isRefused(error)) throw error
+      }
+    }
+    let next: { token: string; expiresAt: number }
+    try {
+      next = await sync.withRefreshLock(() => {
+        assertRunning()
+        // Not cut off by the time limit: a lost answer spends the cookie, whoever owns it.
+        return rotate(newUser)
+      })
+    } catch (error) {
+      if (isRefused(error)) return null
+      throw error
+    }
+    assertRunning()
+    const me = await meWith(next.token)
+    assertRunning()
+    if (leavingUser && leavingUser.id !== me.id) {
+      await transition(next)
+      throw new SessionChangedError()
+    }
+    const confirmed = leavingUser !== null
+    leavingUser = me
+    leavingToken = next.token
+    if (!confirmed) return me
+    await post(next.token)
+    return null
+  }
+
+  /** One attempt to sign out. Resolves to whether the server confirmed it. */
+  async function leave(): Promise<boolean> {
+    generation += 1
+    const mine = generation
+    const newUser = takeover.signal
+    const attempt = new AbortController()
+    const stop = () => {
+      attempt.abort()
+    }
+    const timer = setTimeout(stop, LOGOUT_TIMEOUT_MS)
+    newUser.addEventListener('abort', stop)
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      attempt.signal.addEventListener('abort', () => {
+        reject(new Error('The sign-out was cancelled.'))
+      })
+    })
+    try {
+      const toConfirm = await Promise.race([revoke(attempt.signal, newUser), cancelled])
+      if (mine !== generation) return false // Another user's sign-in took over.
+      if (toConfirm) {
+        store.signOutUnconfirmed(toConfirm)
+        return false
+      }
+      endSession()
+      sync.post({ v: 1, type: 'signed-out' })
+      return true
+    } catch {
+      if (mine === generation) store.signOutUnconfirmed()
+      return false
+    } finally {
+      clearTimeout(timer)
+      newUser.removeEventListener('abort', stop)
+    }
   }
 
   /**
@@ -149,6 +264,10 @@ export function createAuthApi(
     const organization = store.getState().organization
     generation += 1
     const mine = generation
+    // A sign-out that is still running must not end the next user's session.
+    takeOver()
+    leavingToken = null
+    leavingUser = null
     store.switching()
     emit({ type: 'switching' })
     try {
@@ -171,11 +290,21 @@ export function createAuthApi(
   /**
    * A single-flight refresh under the cross-tab lock. `proactive` skips the call when the
    * token is still fresh (another tab may have shared one). Resolves to the seconds left.
+   * It never signs anyone in: if the session ended or changed meanwhile, the result is
+   * dropped, so a late answer cannot bring a signed-out user back.
    */
   function refresh(reason: 'proactive' | 'reactive' = 'reactive'): Promise<number> {
     if (inflight) return inflight
+    if (store.getState().status !== 'authenticated') {
+      return Promise.reject(new SessionChangedError())
+    }
     const sharedBefore = sharedTokens
+    const mine = generation
+    const assertSameSession = () => {
+      if (mine !== generation) throw new SessionChangedError()
+    }
     const run = sync.withRefreshLock(async () => {
+      assertSameSession()
       // A token shared while this tab waited for the lock is used instead (7.8.3).
       if (sharedTokens > sharedBefore) return secondsLeft()
       if (reason === 'proactive' && secondsLeft() > REFRESH_MARGIN_SECONDS + 5) {
@@ -183,7 +312,9 @@ export function createAuthApi(
       }
       const previous = ownKey()
       const next = await rotate()
+      assertSameSession()
       const me = await meWith(next.token)
+      assertSameSession()
       if (previous !== null && previous !== principalKey(me.id)) {
         // Another tab signed in as someone else: switch before the token is used.
         await transition(next)
@@ -220,21 +351,25 @@ export function createAuthApi(
   function receive(raw: unknown): void {
     const parsed = parseSessionMessage(raw)
     if (parsed.kind === 'malformed') return
+    const { status } = store.getState()
+    const signingOut = status === 'signing-out' || status === 'signout-unconfirmed'
     if (parsed.kind === 'unknown') {
+      if (signingOut) return // Refreshing would reopen the session the user is leaving.
       // Possibly a sign-in from a newer SPA: never adopt its token; refresh instead.
       void transition(null)
       return
     }
     const message: SessionMessage = parsed.message
     if (message.type === 'signed-out') {
-      if (store.getState().status === 'anonymous') return
+      // Another tab's message does not confirm this tab's own sign-out.
+      if (status === 'anonymous' || signingOut) return
       endSession()
       emit({ type: 'signed-out' })
       return
     }
     if (message.expires_at <= now()) return
     const source = { token: message.access_token, expiresAt: message.expires_at }
-    if (message.type === 'token' && store.getState().status !== 'authenticated') {
+    if (message.type === 'token' && status !== 'authenticated') {
       // A tab without a session has no principal and no data to protect: its own start-up
       // check, or a `signed-in` message, decides. A routine refresh never signs it in.
       return
@@ -265,6 +400,7 @@ export function createAuthApi(
 
     /** AUTH-API-04. An organization user is signed in; a Super Admin needs MFA. */
     async login(email: string, password: string): Promise<LoginResult> {
+      takeOver()
       const { data } = await client.request('/auth/login', loginResultSchema, {
         method: 'POST',
         body: { email, password },
@@ -280,16 +416,28 @@ export function createAuthApi(
 
     /** AUTH-API-06 then ME-API-01: restore a session from the refresh cookie. */
     async restore(): Promise<boolean> {
+      const mine = generation
+      const newUser = takeover.signal
+      // A sign-out or sign-in meanwhile decides: a late answer neither replaces nor ends it.
+      const assertCurrent = () => {
+        if (mine !== generation || newUser.aborted) throw new SessionChangedError()
+      }
       try {
-        const next = await sync.withRefreshLock(rotate)
+        const next = await sync.withRefreshLock(() => {
+          assertCurrent()
+          return rotate(newUser)
+        })
+        assertCurrent()
         const me = await meWith(next.token)
+        assertCurrent()
         const organization = await organizationWith(next.token)
+        assertCurrent()
         expiresAt = next.expiresAt
         store.signedIn(next.token, me, organization)
         share('token', next.token, me)
         return true
       } catch {
-        endSession()
+        if (mine === generation) endSession()
         return false
       }
     },
@@ -332,14 +480,25 @@ export function createAuthApi(
       if (store.getState().status === 'authenticated') void transition(null)
     },
 
-    /** AUTH-API-07. The local session ends even if the API cannot be reached. */
-    async logout(): Promise<void> {
-      try {
-        await client.requestNoContent('/auth/logout', { method: 'POST', headers: csrfHeaders() })
-      } finally {
-        endSession()
-        sync.post({ v: 1, type: 'signed-out' })
-      }
+    /**
+     * AUTH-API-07. Every tab drops the user and their data at once, before the API answers.
+     * Resolves to whether the server confirmed the sign-out; if not, the session is
+     * `signout-unconfirmed` and `retryLogout` tries again, for the same user only.
+     */
+    logout(): Promise<boolean> {
+      leavingToken = store.accessToken()
+      leavingUser = store.getState().user
+      expiresAt = 0
+      store.signingOut()
+      sync.post({ v: 1, type: 'signed-out' })
+      return leave()
+    },
+
+    /** Try an unconfirmed sign-out again. */
+    async retryLogout(): Promise<boolean> {
+      if (store.getState().status !== 'signout-unconfirmed') return false
+      store.signingOut()
+      return leave()
     },
 
     /** AUTH-API-01: the answer is identical whether or not the email exists (AUTH-01a). */
@@ -415,7 +574,8 @@ export function createAuthApi(
       })
       const state = store.getState()
       const token = store.accessToken()
-      if (state.status === 'authenticated' && token) {
+      // A late answer must not replace a user who signed in meanwhile.
+      if (token && state.user?.id === data.id) {
         store.signedIn(token, data, state.organization)
       }
       return data

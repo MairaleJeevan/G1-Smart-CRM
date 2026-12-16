@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,14 +7,14 @@ import { Field, FormAlert } from '@/features/crm/ui/form'
 import { ApiError } from '@/lib/api/errors'
 
 import { useAuth } from '../auth-context'
-import { returnPath } from '../return-path'
+import { returnPath, SIGN_OUT_PATH } from '../return-path'
 import { emailSchema } from '../schemas'
 import { AuthLayout } from './AuthLayout'
 import { authErrorMessage } from './messages'
 
 /** AUTH-API-04. An organization user lands on the page they asked for. */
 export function LoginPage() {
-  const { api, mode } = useAuth()
+  const { api, mode, session } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [email, setEmail] = useState('')
@@ -53,6 +53,11 @@ export function LoginPage() {
       setBusy(false)
       setPassword('')
     }
+  }
+
+  // Nobody signs in here while the previous session may still be open on the server.
+  if (session.status === 'signing-out' || session.status === 'signout-unconfirmed') {
+    return <Navigate to={SIGN_OUT_PATH} replace />
   }
 
   return (
