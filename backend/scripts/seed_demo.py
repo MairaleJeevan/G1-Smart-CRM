@@ -141,8 +141,8 @@ async def seed_organization(settings: Settings, password_hash: str) -> list[dict
     admin, manager = people[0]["id"], people[1]["id"]
     try:
         async with migrate.begin() as connection:
-            await verify_target(connection)
             await as_owner(connection)
+            await verify_target(connection)
             await connection.execute(
                 text(
                     "INSERT INTO public.organizations (id, name, business_email, contact_number, "

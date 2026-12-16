@@ -32,6 +32,23 @@ type Tenants = tuple[Tenant, Tenant]
 type EngineFor = Callable[[str], AsyncEngine]
 TENANT_LOGINS = ["crm_app", "crm_worker"]
 
+# Every table outside the tenant template, by name: a new table must be added here on purpose.
+PLATFORM_TABLES = [  # revision 0003
+    "platform.health_metrics",
+    "platform.organization_closures",
+    "platform.platform_audit",
+    "platform.platform_settings",
+    "platform.platform_users",
+]
+AUTH_TABLES = [  # revision 0004
+    "auth.credentials",
+    "auth.login_attempts",
+    "auth.mfa_secrets",
+    "auth.one_time_tokens",
+    "auth.refresh_tokens",
+    "auth.sessions",
+]
+
 
 def copy_of(tenant: Tenant, name: str) -> dict[str, object]:
     """A seeded row again under a new ID, valid except for who inserts it."""
@@ -74,10 +91,33 @@ async def test_t_db_01_every_table_forces_rls(app_engine: AsyncEngine) -> None:
     )
     async with app_engine.connect() as connection:
         rows = (await connection.execute(query)).all()
-    assert len(rows) == len(TENANT_TABLES) + 6  # 5 platform tables and alembic_version
+    expected = [*TENANT_TABLES, *PLATFORM_TABLES, *AUTH_TABLES, "alembic_version"]
+    assert sorted(row[0] for row in rows) == sorted(expected)
     for name, forced, owner, owner_policy, tenant_policy in rows:
         assert (forced, owner, owner_policy) == (True, "crm_owner", True), name
         assert tenant_policy is (name in TENANT_TABLES), name
+
+
+@pytest.mark.asyncio
+async def test_auth_tables_have_only_the_owner_and_function_policies(
+    app_engine: AsyncEngine,
+) -> None:
+    """Revision 0004: no login role, ``crm_tenant`` or PUBLIC has a policy on an auth table."""
+    query = text(
+        "SELECT p.polrelid::regclass::text, p.polroles::regrole[]::text[], p.polcmd::text, "
+        "p.polpermissive, pg_get_expr(p.polqual, p.polrelid), "
+        "pg_get_expr(p.polwithcheck, p.polrelid) "
+        "FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth'"
+    )
+    async with app_engine.connect() as connection:
+        rows = (await connection.execute(query)).all()
+    # One permissive FOR ALL ('*') policy for each of the two roles, and nothing else.
+    assert sorted((name, list(roles), *rest) for name, roles, *rest in rows) == [
+        (name, [role], "*", True, "true", "true")
+        for name in AUTH_TABLES
+        for role in ("crm_fn_auth", "crm_owner")
+    ]
 
 
 # ---------------------------------------------------------------- no tenant, wrong tenant

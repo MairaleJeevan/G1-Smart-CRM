@@ -4,7 +4,7 @@ RLS, each call in its own short unit of work (AIP8). Throwaway database only."""
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -123,8 +123,10 @@ async def test_a_conversation_is_private_to_its_user(
 
     row = await store.create(acme.id, acme.executive, "Pipeline this month?", NOW)
     await store.add_message(row, "user", "Pipeline this month?", (), NOW)
+    # Later than the question: messages with equal times are ordered by their random IDs.
+    answered = NOW + timedelta(seconds=1)
     await store.add_message(
-        row, "assistant", "Two open deals.", (("customer", acme.customer),), NOW
+        row, "assistant", "Two open deals.", (("customer", acme.customer),), answered
     )
 
     mine = await store.get(acme.id, acme.executive, row.id)
@@ -134,7 +136,10 @@ async def test_a_conversation_is_private_to_its_user(
     assert [c.id for c in await store.list(acme.id, acme.executive)] == [row.id]
 
     assert await store.get(acme.id, acme.admin, row.id) is None  # same org, another user
-    assert await store.list(acme.id, acme.admin) == []
+    seeded = acme.row("ai_conversations")["id"]  # the admin's own, from the tenant fixture
+    admins = [c.id for c in await store.list(acme.id, acme.admin)]
+    assert admins == [seeded]
+    assert row.id not in admins
     assert await store.get(rival.id, rival.admin, row.id) is None  # another organization
 
 

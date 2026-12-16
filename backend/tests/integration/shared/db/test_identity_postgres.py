@@ -354,7 +354,21 @@ async def test_http_sign_in_reads_only_the_users_own_organization(
     assert status.status_code == 200, status.text
     assert status.json()["data"]["usage"]["tokens_used"] == 0
     conversations = await client.get("/api/v1/ai/conversations", headers=bearer)
-    assert conversations.status_code == 200 and conversations.json()["data"] == []
+    assert conversations.status_code == 200, conversations.text
+    own = acme.row("ai_conversations")["id"]  # each tenant's admin has one seeded conversation
+    assert [row["id"] for row in conversations.json()["data"]] == [str(own)]
+
+    # Another organization's conversation is not found.
+    foreign = rival.row("ai_conversations")["id"]
+    hidden = await client.get(f"/api/v1/ai/conversations/{foreign}", headers=bearer)
+    assert hidden.status_code == 404
+
+    # Nor does another user of the same organization see the admin's conversation.
+    colleague = await sign_in(client, acme.executive)
+    theirs = await client.get("/api/v1/ai/conversations", headers=colleague)
+    assert theirs.status_code == 200 and theirs.json()["data"] == []
+    private = await client.get(f"/api/v1/ai/conversations/{own}", headers=colleague)
+    assert private.status_code == 404
 
 
 @pytest.mark.asyncio
