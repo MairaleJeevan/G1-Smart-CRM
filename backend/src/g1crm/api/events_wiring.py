@@ -22,8 +22,10 @@ Rows are added here as the modules arrive (F6). The planned subscriptions of LLD
   notifications.
 
 ``SUBSCRIPTIONS`` holds the rows whose publisher **and** handler exist (F6 Part 1). The others
-wait for their module: work (RB-03), ai and dataio jobs (F7), identity (F5). No handler is
-invented here.
+wait for their module: ai and dataio jobs (F7), identity (F5), and the work rows other than
+``related_owner_id`` (ORG-04 tasks, ``TaskAssigned``, ``TaskOverdue``). No handler is invented
+here. The work rows follow the CRM rows of each event, so records are locked before their
+tasks and activities (LLD 3.9.1).
 """
 
 from dataclasses import dataclass
@@ -37,6 +39,7 @@ from g1crm.modules.notifications import handlers as notifications
 from g1crm.modules.organization.service import UserRecordsReassignmentRequested
 from g1crm.modules.sales import handlers as sales
 from g1crm.modules.sales.service import OpportunityOwnerChanged
+from g1crm.modules.work import handlers as work
 from g1crm.shared.events import DomainEvent, EventBus, EventHandler
 
 
@@ -55,6 +58,12 @@ SUBSCRIPTIONS: tuple[Subscription, ...] = (
     Subscription(UserRecordsReassignmentRequested, leads.reassign_user_records),
     Subscription(UserRecordsReassignmentRequested, customers.reassign_user_records),
     Subscription(UserRecordsReassignmentRequested, sales.reassign_user_records),
+    # L1-2: tasks and activities store the related record's new owner (R-3 visibility),
+    # under the acting user's own scope (Project Owner decision 2026-12-16, option A).
+    Subscription(LeadOwnerChanged, work.lead_owner_changed),
+    Subscription(CustomerOwnerChanged, work.customer_owner_changed),
+    Subscription(ContactOwnerChanged, work.contact_owner_changed),
+    Subscription(OpportunityOwnerChanged, work.opportunity_owner_changed),
     # NOTIF-02: "assigned to you by someone else".
     Subscription(LeadOwnerChanged, notifications.lead_assigned),
     Subscription(CustomerOwnerChanged, notifications.customer_assigned),

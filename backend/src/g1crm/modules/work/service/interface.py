@@ -2,6 +2,9 @@
 
 Additions to the LLD for the demo dashboard: ``TaskService.metrics`` and
 ``ActivityService.recent`` (newest visible activities across records).
+
+``sync_related_owner`` serves the ``…OwnerChanged`` handlers only (LLD 1.9, L1-2): it stores
+the new owner of a related record on the tasks or activities the acting user can see.
 """
 
 from datetime import datetime
@@ -64,6 +67,10 @@ class TaskService(Protocol):
 
     async def restore(self, ctx: RequestContext, task_id: UUID) -> TaskView: ...
 
+    async def sync_related_owner(
+        self, ctx: RequestContext, related: RecordKey, owner_id: UUID | None
+    ) -> int: ...
+
 
 class ActivityService(Protocol):
     @read_only
@@ -94,3 +101,7 @@ class ActivityService(Protocol):
     async def archive(self, ctx: RequestContext, activity_id: UUID) -> ActivityView: ...
 
     async def restore(self, ctx: RequestContext, activity_id: UUID) -> ActivityView: ...
+
+    async def sync_related_owner(
+        self, ctx: RequestContext, related: RecordKey, owner_id: UUID | None
+    ) -> int: ...

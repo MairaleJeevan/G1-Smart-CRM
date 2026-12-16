@@ -1,8 +1,9 @@
 """T-ISO-03 and T-ISO-04 (LLD 1.17) for customers, contacts, leads and opportunities.
 
 Service level, in memory: there is no authenticated route before F5. The expected records of
-each role are written here from FRD §4.2, not computed with ``VisibilityPolicy``. The ``work``
-module is not covered: its rules wait for RB-03.
+each role are written here from FRD §4.2, not computed with ``VisibilityPolicy``. Tasks and
+activities follow R-3 with RB-03 option (a) (Project Owner decision 2026-12-16): a Viewer
+whose scope is ``NONE`` sees no task.
 """
 
 from collections.abc import Awaitable, Callable
@@ -30,9 +31,11 @@ from g1crm.modules.sales.service import (
     OpportunityUpdate,
     StageMove,
 )
+from g1crm.modules.work.service import TaskFilter
 from g1crm.shared.context import RequestContext, Role, ViewerScope
 from g1crm.shared.errors import NotFound
 from g1crm.shared.pagination import PageRequest, SortSpec
+from g1crm.shared.records import RecordKey, RecordType
 from tests.factories import user_context
 from tests.unit.crm.support import (
     ADMIN_CTX,
@@ -118,6 +121,74 @@ def _lists(s: DemoServices, c: RequestContext) -> dict[str, Callable[[PageReques
         "contacts": lambda p: s.contacts.list(c, ContactFilter(), p, by),
         "opportunities": lambda p: s.opportunities.list(c, OpportunityFilter(), p, by),
     }
+
+
+ORGANIZATION_WIDE = frozenset({"org_admin", "viewer_organization"})
+
+
+def _owner_of(s: DemoServices, key: RecordKey) -> UUID | None:
+    rows = _rows(s)
+    table = {
+        RecordType.LEAD: "leads",
+        RecordType.CUSTOMER: "customers",
+        RecordType.CONTACT: "contacts",
+        RecordType.OPPORTUNITY: "opportunities",
+    }[key.type]
+    return rows[table][key.id]
+
+
+def _related_visible(s: DemoServices, case: Case, key: RecordKey | None) -> bool:
+    if key is None:
+        return False
+    owner = _owner_of(s, key)
+    if owner is None:
+        return key.type is RecordType.LEAD and case.unassigned_leads
+    return owner in case.owners
+
+
+@pytest.mark.parametrize("role", sorted(CASES))
+async def test_t_iso_04_tasks_and_activities_follow_r_3(role: str) -> None:
+    """Tasks: the related record (path 1) or the assignment (path 2); activities: the related
+    record only (path 3). A Viewer without a scope sees no task (RB-03 option (a))."""
+    s, case = services(), CASES[role]
+    c = case.context
+    same_org = c.organization_id == ORG
+    tasks = [t for t in s.tables.work.tasks.rows(ORG) if t.archived_at is None]
+    activities = [a for a in s.tables.work.activities.rows(ORG) if a.archived_at is None]
+    assert len(activities) < 50, "the fixture fits one page of recent activities"
+
+    expected_tasks = {
+        t.id
+        for t in tasks
+        if same_org
+        and role != "viewer_without_team"
+        and (
+            role in ORGANIZATION_WIDE
+            or _related_visible(s, case, t.related)
+            or t.assignee_id == c.user_id
+        )
+    }
+    expected_activities = {
+        a.id
+        for a in activities
+        if same_org and (role in ORGANIZATION_WIDE or _related_visible(s, case, a.related))
+    }
+
+    listed = await _ids(lambda p: s.tasks.list(c, TaskFilter(), p, SortSpec("due_at")))
+    assert listed == expected_tasks
+    assert {a.id for a in await s.activities.recent(c, 50)} == expected_activities
+    for t in tasks:
+        if t.id in expected_tasks:
+            assert (await s.tasks.get(c, t.id)).id == t.id
+        else:
+            with pytest.raises(NotFound):
+                await s.tasks.get(c, t.id)
+    for a in activities:
+        if a.id in expected_activities:
+            assert (await s.activities.get(c, a.id)).id == a.id
+        else:
+            with pytest.raises(NotFound):
+                await s.activities.get(c, a.id)
 
 
 @pytest.mark.parametrize("name", ["leads", "customers", "contacts", "opportunities"])

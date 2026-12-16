@@ -11,8 +11,9 @@ Visibility (R-3) is applied in SQL through ``ScopedRepository._select``:
 ``related_owner_id`` is the denormalized owner of the related record (L1-2). The caller
 passes it on every write: the work service resolves it through the owning module's public
 service. Keeping it current when that owner changes is the job of the LLD 1.9
-``…OwnerChanged`` handlers, which do not exist yet (``api/events_wiring.py``); they are an
-organization-wide write without an approved ``OrgScopePurpose``, so they are not here.
+``…OwnerChanged`` handlers (``modules/work/handlers.py``). They write through the acting
+user's own ``VisibilityScope`` (Project Owner decision 2026-12-16, option A): there is no
+organization-wide write here.
 
 ``save`` loads the visible row first and copies only the revision ``0007_work`` UPDATE
 grants the domain record carries. ``tasks.overdue_notified_for`` belongs to the overdue job
@@ -34,6 +35,7 @@ from g1crm.modules.work.domain.records import (
     TaskStatus,
 )
 from g1crm.modules.work.repository.models import Activity, Task
+from g1crm.modules.work.repository.port import KeepRelatedOwner, RelatedOwnerWrite
 from g1crm.shared.db.scoped import ScopedRepository, ScopeViolation
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.records import RecordKey, RecordType
@@ -269,13 +271,18 @@ class SqlTaskRepository:
         return record
 
     async def save(
-        self, scope: VisibilityScope, record: TaskRecord, *, related_owner_id: UUID | None
+        self, scope: VisibilityScope, record: TaskRecord, *, related_owner_id: RelatedOwnerWrite
     ) -> TaskRecord:
-        """A task visible before the change (a reassignment may move it out of scope)."""
+        """A task visible before the change (a reassignment may move it out of scope).
+        ``KEEP_RELATED_OWNER`` keeps the stored owner; the related record must not change."""
         _check_write(scope, record.organization_id)
         row = await self._rows.get(scope, record.id, include_archived=True)
         if row is None:
             raise ScopeViolation("Only a visible, existing task can be saved.")
+        if isinstance(related_owner_id, KeepRelatedOwner):
+            if _related_key(row) != record.related:
+                raise ScopeViolation("A new related record needs its owner.")
+            related_owner_id = row.related_owner_id
         values = _task_values(record, related_owner_id)
         for column in self.update_columns:
             setattr(row, column, values[column])

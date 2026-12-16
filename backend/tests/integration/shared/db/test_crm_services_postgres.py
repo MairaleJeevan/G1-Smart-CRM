@@ -12,11 +12,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from g1crm.api.container import ServiceContainer, ServiceNotComposed
+from g1crm.api.container import ServiceContainer
 from g1crm.api.events_wiring import build_event_bus
 from g1crm.modules.audit.service import AuditAction, AuditFilter
 from g1crm.modules.customers.repository.models import Contact
@@ -61,6 +61,15 @@ from g1crm.modules.sales.service import (
     OpportunityView,
     StageMove,
 )
+from g1crm.modules.work.repository.models import Activity, Task
+from g1crm.modules.work.service import (
+    ActivityCreate,
+    MyTaskGroup,
+    TaskCreate,
+    TaskFilter,
+    TaskStatus,
+    TaskUpdate,
+)
 from g1crm.shared.context import RequestContext, Role
 from g1crm.shared.db.uow import UnitOfWork
 from g1crm.shared.errors import (
@@ -71,7 +80,7 @@ from g1crm.shared.errors import (
     ValidationFailed,
 )
 from g1crm.shared.pagination import PageRequest, SortSpec
-from g1crm.shared.records import RecordType
+from g1crm.shared.records import RecordKey, RecordType
 from g1crm.shared.visibility import OrgScope, OrgScopePurpose
 from tests.conftest import make_settings
 from tests.factories import user_context
@@ -81,6 +90,7 @@ from tests.integration.shared.db.test_organization_repository_postgres import (
     admin,
     executive,
     manager,
+    viewer_without_scope,
 )
 
 pytestmark = [*REAL_POSTGRES, pytest.mark.asyncio]
@@ -798,9 +808,10 @@ async def test_notifications_reach_one_recipient_and_lose_hidden_names(
 # ---------------------------------------------------------------- reporting
 
 
-async def test_lead_and_pipeline_reports_run_and_task_reports_refuse_rb_03(
+async def test_lead_pipeline_and_task_reports_run(
     app_engine: AsyncEngine, tenants: Tenants
 ) -> None:
+    """RB-03 option (a): the work module is in service, so the dashboard counts tasks."""
     mine, ctx = tenants[0], executive(tenants[0])
     uow, services = await begin(app_engine, ctx)
     deal = await services.opportunities.get(ctx, seeded(mine, "opportunities"))
@@ -811,6 +822,244 @@ async def test_lead_and_pipeline_reports_run_and_task_reports_refuse_rb_03(
     assert leads.total == 1
     pipeline = await services.reporting.pipeline_report(ctx, RangeName.THIS_MONTH)
     assert [(o.user.id, o.won_count) for o in pipeline.by_owner] == [(mine.executive, 1)]
-    with pytest.raises(ServiceNotComposed, match="RB-03"):
-        await services.reporting.dashboard(ctx, RangeName.THIS_MONTH)
+    before = (await services.reporting.dashboard(ctx, RangeName.THIS_MONTH)).metrics
+    await services.tasks.create(ctx, todo())
+    after = (await services.reporting.dashboard(ctx, RangeName.THIS_MONTH)).metrics
+    assert after.pending_tasks == before.pending_tasks + 1
+    assert after.overdue_follow_ups == before.overdue_follow_ups
     await uow.rollback()
+
+
+# ---------------------------------------------------------------- work (RB-03 option (a))
+
+DUE = datetime(2027, 1, 15, 9, 0, tzinfo=UTC)
+
+
+def todo(related: tuple[str, UUID] | None = None, **extra: object) -> TaskCreate:
+    data: dict[str, object] = {"title": "Follow up", "due_at": DUE}
+    if related is not None:
+        data["related"] = {"type": related[0], "id": str(related[1])}
+    data.update(extra)
+    return TaskCreate.model_validate(data)
+
+
+def note(kind: str, record_id: UUID) -> ActivityCreate:
+    return ActivityCreate.model_validate(
+        {
+            "type": "note",
+            "subject": "Spoke to them",
+            "related": {"type": kind, "id": str(record_id)},
+        }
+    )
+
+
+async def stored_owner(
+    engine: AsyncEngine, tenant: Tenant, model: type[Task] | type[Activity], record_id: UUID
+) -> UUID | None:
+    """``related_owner_id`` as PostgreSQL holds it, read as ``crm_app`` under RLS."""
+    uow, _ = await begin(engine, admin(tenant))
+    statement = select(model.related_owner_id).where(model.id == record_id)
+    value: UUID | None = (await uow.session.execute(statement)).scalar_one()
+    await uow.rollback()
+    return value
+
+
+async def task_ids(engine: AsyncEngine, ctx: RequestContext) -> set[UUID]:
+    uow, services = await begin(engine, ctx)
+    page = await services.tasks.list(
+        ctx, TaskFilter(), PageRequest(page_size=100), SortSpec("due_at")
+    )
+    await uow.rollback()
+    return {t.id for t in page.items}
+
+
+async def test_work_a_task_is_created_listed_completed_and_reassigned(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, boss, rep = tenants[0], manager(tenants[0]), executive(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    created = await services.tasks.create(
+        boss, todo(("customer", mine.customer), assignee_id=mine.executive)
+    )
+    await uow.commit()
+    assert await stored_owner(app_engine, mine, Task, created.id) == mine.executive
+    assert created.id in await task_ids(app_engine, rep)
+
+    uow, services = await begin(app_engine, rep)
+    done = await services.tasks.update(
+        rep,
+        created.id,
+        TaskUpdate(status=TaskStatus.COMPLETED, expected_updated_at=created.updated_at),
+        created.updated_at,
+    )
+    await uow.commit()
+    assert done.status is TaskStatus.COMPLETED and done.completed_at is not None
+
+    uow, services = await begin(app_engine, boss)
+    moved = await services.tasks.update(
+        boss,
+        created.id,
+        TaskUpdate(assignee_id=mine.manager, expected_updated_at=done.updated_at),
+        done.updated_at,
+    )
+    await uow.commit()
+    assert moved.assignee.id == mine.manager
+    assert await stored_owner(app_engine, mine, Task, created.id) == mine.executive
+    filters = AuditFilter(record_types=frozenset({RecordType.TASK}))
+    uow, services = await begin(app_engine, admin(mine))
+    assert (await services.audit.search(admin(mine), filters, PageRequest())).total_items == 1
+    await uow.rollback()
+
+
+async def test_work_activities_store_the_owner_of_leads_customers_and_opportunities(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, boss = tenants[0], admin(tenants[0])
+    deal = seeded(mine, "opportunities")
+    uow, services = await begin(app_engine, boss)
+    on_lead = (await services.activities.log(boss, note("lead", mine.lead))).activity
+    on_customer = (await services.activities.log(boss, note("customer", mine.customer))).activity
+    on_deal = (await services.activities.log(boss, note("opportunity", deal))).activity
+    await uow.commit()
+
+    assert await stored_owner(app_engine, mine, Activity, on_lead.id) is None  # unassigned lead
+    assert await stored_owner(app_engine, mine, Activity, on_customer.id) == mine.executive
+    assert await stored_owner(app_engine, mine, Activity, on_deal.id) == mine.executive
+    uow, services = await begin(app_engine, executive(mine))
+    timeline = await services.activities.recent(executive(mine), 50)
+    assert {on_lead.id, on_customer.id, on_deal.id} <= {a.id for a in timeline}
+    await uow.rollback()
+
+
+async def test_work_an_owner_change_moves_visibility_in_the_same_transaction(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, boss, rep = tenants[0], admin(tenants[0]), executive(tenants[0])
+    west = west_manager(mine)
+    deal = seeded(mine, "opportunities")
+    uow, services = await begin(app_engine, rep)
+    task = await services.tasks.create(rep, todo(("opportunity", deal)))
+    activity = (await services.activities.log(rep, note("opportunity", deal))).activity
+    await uow.commit()
+    assert task.id not in await task_ids(app_engine, west)
+
+    uow, services = await begin(app_engine, boss)
+    current = await services.opportunities.get(boss, deal)
+    await services.opportunities.assign(
+        boss,
+        deal,
+        OpportunityAssign(owner_id=mine.west_manager, expected_updated_at=current.updated_at),
+    )
+    await uow.commit()
+
+    assert await stored_owner(app_engine, mine, Task, task.id) == mine.west_manager
+    assert await stored_owner(app_engine, mine, Activity, activity.id) == mine.west_manager
+    assert task.id in await task_ids(app_engine, west)  # path 1: West's deal now
+    assert task.id in await task_ids(app_engine, rep)  # path 2: still assigned to the rep
+    uow, services = await begin(app_engine, west)
+    assert (await services.activities.get(west, activity.id)).id == activity.id
+    await uow.rollback()
+    uow, services = await begin(app_engine, rep)
+    with pytest.raises(NotFound):  # activities follow the record only (path 3)
+        await services.activities.get(rep, activity.id)
+    await uow.rollback()
+
+
+async def test_work_rows_outside_the_acting_users_scope_stay_unchanged(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """Option A: the handler writes through the manager's own scope; a row the manager cannot
+    see keeps its stored owner (RLS and the scope both stay in force)."""
+    mine, boss, north = tenants[0], admin(tenants[0]), manager(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    visible = await services.tasks.create(boss, todo(("customer", mine.customer)))
+    stale = await services.tasks.create(
+        boss, todo(("customer", mine.customer), assignee_id=mine.west_manager)
+    )
+    await uow.session.execute(
+        update(Task).where(Task.id == stale.id).values(related_owner_id=mine.west_manager)
+    )
+    await uow.commit()
+
+    uow, services = await begin(app_engine, north)
+    customer = await services.customers.get(north, mine.customer)
+    await services.customers.assign(
+        north,
+        mine.customer,
+        CustomerAssign(
+            owner_id=mine.manager, reassign_linked=False, expected_updated_at=customer.updated_at
+        ),
+    )
+    await uow.commit()
+
+    assert await stored_owner(app_engine, mine, Task, visible.id) == mine.manager
+    assert await stored_owner(app_engine, mine, Task, stale.id) == mine.west_manager
+
+
+async def test_work_a_failing_owner_sync_rolls_the_owner_change_back(
+    app_engine: AsyncEngine, tenants: Tenants, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mine, boss = tenants[0], admin(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    task = await services.tasks.create(boss, todo(("customer", mine.customer)))
+    await uow.commit()
+
+    uow, services = await begin(app_engine, boss)
+
+    async def broken(*args: Any, **kwargs: Any) -> int:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(type(services.activities), "sync_related_owner", broken)
+    customer = await services.customers.get(boss, mine.customer)
+    data = CustomerAssign(owner_id=mine.west_manager, expected_updated_at=customer.updated_at)
+    await services.customers.assign(boss, mine.customer, data)
+    with pytest.raises(RuntimeError, match="broken"):
+        await uow.commit()
+    monkeypatch.undo()
+
+    uow, services = await begin(app_engine, boss)
+    assert (await services.customers.get(boss, mine.customer)).owner.id == mine.executive
+    await uow.rollback()
+    assert await stored_owner(app_engine, mine, Task, task.id) == mine.executive
+
+
+async def test_rb_03_a_viewer_without_scope_sees_no_task(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, boss, viewer = tenants[0], admin(tenants[0]), viewer_without_scope(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    await services.tasks.create(boss, todo(assignee_id=mine.west_manager))
+    await uow.commit()
+
+    assert await task_ids(app_engine, viewer) == set()
+    uow, services = await begin(app_engine, viewer)
+    assert not (await services.tasks.my_tasks(viewer, MyTaskGroup.UPCOMING, PageRequest())).items
+    summary = await services.tasks.my_tasks_summary(viewer)
+    assert set(summary.model_dump().values()) == {0}
+    assert await services.activities.recent(viewer) == []
+    await uow.rollback()
+
+
+async def test_t_iso_tasks_and_activities_stay_in_their_organization(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, theirs = tenants
+    uow, services = await begin(app_engine, admin(mine))
+    task = await services.tasks.create(admin(mine), todo(("customer", mine.customer)))
+    activity = (
+        await services.activities.log(admin(mine), note("customer", mine.customer))
+    ).activity
+    await uow.commit()
+
+    assert task.id not in await task_ids(app_engine, admin(theirs))
+    uow, services = await begin(app_engine, admin(theirs))
+    with pytest.raises(NotFound):
+        await services.tasks.get(admin(theirs), task.id)
+    with pytest.raises(NotFound):
+        await services.activities.get(admin(theirs), activity.id)
+    moved = await services.tasks.sync_related_owner(
+        admin(theirs), RecordKey(RecordType.CUSTOMER, mine.customer), theirs.admin
+    )
+    assert moved == 0
+    await uow.rollback()
+    assert await stored_owner(app_engine, mine, Task, task.id) == mine.executive

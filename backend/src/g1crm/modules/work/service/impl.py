@@ -1,9 +1,13 @@
 """Task and activity services (imported only by composition roots, LLD 1.8.1).
 
-Visibility follows R-3: tasks through the related record or the assignment; activities
-through the related record only. The related record's current owner is read through
-``RelatedRecords`` (see ``domain.records``). Writes are audited where the FRD asks
-(TASK-05 status changes).
+Visibility follows R-3 and is applied by the repositories (``repository.port``) from the
+stored ``related_owner_id`` (L1-2): tasks through the related record or the assignment;
+activities through the related record only. Every write stores the current owner of the
+related record, read through ``RelatedRecords``; the ``…OwnerChanged`` handlers keep it
+current (``sync_related_owner``) under the acting user's own scope (Project Owner decision
+2026-12-16, option A). RB-03 (decided 2026-12-16, option (a)): a Viewer whose scope is
+``NONE`` sees no task; the repositories' fail-closed refusal is read as "nothing visible".
+Writes are audited where the FRD asks (TASK-05 status changes).
 """
 
 import dataclasses
@@ -26,7 +30,12 @@ from g1crm.modules.work.domain.records import (
     TaskStatus,
     with_status,
 )
-from g1crm.modules.work.repository.memory import WorkTables
+from g1crm.modules.work.repository.port import (
+    KEEP_RELATED_OWNER,
+    ActivityStore,
+    RelatedOwnerWrite,
+    TaskStore,
+)
 from g1crm.modules.work.service.dtos import (
     ActivityCreate,
     ActivityLogged,
@@ -42,7 +51,7 @@ from g1crm.modules.work.service.dtos import (
     TaskView,
     TimelineFilter,
 )
-from g1crm.modules.work.service.related import RelatedRecords
+from g1crm.modules.work.service.related import HIDDEN_OWNER, RelatedRecords
 from g1crm.shared.clock import Clock
 from g1crm.shared.context import Permission, RequestContext, Role
 from g1crm.shared.errors import ErrorDetail, NotFound, PermissionDenied, ValidationFailed
@@ -61,19 +70,14 @@ from g1crm.shared.record_rules import (
 )
 from g1crm.shared.records import DateRange, RecordKey, RecordType, UserRef, local_date
 from g1crm.shared.search import matches_words
-from g1crm.shared.visibility import (
-    UndecidedVisibilityRule,
-    VisibilityPolicy,
-    activity_visible,
-    task_visible,
-)
+from g1crm.shared.visibility import UndecidedVisibilityRule, VisibilityPolicy, VisibilityScope
 
 TASK_NOT_FOUND: Final = "Task not found."
 ACTIVITY_NOT_FOUND: Final = "Activity not found."
+RELATED_NOT_FOUND: Final = "Record not found."
 ASSIGNEE_FIELD: Final = "body.assignee_id"
 RELATED_FIELD: Final = "body.related.id"
 
-type Owners = dict[RecordKey, UUID | None]
 type TaskViews = list[TaskView]
 type ActivityViews = list[ActivityView]
 type Tasks = list[TaskRecord]
@@ -88,59 +92,62 @@ def _refs(names: Mapping[UUID, str], user_id: UUID) -> UserRef:
 
 
 class _Work:
-    """What both services share: the tables, owners of related records and names."""
+    """What both services share: owners of related records, names and the scope."""
 
     def __init__(
         self,
-        tables: WorkTables,
         related: RelatedRecords,
         directory: UserDirectory,
         audit: AuditService,
         clock: Clock,
         policy: VisibilityPolicy | None,
     ) -> None:
-        self._tables = tables
         self._related = related
         self._directory = directory
         self._audit = audit
         self._clock = clock
         self._policy = policy or VisibilityPolicy()
 
-    async def _owners(self, ctx: RequestContext, keys: set[RecordKey]) -> Owners:
-        return {k: await self._related.owner(ctx, k) for k in keys}
+    def _scope(self, ctx: RequestContext) -> VisibilityScope:
+        return self._policy.scope_for(ctx)
 
-    def _task_visible(self, ctx: RequestContext, t: TaskRecord, owners: Owners) -> bool:
-        try:
-            return task_visible(
-                self._policy.scope_for(ctx),
-                related_type=t.related.type.value if t.related else None,
-                related_owner_id=owners.get(t.related) if t.related else None,
-                assignee_id=t.assignee_id,
-            )
-        except UndecidedVisibilityRule:
-            return False  # RB-03 / PD-7 undecided: the narrower reading
-
-    def _activity_visible(self, ctx: RequestContext, a: ActivityRecord, owners: Owners) -> bool:
-        return activity_visible(
-            self._policy.scope_for(ctx),
-            related_type=a.related.type.value,
-            related_owner_id=owners.get(a.related),
-        )
+    async def _related_owner(self, ctx: RequestContext, key: RecordKey | None) -> UUID | None:
+        """The current owner of a related record the caller can see (``related_owner_id``).
+        Never stores the placeholder of a hidden record: that fails instead."""
+        if key is None:
+            return None
+        owner = await self._related.owner(ctx, key)
+        if owner == HIDDEN_OWNER:
+            raise NotFound(RELATED_NOT_FOUND)
+        return owner
 
 
 class TaskServiceImpl(_Work):
+    def __init__(
+        self,
+        tasks: TaskStore,
+        related: RelatedRecords,
+        directory: UserDirectory,
+        audit: AuditService,
+        clock: Clock,
+        policy: VisibilityPolicy | None = None,
+    ) -> None:
+        super().__init__(related, directory, audit, clock, policy)
+        self._tasks = tasks
+
     # ------------------------------------------------------------------ helpers
     async def _visible_rows(self, ctx: RequestContext) -> list[TaskRecord]:
-        rows = list(self._tables.tasks.rows(ctx.organization_id))
-        owners = await self._owners(ctx, {t.related for t in rows if t.related})
-        return [t for t in rows if self._task_visible(ctx, t, owners)]
+        try:
+            return await self._tasks.visible(self._scope(ctx))
+        except UndecidedVisibilityRule:
+            return []  # RB-03 option (a): a Viewer with scope NONE sees no task
 
     async def _visible(self, ctx: RequestContext, task_id: UUID) -> TaskRecord:
-        task = self._tables.tasks.get(ctx.organization_id, task_id)
+        try:
+            task = await self._tasks.get(self._scope(ctx), task_id)
+        except UndecidedVisibilityRule:
+            task = None  # RB-03 option (a)
         if task is None:
-            raise NotFound(TASK_NOT_FOUND)
-        owners = await self._owners(ctx, {task.related} if task.related else set())
-        if not self._task_visible(ctx, task, owners):
             raise NotFound(TASK_NOT_FOUND)
         # AUD-13: the assignee keeps seeing their task even if it is archived.
         if task.assignee_id != ctx.user_id:
@@ -257,10 +264,11 @@ class TaskServiceImpl(_Work):
             return MyTaskGroup.TODAY
         return MyTaskGroup.UPCOMING
 
-    def _mine(self, ctx: RequestContext) -> Tasks:
+    async def _mine(self, ctx: RequestContext) -> Tasks:
+        """Path 2 (assigned to the caller) among the visible tasks."""
         return [
             t
-            for t in self._tables.tasks.rows(ctx.organization_id)
+            for t in await self._visible_rows(ctx)
             if t.assignee_id == ctx.user_id and t.archived_at is None
         ]
 
@@ -269,7 +277,7 @@ class TaskServiceImpl(_Work):
         self, ctx: RequestContext, group: MyTaskGroup, page: PageRequest
     ) -> Page[TaskView]:
         now = self._clock.now()
-        rows = [t for t in self._mine(ctx) if self._group(ctx, t, now) is group]
+        rows = [t for t in await self._mine(ctx) if self._group(ctx, t, now) is group]
         sort = (
             SortSpec("completed_at", SortDirection.DESC)
             if group is MyTaskGroup.COMPLETED
@@ -281,7 +289,7 @@ class TaskServiceImpl(_Work):
     @read_only
     async def my_tasks_summary(self, ctx: RequestContext) -> MyTasksSummary:
         now = self._clock.now()
-        counts = Counter(self._group(ctx, t, now) for t in self._mine(ctx))
+        counts = Counter(self._group(ctx, t, now) for t in await self._mine(ctx))
         return MyTasksSummary(**{g.value: counts.get(g, 0) for g in MyTaskGroup})
 
     @read_only
@@ -327,6 +335,7 @@ class TaskServiceImpl(_Work):
         related = _key(data.related)
         if related is not None:
             await self._related.require_linkable(ctx, related, RELATED_FIELD)
+        related_owner = await self._related_owner(ctx, related)
         now = self._clock.now()
         task = with_status(
             TaskRecord(
@@ -347,7 +356,7 @@ class TaskServiceImpl(_Work):
             data.status,
             now,
         )
-        self._tables.tasks.insert(task)
+        await self._tasks.add(self._scope(ctx), task, related_owner_id=related_owner)
         return await self._view(ctx, task)
 
     async def update(
@@ -363,10 +372,15 @@ class TaskServiceImpl(_Work):
             raise PermissionDenied("Only the assignee, the creator or an editor of the record.")
         require_fresh(task.updated_at, expected_updated_at)
         changes = data.changes()
+        # The stored owner stays unless the related record changes: the caller may see the
+        # task through its assignment only, and then cannot read the related record's owner.
+        related_owner: RelatedOwnerWrite = KEEP_RELATED_OWNER
         if "related" in changes:
             changes["related"] = _key(data.related)
-            if changes["related"] is not None and changes["related"] != task.related:
-                await self._related.require_linkable(ctx, changes["related"], RELATED_FIELD)
+            if changes["related"] != task.related:
+                if changes["related"] is not None:
+                    await self._related.require_linkable(ctx, changes["related"], RELATED_FIELD)
+                related_owner = await self._related_owner(ctx, changes["related"])
         if "assignee_id" in changes and changes["assignee_id"] != task.assignee_id:
             await self._directory.assert_can_assign_to(
                 ctx, changes["assignee_id"], AssignPurpose.TASK, ASSIGNEE_FIELD
@@ -374,7 +388,7 @@ class TaskServiceImpl(_Work):
         now = self._clock.now()
         status = changes.pop("status", task.status)
         changed = with_status(dataclasses.replace(task, **changes, updated_at=now), status, now)
-        self._tables.tasks.replace(changed)
+        await self._tasks.save(self._scope(ctx), changed, related_owner_id=related_owner)
         if changed.status is not task.status:  # TASK-05: status changes are audited
             await self._audit.record(
                 ctx,
@@ -396,7 +410,7 @@ class TaskServiceImpl(_Work):
             archived_by=ctx.user_id if archive else None,
             updated_at=now,
         )
-        self._tables.tasks.replace(changed)
+        await self._tasks.save(self._scope(ctx), changed, related_owner_id=KEEP_RELATED_OWNER)
         return await self._view(ctx, changed)
 
     async def archive(self, ctx: RequestContext, task_id: UUID) -> TaskView:
@@ -405,11 +419,26 @@ class TaskServiceImpl(_Work):
     async def restore(self, ctx: RequestContext, task_id: UUID) -> TaskView:
         return await self._set_archived(ctx, task_id, archive=False)
 
+    # ------------------------------------------------------------------ owner changes
+    async def sync_related_owner(
+        self, ctx: RequestContext, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        """L1-2: store the new owner of ``related`` on its tasks, archived included. Only the
+        tasks visible to the acting user change (option A, 2026-12-16); the content and
+        ``updated_at`` stay. Errors propagate, so the owner change rolls back with them."""
+        scope = self._scope(ctx)
+        moved = 0
+        for task in await self._tasks.visible(scope):  # no RB-03 fallback: never skip silently
+            if task.related == related:
+                await self._tasks.save(scope, task, related_owner_id=owner_id)
+                moved += 1
+        return moved
+
 
 class ActivityServiceImpl(_Work):
     def __init__(
         self,
-        tables: WorkTables,
+        activities: ActivityStore,
         related: RelatedRecords,
         directory: UserDirectory,
         audit: AuditService,
@@ -417,13 +446,18 @@ class ActivityServiceImpl(_Work):
         clock: Clock,
         policy: VisibilityPolicy | None = None,
     ) -> None:
-        super().__init__(tables, related, directory, audit, clock, policy)
+        super().__init__(related, directory, audit, clock, policy)
+        self._activities = activities
         self._tasks = tasks
 
-    async def _visible(self, ctx: RequestContext, activity_id: UUID) -> ActivityRecord:
-        a = self._tables.activities.get(ctx.organization_id, activity_id)
-        if a is None or not self._activity_visible(ctx, a, await self._owners(ctx, {a.related})):
+    async def _found(self, ctx: RequestContext, activity_id: UUID) -> ActivityRecord:
+        a = await self._activities.get(self._scope(ctx), activity_id)
+        if a is None:
             raise NotFound(ACTIVITY_NOT_FOUND)
+        return a
+
+    async def _visible(self, ctx: RequestContext, activity_id: UUID) -> ActivityRecord:
+        a = await self._found(ctx, activity_id)
         require_readable(ctx, a.archived_at, ACTIVITY_NOT_FOUND)
         return a
 
@@ -500,26 +534,19 @@ class ActivityServiceImpl(_Work):
         f = filters
         rows = [
             a
-            for a in self._tables.activities.rows(ctx.organization_id)
+            for a in await self._activities.visible(self._scope(ctx), include_archived=False)
             if a.related in keys
-            and a.archived_at is None
             and (not f.types or a.type in f.types)
             and (f.occurred_from is None or local_date(a.occurred_at, tz) >= f.occurred_from)
             and (f.occurred_to is None or local_date(a.occurred_at, tz) <= f.occurred_to)
         ]
-        owners = await self._owners(ctx, {a.related for a in rows})
-        rows = [a for a in rows if self._activity_visible(ctx, a, owners)]
         rows.sort(key=lambda a: (a.occurred_at, a.id), reverse=True)  # -occurred_at only
         items = rows[page.offset : page.offset + page.limit]
         return Page.of(await self._views(ctx, items), page, len(rows))
 
     @read_only
     async def recent(self, ctx: RequestContext, limit: int = 10) -> ActivityViews:
-        rows = [
-            a for a in self._tables.activities.rows(ctx.organization_id) if a.archived_at is None
-        ]
-        owners = await self._owners(ctx, {a.related for a in rows})
-        rows = [a for a in rows if self._activity_visible(ctx, a, owners)]
+        rows = await self._activities.visible(self._scope(ctx), include_archived=False)
         rows.sort(key=lambda a: (a.occurred_at, a.id), reverse=True)
         return await self._views(ctx, rows[: max(1, min(limit, 50))])
 
@@ -555,7 +582,9 @@ class ActivityServiceImpl(_Work):
             updated_at=now,
         )
         self._check(activity)
-        self._tables.activities.insert(activity)
+        await self._activities.add(
+            self._scope(ctx), activity, related_owner_id=await self._related_owner(ctx, related)
+        )
         follow_up = None
         if data.follow_up_task is not None:  # ACT-04: same transaction (request unit of work)
             task_data = data.follow_up_task
@@ -581,15 +610,13 @@ class ActivityServiceImpl(_Work):
         if changed.type not in TIMED_TYPES and "duration_minutes" not in data.changes():
             changed = dataclasses.replace(changed, duration_minutes=None)
         self._check(changed)
-        self._tables.activities.replace(changed)
+        await self._save(ctx, changed)
         return (await self._views(ctx, [changed]))[0]
 
     async def _set_archived(
         self, ctx: RequestContext, activity_id: UUID, *, archive: bool
     ) -> ActivityView:
-        a = self._tables.activities.get(ctx.organization_id, activity_id)
-        if a is None or not self._activity_visible(ctx, a, await self._owners(ctx, {a.related})):
-            raise NotFound(ACTIVITY_NOT_FOUND)
+        a = await self._found(ctx, activity_id)
         require_archive_change(ctx, a.archived_at, archive=archive)
         now = self._clock.now()
         changed = dataclasses.replace(
@@ -598,7 +625,7 @@ class ActivityServiceImpl(_Work):
             archived_by=ctx.user_id if archive else None,
             updated_at=now,
         )
-        self._tables.activities.replace(changed)
+        await self._save(ctx, changed)
         return (await self._views(ctx, [changed]))[0]
 
     async def archive(self, ctx: RequestContext, activity_id: UUID) -> ActivityView:
@@ -606,3 +633,24 @@ class ActivityServiceImpl(_Work):
 
     async def restore(self, ctx: RequestContext, activity_id: UUID) -> ActivityView:
         return await self._set_archived(ctx, activity_id, archive=False)
+
+    async def _save(self, ctx: RequestContext, changed: ActivityRecord) -> None:
+        """An activity is visible only through its related record, so the caller can read
+        that record's current owner (path 3)."""
+        owner = await self._related_owner(ctx, changed.related)
+        await self._activities.save(self._scope(ctx), changed, related_owner_id=owner)
+
+    # ------------------------------------------------------------------ owner changes
+    async def sync_related_owner(
+        self, ctx: RequestContext, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        """L1-2: store the new owner of ``related`` on its activities, archived included.
+        Only the activities visible to the acting user change (option A, 2026-12-16); the
+        content and ``updated_at`` stay. Errors propagate and roll the owner change back."""
+        scope = self._scope(ctx)
+        moved = 0
+        for activity in await self._activities.visible(scope):
+            if activity.related == related:
+                await self._activities.save(scope, activity, related_owner_id=owner_id)
+                moved += 1
+        return moved

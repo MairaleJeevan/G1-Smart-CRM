@@ -1,12 +1,11 @@
-"""``ServiceContainer`` (LLD 1.8.2): one unit of work, and an honest refusal of what cannot
-run over PostgreSQL yet (``work``, RB-03). A recording session, no database."""
+"""``ServiceContainer`` (LLD 1.8.2): one unit of work for every service, ``work`` included
+(RB-03 option (a), 2026-12-16). A recording session, no database."""
 
 from typing import Any
 
 import pytest
 
-from g1crm.api.container import ServiceContainer, ServiceNotComposed
-from g1crm.modules.reporting.service import RangeName
+from g1crm.api.container import ServiceContainer
 from g1crm.shared.context import Role
 from g1crm.shared.db.uow import UnitOfWork, UnitOfWorkStateError
 from g1crm.shared.events import DomainEvent, EventBus
@@ -26,6 +25,8 @@ COMPOSED = (
     "opportunities",
     "leads",
     "notifications",
+    "tasks",
+    "activities",
     "reporting",
 )
 
@@ -68,41 +69,45 @@ async def test_every_service_shares_the_session_of_the_unit_of_work() -> None:
         services.opportunities._repo,
         services.leads._repo,
         services.notifications._store,
+        services.tasks._tasks,
+        services.activities._activities,
     ]
     assert all(store._session is uow.session for store in stores)
     assert services.leads._opportunities is services.opportunities
 
 
 @pytest.mark.asyncio
-async def test_rb_03_the_tasks_service_is_refused_by_name() -> None:
+async def test_work_services_share_one_task_service_and_the_crm_services() -> None:
     container, _, _, _ = await begun()
-    with pytest.raises(ServiceNotComposed, match="tasks"):
-        container.tasks  # noqa: B018
+    services: Any = container
+    assert services.activities._tasks is services.tasks
+    assert services.tasks._related is services.activities._related
+    related = services.tasks._related
+    assert related._leads is services.leads and related._opportunities is services.opportunities
 
 
 @pytest.mark.asyncio
-async def test_rb_03_a_report_that_counts_tasks_fails_instead_of_showing_zero() -> None:
-    container, _, _, ctx = await begun()
+async def test_reporting_counts_tasks_through_the_real_tasks_service() -> None:
+    container, _, _, _ = await begun()
     reporting: Any = container.reporting
-    with pytest.raises(ServiceNotComposed, match="tasks"):
-        await reporting._tasks.metrics(ctx, RangeName.TODAY)
+    assert reporting._tasks is container.tasks
 
 
 @pytest.mark.asyncio
-async def test_an_event_that_needs_an_uncomposed_service_rolls_everything_back() -> None:
-    """Nothing is skipped silently: the handler's refusal reaches ``commit``."""
+async def test_a_failing_event_handler_rolls_everything_back() -> None:
+    """Nothing is skipped silently: the handler's error reaches ``commit``."""
 
-    async def needs_tasks(ctx: Any, container: Any, event: DomainEvent) -> None:
-        container.tasks  # noqa: B018
+    async def fails(ctx: Any, container: Any, event: DomainEvent) -> None:
+        raise RuntimeError("handler failed")
 
     container, uow, log, ctx = await begun()
     uow._event_bus = EventBus()
-    uow._event_bus.subscribe(Happened, needs_tasks)
+    uow._event_bus.subscribe(Happened, fails)
     uow.bind(ctx, container)
     uow.publish(
         Happened(organization_id=ctx.organization_id, occurred_at=NOW, actor_user_id=ctx.user_id)
     )
 
-    with pytest.raises(ServiceNotComposed):
+    with pytest.raises(RuntimeError, match="handler failed"):
         await uow.commit()
     assert "commit" not in log and log[-2:] == ["rollback", "close"]

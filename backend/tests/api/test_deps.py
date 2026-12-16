@@ -129,7 +129,8 @@ def _described(subscription: Subscription) -> tuple[str, str, str]:
 
 
 def test_subscriptions_are_exactly_those_of_the_modules_in_service() -> None:
-    """LLD 1.9. Work (RB-03), identity (F5), ai and dataio (F7) subscribe to nothing yet."""
+    """LLD 1.9. Identity (F5), ai and dataio (F7) subscribe to nothing yet; work only to the
+    owner changes (L1-2), after the CRM rows of each event."""
     assert [_described(s) for s in SUBSCRIPTIONS] == [
         ("CustomerOwnerChanged", "customers", "move_contacts_with_customer"),
         (
@@ -152,6 +153,10 @@ def test_subscriptions_are_exactly_those_of_the_modules_in_service() -> None:
             "sales",
             "reassign_user_records",
         ),
+        ("LeadOwnerChanged", "work", "lead_owner_changed"),
+        ("CustomerOwnerChanged", "work", "customer_owner_changed"),
+        ("ContactOwnerChanged", "work", "contact_owner_changed"),
+        ("OpportunityOwnerChanged", "work", "opportunity_owner_changed"),
         ("LeadOwnerChanged", "notifications", "lead_assigned"),
         ("CustomerOwnerChanged", "notifications", "customer_assigned"),
         ("ContactOwnerChanged", "notifications", "contact_assigned"),

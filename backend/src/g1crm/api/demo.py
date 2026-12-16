@@ -28,7 +28,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, Request
 from pydantic import BaseModel
 
-from g1crm.api.demo_data import DEMO_ADMIN, DemoTables, build_demo_tables
+from g1crm.api.demo_data import DEMO_ADMIN, DEMO_ORGANIZATION_ID, DemoTables, build_demo_tables
 from g1crm.api.deps import get_demo_context
 from g1crm.api.events_wiring import build_event_bus
 from g1crm.api.public_routes import DEMO_PREFIX
@@ -61,12 +61,17 @@ from g1crm.modules.sales.api.router import build_router as sales_router
 from g1crm.modules.sales.service.currency import OpportunityCurrencyUsage
 from g1crm.modules.sales.service.impl import OpportunityServiceImpl
 from g1crm.modules.work.api.router import build_router as work_router
+from g1crm.modules.work.repository.memory import (
+    InMemoryActivityRepository,
+    InMemoryTaskRepository,
+)
 from g1crm.modules.work.service.impl import ActivityServiceImpl, TaskServiceImpl
 from g1crm.modules.work.service.related import RelatedRecords
 from g1crm.shared.clock import Clock, SystemClock
 from g1crm.shared.context import RequestContext
 from g1crm.shared.envelopes import DataEnvelope, DuplicateMatch
 from g1crm.shared.events import DomainEvent, EventBus, ServiceContainerProtocol
+from g1crm.shared.records import RecordKey, RecordType
 from g1crm.shared.settings import Settings
 
 DemoContext = Annotated[RequestContext, Depends(get_demo_context)]
@@ -116,6 +121,32 @@ class _DemoEvents:
         await self._bus.dispatch(ctx, _wired(self.container), [event])
 
 
+# ---------------------------------------------------------------------------- seeding
+def _seed_related_owners(tables: DemoTables) -> None:
+    """Demo seeding only: store the current owner of each seeded task's and activity's
+    related record (L1-2), as the work service does on every write."""
+
+    def owner_of(key: RecordKey) -> UUID | None:
+        org = DEMO_ORGANIZATION_ID
+        match key.type:
+            case RecordType.LEAD:
+                lead = tables.leads.table.get(org, key.id)
+                return lead.owner_id if lead else None
+            case RecordType.CUSTOMER:
+                customer = tables.customers.table.get(org, key.id)
+                return customer.owner_id if customer else None
+            case RecordType.CONTACT:
+                contact = tables.contacts.table.get(org, key.id)
+                return contact.owner_id if contact else None
+            case RecordType.OPPORTUNITY:
+                deal = tables.opportunities.table.get(org, key.id)
+                return deal.owner_id if deal else None
+            case _:
+                raise ValueError(f"No related owner for {key.type}.")
+
+    tables.work.seed_related_owners(DEMO_ORGANIZATION_ID, owner_of)
+
+
 # ---------------------------------------------------------------------------- container
 @dataclass(slots=True)
 class DemoServices:
@@ -140,6 +171,7 @@ class DemoServices:
 def build_demo_services(clock: Clock | None = None) -> DemoServices:
     clock = clock or SystemClock()
     tables = build_demo_tables(clock.now())
+    _seed_related_owners(tables)
     ports = _LatePorts()
     events = _DemoEvents(build_event_bus())
     audit = AuditServiceImpl(tables.audit, clock)
@@ -173,8 +205,10 @@ def build_demo_services(clock: Clock | None = None) -> DemoServices:
     ports.opportunities = opportunities
     ports.leads = leads
     related = RelatedRecords(leads, customers, contacts, opportunities)
-    tasks = TaskServiceImpl(tables.work, related, directory, audit, clock, None)
-    activities = ActivityServiceImpl(tables.work, related, directory, audit, tasks, clock)
+    tasks = TaskServiceImpl(InMemoryTaskRepository(tables.work), related, directory, audit, clock)
+    activities = ActivityServiceImpl(
+        InMemoryActivityRepository(tables.work), related, directory, audit, tasks, clock
+    )
     reporting = ReportingServiceImpl(
         leads, customers, contacts, opportunities, tasks, directory, teams, clock
     )

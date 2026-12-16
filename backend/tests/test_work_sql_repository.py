@@ -21,6 +21,7 @@ from g1crm.modules.work.domain.records import (
     TaskRecord,
     TaskStatus,
 )
+from g1crm.modules.work.repository.port import KEEP_RELATED_OWNER
 from g1crm.modules.work.repository.sql import (
     ACTIVITY_UPDATE_COLUMNS,
     TASK_UPDATE_COLUMNS,
@@ -245,3 +246,36 @@ async def test_an_activity_keeps_its_related_record() -> None:
     edited = dataclasses.replace(original, subject="Follow-up call", updated_at=T1)
     await activities(FakeSession([row])).save(scope(), edited, related_owner_id=OWNER)
     assert (row.subject, row.updated_at) == ("Follow-up call", T1)
+
+
+@pytest.mark.asyncio
+async def test_task_save_can_keep_the_stored_related_owner() -> None:
+    """An assignee who cannot see the related record keeps its stored owner (L1-2)."""
+    original = task()
+    row = task_row(original, related_owner_id=OWNER)
+    done = dataclasses.replace(original, status=TaskStatus.COMPLETED, completed_at=T1)
+
+    await tasks(FakeSession([row])).save(scope(), done, related_owner_id=KEEP_RELATED_OWNER)
+
+    assert (row.status, row.related_owner_id) == ("completed", OWNER)
+
+
+@pytest.mark.asyncio
+async def test_keeping_the_owner_is_refused_when_the_related_record_changes() -> None:
+    original = task()
+    row = task_row(original, related_owner_id=OWNER)
+    moved = dataclasses.replace(original, related=RecordKey(RecordType.CUSTOMER, uuid4()))
+
+    with pytest.raises(ScopeViolation):
+        await tasks(FakeSession([row])).save(scope(), moved, related_owner_id=KEEP_RELATED_OWNER)
+    assert row.related_owner_id == OWNER and row.lead_id == original.related.id  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
+async def test_task_save_stores_a_new_related_owner() -> None:
+    original = task()
+    row = task_row(original, related_owner_id=OWNER)
+
+    await tasks(FakeSession([row])).save(scope(), original, related_owner_id=ME)
+
+    assert row.related_owner_id == ME

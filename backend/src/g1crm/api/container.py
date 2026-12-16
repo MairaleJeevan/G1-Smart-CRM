@@ -6,9 +6,10 @@ services are added as one ``cached_property`` each when their modules exist (F6)
 modules are imported only here and in the worker's composition root.
 
 Composed over PostgreSQL: audit, organization, users, teams, pipeline, customers, contacts,
-opportunities, leads, notifications and reporting. ``work`` is **not** (RB-03): asking for
-``tasks`` raises ``ServiceNotComposed``, and so do the reports that count tasks (dashboard,
-sales performance, ownership summary). Nothing is silently skipped or shown as zero.
+opportunities, leads, notifications, tasks, activities and reporting. ``work`` runs under
+RB-03 option (a) (Project Owner decision 2026-12-16): a Viewer whose scope is ``NONE`` sees
+no task. Its ``related_owner_id`` is kept current by the ``…OwnerChanged`` handlers in the
+same unit of work (``api/events_wiring.py``).
 
 X-6 (``OrganizationPlatformPort`` built by the composition root with a ``crm_platform``
 unit of work) is **deferred, pending an explicit platform transaction design** (Project
@@ -21,7 +22,6 @@ credential settings (RB-02) exist. This is an outstanding F4a dependency.
 """
 
 from functools import cached_property
-from typing import Any, cast
 from uuid import UUID
 
 from g1crm.modules.audit.repository.sql import SqlAuditRepository
@@ -58,7 +58,10 @@ from g1crm.modules.sales.repository.sql import SqlOpportunityRepository
 from g1crm.modules.sales.service import OpportunityService
 from g1crm.modules.sales.service.currency import OpportunityCurrencyUsage
 from g1crm.modules.sales.service.impl import OpportunityServiceImpl
-from g1crm.modules.work.service import TaskService
+from g1crm.modules.work.repository.sql import SqlActivityRepository, SqlTaskRepository
+from g1crm.modules.work.service import ActivityService, TaskService
+from g1crm.modules.work.service.impl import ActivityServiceImpl, TaskServiceImpl
+from g1crm.modules.work.service.related import RelatedRecords
 from g1crm.shared.clock import Clock, SystemClock
 from g1crm.shared.context import RequestContext
 from g1crm.shared.db.uow import UnitOfWork
@@ -112,16 +115,6 @@ class _Ports:
         self, ctx: RequestContext, lead_id: UUID, field: str
     ) -> RecordLink:
         return await self._container.leads.require_linkable_lead(ctx, lead_id, field)
-
-
-class _UncomposedTasks:
-    """Stands in reporting for the undecided work module: any use raises."""
-
-    def __init__(self, container: "ServiceContainer") -> None:
-        self._container = container
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._container.tasks, name)
 
 
 class ServiceContainer(ServiceContainerProtocol):
@@ -256,10 +249,35 @@ class ServiceContainer(ServiceContainerProtocol):
             self._clock,
         )
 
-    # ------------------------------------------------------------------ reporting, work
-    @property
+    # ------------------------------------------------------------------ work, reporting
+    @cached_property
+    def _related_records(self) -> RelatedRecords:
+        return RelatedRecords(self.leads, self.customers, self.contacts, self.opportunities)
+
+    @cached_property
     def tasks(self) -> TaskService:
-        raise ServiceNotComposed("The tasks service has no PostgreSQL composition yet (RB-03).")
+        return self._task_service
+
+    @cached_property
+    def _task_service(self) -> TaskServiceImpl:
+        return TaskServiceImpl(
+            SqlTaskRepository(self._uow.session),
+            self._related_records,
+            self.users,
+            self.audit,
+            self._clock,
+        )
+
+    @cached_property
+    def activities(self) -> ActivityService:
+        return ActivityServiceImpl(
+            SqlActivityRepository(self._uow.session),
+            self._related_records,
+            self.users,
+            self.audit,
+            self._task_service,
+            self._clock,
+        )
 
     @cached_property
     def reporting(self) -> ReportingService:
@@ -268,7 +286,7 @@ class ServiceContainer(ServiceContainerProtocol):
             self.customers,
             self.contacts,
             self.opportunities,
-            cast(TaskService, _UncomposedTasks(self)),
+            self.tasks,
             self.users,
             self.teams,
             self._clock,
