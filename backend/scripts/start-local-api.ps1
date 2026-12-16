@@ -1,0 +1,211 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+Starts the authenticated G1 Smart CRM API on this computer.
+
+.DESCRIPTION
+Asks for the crm_app and crm_auth passwords at hidden prompts, checks the settings and both
+database logins, then runs the API on http://127.0.0.1:8000 until Ctrl+C.
+
+- The database is fixed: the approved local throwaway database. There is no parameter for it.
+- Secrets go only into the environment of the API process. They are never printed, written to
+  disk, passed as arguments or left in this PowerShell session.
+- The API process starts without any inherited G1CRM_* or PG* variable, so a migration login
+  set in this window cannot reach it.
+- backend\.env is neither read nor changed: the settings look for .env in the working folder,
+  and the API runs from backend\src, which has none.
+- AI and demo mode are off.
+
+.PARAMETER CheckOnly
+Run every check, including both database logins, but do not start the API.
+
+.EXAMPLE
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1
+#>
+[CmdletBinding()]
+param([switch]$CheckOnly)
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+$BackendRoot = Split-Path -Parent $PSScriptRoot
+$SourceRoot = Join-Path $BackendRoot 'src'
+$PythonPath = Join-Path $BackendRoot '.venv\Scripts\python.exe'
+$CheckScript = Join-Path $PSScriptRoot 'check_local_api.py'
+
+$DatabaseName = 'g1crm_f3a_throwaway_20261214'
+$ApiHost = '127.0.0.1'
+$ApiPort = 8000
+
+# Removed from every child process before its own values are set. UVICORN_* could name an env
+# file or change the address; PYTHON* could change which code runs.
+$InheritedVariablesRemoved =
+    '^(G1CRM_|PG|ANTHROPIC_|UVICORN_|PYTHON|WEB_CONCURRENCY$|FORWARDED_ALLOW_IPS$)'
+
+function ConvertFrom-PasswordPrompt {
+    param([System.Security.SecureString]$Value, [string]$Label)
+
+    if ($null -eq $Value -or $Value.Length -eq 0) {
+        throw "No password was entered for $Label. The API was not started."
+    }
+    $pointer = [IntPtr]::Zero
+    try {
+        $pointer = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+        $plain = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+    }
+    finally {
+        if ($pointer -ne [IntPtr]::Zero) {
+            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+        }
+    }
+    # Ctrl+V at a hidden prompt can enter a control character instead of the clipboard text.
+    if ($plain -match '[\x00-\x1F\x7F]') {
+        throw ("The password for $Label contains a control character. Paste with a right-click " +
+            'instead of Ctrl+V, or type it. The API was not started.')
+    }
+    return $plain
+}
+
+function Read-LoginPassword {
+    param([string]$Role)
+
+    $secure = Read-Host -Prompt "Password for $Role" -AsSecureString
+    try {
+        return ConvertFrom-PasswordPrompt -Value $secure -Label $Role
+    }
+    finally {
+        if ($null -ne $secure) { $secure.Dispose() }
+    }
+}
+
+function New-ChildProcess {
+    # Arguments must never contain a secret: other programs can read a command line.
+    param([string]$Arguments, [hashtable]$Environment, [switch]$CaptureOutput)
+
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $PythonPath
+    $info.Arguments = $Arguments
+    $info.WorkingDirectory = $SourceRoot
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = [bool]$CaptureOutput
+    foreach ($name in @($info.EnvironmentVariables.Keys)) {
+        if ($name -match $InheritedVariablesRemoved) { $info.EnvironmentVariables.Remove($name) }
+    }
+    foreach ($name in $Environment.Keys) {
+        $info.EnvironmentVariables[$name] = [string]$Environment[$name]
+    }
+    return [System.Diagnostics.Process]::Start($info)
+}
+
+function Wait-ChildProcess {
+    param([System.Diagnostics.Process]$Process)
+
+    try {
+        # Short waits, so that Ctrl+C reaches this script as well as the child process.
+        while (-not $Process.WaitForExit(250)) { }
+        return $Process.ExitCode
+    }
+    finally {
+        if (-not $Process.HasExited -and -not $Process.WaitForExit(15000)) { $Process.Kill() }
+        $Process.Dispose()
+    }
+}
+
+function New-JwtSigningKey {
+    $process = New-ChildProcess -Environment @{} -CaptureOutput `
+        -Arguments '-I -c "import secrets; print(secrets.token_urlsafe(48))"'
+    $key = $process.StandardOutput.ReadToEnd().Trim()
+    $exitCode = Wait-ChildProcess $process
+    if ($exitCode -ne 0 -or $key -notmatch '^[A-Za-z0-9_-]{64}$') {
+        throw 'The JWT signing key could not be generated. The API was not started.'
+    }
+    return $key
+}
+
+function New-ApiEnvironment {
+    param([string]$AppPassword, [string]$AuthPassword, [string]$SigningKey)
+
+    return @{
+        G1CRM_ENVIRONMENT      = 'development'
+        G1CRM_DEBUG            = 'false'
+        G1CRM_DEMO_MODE        = 'false'
+        G1CRM_AI_ENABLED       = 'false'
+        G1CRM_DB_HOST          = '127.0.0.1'
+        G1CRM_DB_PORT          = '5432'
+        G1CRM_DB_NAME          = $DatabaseName
+        G1CRM_DB_USER          = 'crm_app'
+        G1CRM_DB_PASSWORD      = $AppPassword
+        G1CRM_DB_AUTH_USER     = 'crm_auth'
+        G1CRM_DB_AUTH_PASSWORD = $AuthPassword
+        G1CRM_JWT_SIGNING_KEY  = $SigningKey
+    }
+}
+
+function Get-CheckArguments { return '"' + $CheckScript + '"' }
+
+function Get-ApiArguments {
+    return "-m uvicorn --factory g1crm.api.app:create_app --host $ApiHost --port $ApiPort"
+}
+
+function Test-PortInUse {
+    param([int]$Port)
+
+    $properties = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+    return @($properties.GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port }).Count -gt 0
+}
+
+function Assert-Prerequisites {
+    if (-not (Test-Path -LiteralPath $PythonPath -PathType Leaf)) {
+        throw "Python was not found at $PythonPath. Create the virtual environment first (README)."
+    }
+    if (-not (Test-Path -LiteralPath $CheckScript -PathType Leaf)) {
+        throw "The settings check was not found at $CheckScript."
+    }
+    if (Test-Path -LiteralPath (Join-Path $SourceRoot '.env')) {
+        throw "There is a .env file in $SourceRoot. The API would read it, so it was not started."
+    }
+    if (-not $CheckOnly -and (Test-PortInUse $ApiPort)) {
+        throw ("Port $ApiPort is already in use, probably by another API window. " +
+            'Stop it there with Ctrl+C, then run this script again.')
+    }
+}
+
+function Start-LocalApi {
+    Assert-Prerequisites
+    Write-Host "Database: $DatabaseName on 127.0.0.1 (AI off, demo mode off)"
+
+    $environment = $null
+    try {
+        $environment = New-ApiEnvironment `
+            -AppPassword (Read-LoginPassword 'crm_app') `
+            -AuthPassword (Read-LoginPassword 'crm_auth') `
+            -SigningKey (New-JwtSigningKey)
+
+        Write-Host 'Checking the settings and both database logins (read-only)...'
+        $check = New-ChildProcess -Arguments (Get-CheckArguments) -Environment $environment
+        if ((Wait-ChildProcess $check) -ne 0) {
+            throw 'The checks failed (see above). The API was not started.'
+        }
+        if ($CheckOnly) { return 0 }
+
+        Write-Host "Starting http://${ApiHost}:$ApiPort (Ctrl+C stops it)"
+        $api = New-ChildProcess -Arguments (Get-ApiArguments) -Environment $environment
+    }
+    finally {
+        if ($null -ne $environment) { $environment.Clear() }
+    }
+    return Wait-ChildProcess $api
+}
+
+# Dot-sourcing (". .\start-local-api.ps1", as the tests do) only defines the functions.
+if ($MyInvocation.InvocationName -ne '.') {
+    try {
+        $exitCode = Start-LocalApi
+    }
+    catch {
+        Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+    if ($exitCode -ne 0) { Write-Host "The API stopped with exit code $exitCode." }
+    exit $exitCode
+}

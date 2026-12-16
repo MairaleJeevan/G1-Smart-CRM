@@ -142,6 +142,43 @@ uvicorn --factory g1crm.api.app:create_app --host 127.0.0.1 --port 8000 --reload
 
 The application starts even when PostgreSQL is down: the pool connects on first use.
 
+### Run it locally with real sign-in
+
+Use this instead of setting `$env:G1CRM_...` by hand. It works in Windows PowerShell 5.1. Each command is one line, so there is no multi-line block to paste.
+
+1. Stop any API or frontend that is already running (`Ctrl+C` in its window).
+2. **Window 1, from `backend`:** start the API. It asks for the `crm_app` and `crm_auth` passwords at hidden prompts. Type them or paste with a right-click; `Ctrl+V` may not work there.
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1
+   ```
+
+3. **Window 2, from `backend`:** check health, the five demo accounts, refresh, roles and sign-out. It asks once for the shared demo password and stops at the first failed sign-in.
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\verify_local_api.py
+   ```
+
+4. **Window 2, from `frontend`:** start the frontend, then open http://127.0.0.1:5173.
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-frontend.ps1
+   ```
+
+What the API script guarantees:
+- The database is fixed to the approved throwaway database on this computer. There is no parameter for it and no fallback. `check_local_api.py` refuses any other name before connecting, then confirms each login and the bootstrap marker with read-only queries.
+- The API process gets only its own settings. Inherited `G1CRM_*` and `PG*` variables, including a migration login, are removed, and `.env` is neither read nor changed. AI and demo mode are off.
+- Passwords and the signing key are never printed, saved or passed as arguments. The key is new on every start, so access tokens from an earlier run stop working.
+
+Add `-CheckOnly` to run the checks without starting the API.
+
+| Message | What to do |
+|---|---|
+| `No password was entered` or `contains a control character` | Run it again; paste with a right-click, or type the password |
+| `Port 8000 is already in use` | Stop the other API window with `Ctrl+C` |
+| `PostgreSQL refused the password` | The password does not match that role in PostgreSQL |
+| `/api/v1` answers 404 | The API was started some other way, without the sign-in settings; use the script |
+
 ## 4. Tests and checks
 
 ```bat

@@ -3,9 +3,8 @@
 The single-page application (SPA) of G1 Smart CRM: React, TypeScript (strict), Vite,
 Tailwind CSS and shadcn/ui, with React Router, TanStack Query and Zod.
 
-**Status:** every CRM module has its screens. They run against the backend's demo API today.
-Sign-in, notifications and the organization's administration are built to the LLD contracts
-but have no server to talk to yet: see [BACKEND-DEPENDENCIES.md](BACKEND-DEPENDENCIES.md).
+**Status:** every CRM module has its screens. They run against the backend's demo API,
+or against `/api/v1` with real sign-in. Some screens still have no server to talk to: see [BACKEND-DEPENDENCIES.md](BACKEND-DEPENDENCIES.md).
 
 ## Two modes
 
@@ -14,7 +13,7 @@ but have no server to talk to yet: see [BACKEND-DEPENDENCIES.md](BACKEND-DEPENDE
 | Mode             | API            | Sign-in                                                               | Use                                                                      |
 | ---------------- | -------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `demo` (default) | `/demo/api/v1` | None: every request acts as one demo Org Admin                        | Trying the CRM with fictional data that resets when the backend restarts |
-| `session`        | `/api/v1`      | Access token in memory, refresh cookie, CSRF header, tab coordination | Production. The backend does not serve `/api/v1` yet                     |
+| `session`        | `/api/v1`      | Access token in memory, refresh cookie, CSRF header, tab coordination | Production, and local testing with real accounts                         |
 
 The demo API exists only when the backend runs with `G1CRM_DEMO_MODE=true`. A banner on every
 page marks Demo Mode.
@@ -47,6 +46,14 @@ $env:G1CRM_DEMO_MODE = "true"
 
 # Terminal 2: frontend (from frontend/)
 npm run dev    # http://127.0.0.1:5173
+```
+
+To run it with real sign-in instead, start the API with `backend/scripts/start-local-api.ps1`
+(see "Run it locally with real sign-in" in [backend/README.md](../backend/README.md)), then:
+
+```powershell
+# from frontend/
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-frontend.ps1
 ```
 
 ## Requirements
