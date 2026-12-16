@@ -109,7 +109,8 @@ ALLOWED = {
         "modules/sales/repository/memory.py",
         "modules/sales/service/impl.py",
     },
-    # AUD-11, OQ-3 and the contact-of-customer rule. Leads have no such check.
+    # AUD-11, OQ-3 and the contact-of-customer rule. Leads have no such check. Extended
+    # 2026-12-16 (Project Owner): the work module's owner-consistency check (L1-2).
     OrgScopePurpose.LINKED_RECORD_INTEGRITY: {
         "shared/visibility.py",  # ``LINKED_PURPOSES``
         "shared/db/scoped.py",
@@ -117,6 +118,8 @@ ALLOWED = {
         "modules/customers/service/impl.py",
         "modules/sales/repository/memory.py",
         "modules/sales/service/impl.py",
+        "modules/work/repository/memory.py",
+        "modules/work/service/impl.py",
     },
 }
 
@@ -149,7 +152,7 @@ def test_t_arch_08_a_linked_purpose_is_opened_by_named_service_methods_only(purp
     assert opened == PURPOSE_METHODS[purpose]
 
 
-def test_t_arch_08_integrity_scopes_serve_the_two_yes_or_no_checks_only() -> None:
+def test_t_arch_08_integrity_scopes_serve_the_approved_yes_or_no_checks_only() -> None:
     callers = {
         node.name
         for _, tree in sources(MODULES)
@@ -159,7 +162,11 @@ def test_t_arch_08_integrity_scopes_serve_the_two_yes_or_no_checks_only() -> Non
             isinstance(n, ast.Attribute) and n.attr == "_integrity_scope" for n in ast.walk(node)
         )
     }
-    assert callers == {"has_open_for_customer", "contact_used_with_other_customer"}
+    assert callers == {
+        "has_open_for_customer",
+        "contact_used_with_other_customer",
+        "sync_related_owner",  # work: owner consistency after an owner change (2026-12-16)
+    }
 
 
 def test_vis_09_the_label_columns_are_the_display_names() -> None:

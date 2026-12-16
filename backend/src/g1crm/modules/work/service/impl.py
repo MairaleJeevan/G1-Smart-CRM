@@ -4,8 +4,10 @@ Visibility follows R-3 and is applied by the repositories (``repository.port``) 
 stored ``related_owner_id`` (L1-2): tasks through the related record or the assignment;
 activities through the related record only. Every write stores the current owner of the
 related record, read through ``RelatedRecords``; the ``…OwnerChanged`` handlers keep it
-current (``sync_related_owner``) under the acting user's own scope (Project Owner decision
-2026-12-16, option A). RB-03 (decided 2026-12-16, option (a)): a Viewer whose scope is
+current (``sync_related_owner``): one conditional UPDATE under the acting user's own scope,
+then a yes-or-no ``LINKED_RECORD_INTEGRITY`` check that no linked row still stores another
+owner; on yes, ``RelatedOwnerOutOfSync`` rolls the owner change back (Project Owner
+decisions 2026-12-16). RB-03 (decided 2026-12-16, option (a)): a Viewer whose scope is
 ``NONE`` sees no task; the repositories' fail-closed refusal is read as "nothing visible".
 Writes are audited where the FRD asks (TASK-05 status changes).
 """
@@ -70,13 +72,26 @@ from g1crm.shared.record_rules import (
 )
 from g1crm.shared.records import DateRange, RecordKey, RecordType, UserRef, local_date
 from g1crm.shared.search import matches_words
-from g1crm.shared.visibility import UndecidedVisibilityRule, VisibilityPolicy, VisibilityScope
+from g1crm.shared.visibility import (
+    OrgScope,
+    OrgScopePurpose,
+    UndecidedVisibilityRule,
+    VisibilityPolicy,
+    VisibilityScope,
+)
 
 TASK_NOT_FOUND: Final = "Task not found."
 ACTIVITY_NOT_FOUND: Final = "Activity not found."
 RELATED_NOT_FOUND: Final = "Record not found."
 ASSIGNEE_FIELD: Final = "body.assignee_id"
 RELATED_FIELD: Final = "body.related.id"
+
+
+class RelatedOwnerOutOfSync(RuntimeError):
+    """After an owner change, a task or activity linked to the record still stores another
+    owner (one the acting user cannot see). Not a client error: the whole unit of work, the
+    owner change included, rolls back. The message names no hidden row."""
+
 
 type TaskViews = list[TaskView]
 type ActivityViews = list[ActivityView]
@@ -110,6 +125,11 @@ class _Work:
 
     def _scope(self, ctx: RequestContext) -> VisibilityScope:
         return self._policy.scope_for(ctx)
+
+    def _integrity_scope(self, ctx: RequestContext) -> OrgScope:
+        """``LINKED_RECORD_INTEGRITY``, extended 2026-12-16 to the owner-consistency check of
+        ``sync_related_owner`` only: a yes or no, never a record."""
+        return self._policy.org_scope(ctx, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
 
     async def _related_owner(self, ctx: RequestContext, key: RecordKey | None) -> UUID | None:
         """The current owner of a related record the caller can see (``related_owner_id``).
@@ -423,15 +443,12 @@ class TaskServiceImpl(_Work):
     async def sync_related_owner(
         self, ctx: RequestContext, related: RecordKey, owner_id: UUID | None
     ) -> int:
-        """L1-2: store the new owner of ``related`` on its tasks, archived included. Only the
-        tasks visible to the acting user change (option A, 2026-12-16); the content and
-        ``updated_at`` stay. Errors propagate, so the owner change rolls back with them."""
-        scope = self._scope(ctx)
-        moved = 0
-        for task in await self._tasks.visible(scope):  # no RB-03 fallback: never skip silently
-            if task.related == related:
-                await self._tasks.save(scope, task, related_owner_id=owner_id)
-                moved += 1
+        """L1-2: store the new owner of ``related`` on its tasks, archived included, with one
+        conditional UPDATE under the acting user's scope; then refuse if a linked task still
+        stores another owner. Errors propagate, so the owner change rolls back with them."""
+        moved = await self._tasks.set_related_owner(self._scope(ctx), related, owner_id)
+        if await self._tasks.has_other_related_owner(self._integrity_scope(ctx), related, owner_id):
+            raise RelatedOwnerOutOfSync("A linked task could not take the new owner.")
         return moved
 
 
@@ -644,13 +661,9 @@ class ActivityServiceImpl(_Work):
     async def sync_related_owner(
         self, ctx: RequestContext, related: RecordKey, owner_id: UUID | None
     ) -> int:
-        """L1-2: store the new owner of ``related`` on its activities, archived included.
-        Only the activities visible to the acting user change (option A, 2026-12-16); the
-        content and ``updated_at`` stay. Errors propagate and roll the owner change back."""
-        scope = self._scope(ctx)
-        moved = 0
-        for activity in await self._activities.visible(scope):
-            if activity.related == related:
-                await self._activities.save(scope, activity, related_owner_id=owner_id)
-                moved += 1
+        """L1-2: as ``TaskServiceImpl.sync_related_owner``, for activities."""
+        moved = await self._activities.set_related_owner(self._scope(ctx), related, owner_id)
+        integrity = self._integrity_scope(ctx)
+        if await self._activities.has_other_related_owner(integrity, related, owner_id):
+            raise RelatedOwnerOutOfSync("A linked activity could not take the new owner.")
         return moved

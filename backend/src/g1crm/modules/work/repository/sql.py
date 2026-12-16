@@ -11,9 +11,17 @@ Visibility (R-3) is applied in SQL through ``ScopedRepository._select``:
 ``related_owner_id`` is the denormalized owner of the related record (L1-2). The caller
 passes it on every write: the work service resolves it through the owning module's public
 service. Keeping it current when that owner changes is the job of the LLD 1.9
-``…OwnerChanged`` handlers (``modules/work/handlers.py``). They write through the acting
-user's own ``VisibilityScope`` (Project Owner decision 2026-12-16, option A): there is no
-organization-wide write here.
+``…OwnerChanged`` handlers (``modules/work/handlers.py``), through two methods (Project Owner
+decisions 2026-12-16):
+
+- ``set_related_owner``: ``UPDATE … SET related_owner_id WHERE <linked to the record> AND
+  <visible under the acting user's VisibilityScope>``, one statement per table, archived rows
+  included. Under READ COMMITTED, PostgreSQL re-evaluates that condition on the newest row
+  version after waiting for a concurrent change, so a row moved to another record meanwhile
+  is skipped, and only ``related_owner_id`` is written: a concurrent edit is never reverted.
+  There is no organization-wide write.
+- ``has_other_related_owner``: a yes or no under ``OrgScopePurpose.LINKED_RECORD_INTEGRITY``
+  (``OrgRepository._holds``): whether a row linked to the record stores another owner.
 
 ``save`` loads the visible row first and copies only the revision ``0007_work`` UPDATE
 grants the domain record carries. ``tasks.overdue_notified_for`` belongs to the overdue job
@@ -24,6 +32,7 @@ statement again in the database (HLD 6.1).
 from typing import Any, ClassVar, Final
 from uuid import UUID
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from g1crm.modules.work.domain.records import (
@@ -36,10 +45,15 @@ from g1crm.modules.work.domain.records import (
 )
 from g1crm.modules.work.repository.models import Activity, Task
 from g1crm.modules.work.repository.port import KeepRelatedOwner, RelatedOwnerWrite
-from g1crm.shared.db.scoped import ScopedRepository, ScopeViolation
+from g1crm.shared.db.scoped import (
+    OrgRepository,
+    ScopedRepository,
+    ScopeViolation,
+    visibility_condition,
+)
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.records import RecordKey, RecordType
-from g1crm.shared.visibility import ScopeRule, VisibilityScope
+from g1crm.shared.visibility import OrgScope, ScopeRule, VisibilityScope
 
 TASK_RULE: Final = ScopeRule(
     owner_column=None,
@@ -229,6 +243,73 @@ class ActivityRows(ScopedRepository[Activity]):
     rule = ACTIVITY_RULE
 
 
+def _linked_to(model: type[Task] | type[Activity], related: RecordKey) -> Any:
+    column = getattr(model, RELATED_COLUMNS[related.type], None)
+    if column is None:
+        raise ScopeViolation("Tasks and activities link to leads, contacts, customers, deals.")
+    return column == related.id
+
+
+async def _set_related_owner(
+    session: AsyncSession,
+    model: type[Task] | type[Activity],
+    rule: ScopeRule,
+    scope: VisibilityScope,
+    related: RecordKey,
+    owner_id: UUID | None,
+) -> int:
+    """One conditional UPDATE of ``related_owner_id`` (module docstring). Pending changes are
+    sent first; the identity map is refreshed from RETURNING."""
+    if not isinstance(scope, VisibilityScope):
+        raise ScopeViolation("A record write needs a VisibilityScope.")
+    if scope.read_only:
+        raise PermissionDenied(_READ_ONLY)
+    statement = (
+        update(model)
+        .where(
+            model.organization_id == scope.organization_id,
+            _linked_to(model, related),
+            visibility_condition(model, rule, scope),  # archived rows included
+        )
+        # ``updated_at`` is set to itself: the model's ``onupdate`` would otherwise stamp the
+        # row, and a sync is not an edit (clients' ``expected_updated_at`` stays valid).
+        .values(related_owner_id=owner_id, updated_at=model.updated_at)
+        .returning(model.id)
+        .execution_options(synchronize_session="fetch")
+    )
+    await session.flush()
+    result = await session.execute(statement)
+    return len(result.scalars().all())
+
+
+class _TaskOrgRows(OrgRepository[Task]):
+    """``LINKED_RECORD_INTEGRITY`` yes-or-no checks only (``_holds``): no record is read."""
+
+    model = Task
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        return await self._holds(
+            scope, _linked_to(Task, related), Task.related_owner_id.is_distinct_from(owner_id)
+        )
+
+
+class _ActivityOrgRows(OrgRepository[Activity]):
+    """``LINKED_RECORD_INTEGRITY`` yes-or-no checks only (``_holds``): no record is read."""
+
+    model = Activity
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        return await self._holds(
+            scope,
+            _linked_to(Activity, related),
+            Activity.related_owner_id.is_distinct_from(owner_id),
+        )
+
+
 def _check_write(scope: VisibilityScope, organization_id: UUID) -> None:
     if not isinstance(scope, VisibilityScope):
         raise ScopeViolation("A record write needs a VisibilityScope.")
@@ -248,7 +329,18 @@ class SqlTaskRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._rows = TaskRows(session)
+        self._org_rows = _TaskOrgRows(session)
         self._session = session
+
+    async def set_related_owner(
+        self, scope: VisibilityScope, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        return await _set_related_owner(self._session, Task, TASK_RULE, scope, related, owner_id)
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        return await self._org_rows.has_other_related_owner(scope, related, owner_id)
 
     async def get(self, scope: VisibilityScope, task_id: UUID) -> TaskRecord | None:
         row = await self._rows.get(scope, task_id, include_archived=True)
@@ -296,7 +388,20 @@ class SqlActivityRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._rows = ActivityRows(session)
+        self._org_rows = _ActivityOrgRows(session)
         self._session = session
+
+    async def set_related_owner(
+        self, scope: VisibilityScope, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        return await _set_related_owner(
+            self._session, Activity, ACTIVITY_RULE, scope, related, owner_id
+        )
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        return await self._org_rows.has_other_related_owner(scope, related, owner_id)
 
     async def get(self, scope: VisibilityScope, activity_id: UUID) -> ActivityRecord | None:
         row = await self._rows.get(scope, activity_id, include_archived=True)

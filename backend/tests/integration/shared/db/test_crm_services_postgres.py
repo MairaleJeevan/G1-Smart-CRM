@@ -64,12 +64,14 @@ from g1crm.modules.sales.service import (
 from g1crm.modules.work.repository.models import Activity, Task
 from g1crm.modules.work.service import (
     ActivityCreate,
+    ActivityUpdate,
     MyTaskGroup,
     TaskCreate,
     TaskFilter,
     TaskStatus,
     TaskUpdate,
 )
+from g1crm.modules.work.service.impl import RelatedOwnerOutOfSync
 from g1crm.shared.context import RequestContext, Role
 from g1crm.shared.db.uow import UnitOfWork
 from g1crm.shared.errors import (
@@ -85,7 +87,13 @@ from g1crm.shared.visibility import OrgScope, OrgScopePurpose
 from tests.conftest import make_settings
 from tests.factories import user_context
 from tests.integration.shared.db.conftest import EngineFor
-from tests.integration.shared.db.support import REAL_POSTGRES, Tenant, make_uow, sqlstate
+from tests.integration.shared.db.support import (
+    PERMISSION_DENIED,
+    REAL_POSTGRES,
+    Tenant,
+    make_uow,
+    sqlstate,
+)
 from tests.integration.shared.db.test_organization_repository_postgres import (
     admin,
     executive,
@@ -965,35 +973,232 @@ async def test_work_an_owner_change_moves_visibility_in_the_same_transaction(
     await uow.rollback()
 
 
-async def test_work_rows_outside_the_acting_users_scope_stay_unchanged(
+async def make_stale(
+    engine: AsyncEngine, tenant: Tenant, model: type[Task] | type[Activity], record_id: UUID
+) -> None:
+    """Break the L1-2 invariant on purpose: store the West manager as the related owner, which
+    the North manager cannot see. As ``crm_app`` under RLS, an Org Admin context."""
+    uow, _ = await begin(engine, admin(tenant))
+    await uow.session.execute(
+        update(model).where(model.id == record_id).values(related_owner_id=tenant.west_manager)
+    )
+    await uow.commit()
+
+
+async def reassign_customer(
+    engine: AsyncEngine, ctx: RequestContext, tenant: Tenant, to: UUID
+) -> None:
+    uow, services = await begin(engine, ctx)
+    customer = await services.customers.get(ctx, tenant.customer)
+    data = CustomerAssign(
+        owner_id=to, reassign_linked=False, expected_updated_at=customer.updated_at
+    )
+    await services.customers.assign(ctx, tenant.customer, data)
+    await uow.commit()
+
+
+async def customer_owner(engine: AsyncEngine, tenant: Tenant) -> UUID:
+    uow, services = await begin(engine, admin(tenant))
+    owner: UUID = (await services.customers.get(admin(tenant), tenant.customer)).owner.id
+    await uow.rollback()
+    return owner
+
+
+async def test_work_a_hidden_stale_task_rolls_the_owner_change_back(
     app_engine: AsyncEngine, tenants: Tenants
 ) -> None:
-    """Option A: the handler writes through the manager's own scope; a row the manager cannot
-    see keeps its stored owner (RLS and the scope both stay in force)."""
+    """Decision B: the manager's conditional UPDATE cannot see the stale task; the yes-or-no
+    integrity check finds it and the whole reassignment rolls back. Nothing names the row."""
     mine, boss, north = tenants[0], admin(tenants[0]), manager(tenants[0])
     uow, services = await begin(app_engine, boss)
     visible = await services.tasks.create(boss, todo(("customer", mine.customer)))
     stale = await services.tasks.create(
         boss, todo(("customer", mine.customer), assignee_id=mine.west_manager)
     )
-    await uow.session.execute(
-        update(Task).where(Task.id == stale.id).values(related_owner_id=mine.west_manager)
-    )
     await uow.commit()
+    await make_stale(app_engine, mine, Task, stale.id)
 
-    uow, services = await begin(app_engine, north)
-    customer = await services.customers.get(north, mine.customer)
-    await services.customers.assign(
-        north,
-        mine.customer,
-        CustomerAssign(
-            owner_id=mine.manager, reassign_linked=False, expected_updated_at=customer.updated_at
-        ),
-    )
-    await uow.commit()
+    with pytest.raises(RelatedOwnerOutOfSync) as error:
+        await reassign_customer(app_engine, north, mine, mine.manager)
+    assert str(stale.id) not in str(error.value)
+    assert str(mine.west_manager) not in str(error.value)
 
-    assert await stored_owner(app_engine, mine, Task, visible.id) == mine.manager
+    assert await customer_owner(app_engine, mine) == mine.executive
+    assert await stored_owner(app_engine, mine, Task, visible.id) == mine.executive
     assert await stored_owner(app_engine, mine, Task, stale.id) == mine.west_manager
+    uow, services = await begin(app_engine, boss)
+    filters = AuditFilter(record_types=frozenset({RecordType.CUSTOMER}))
+    assert (await services.audit.search(boss, filters, PageRequest())).total_items == 0
+    await uow.rollback()
+
+
+async def test_work_a_hidden_stale_activity_rolls_the_owner_change_back(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, boss, north = tenants[0], admin(tenants[0]), manager(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    stale = (await services.activities.log(boss, note("customer", mine.customer))).activity
+    await uow.commit()
+    await make_stale(app_engine, mine, Activity, stale.id)
+
+    with pytest.raises(RelatedOwnerOutOfSync):
+        await reassign_customer(app_engine, north, mine, mine.manager)
+
+    assert await customer_owner(app_engine, mine) == mine.executive
+    assert await stored_owner(app_engine, mine, Activity, stale.id) == mine.west_manager
+
+
+async def test_work_an_org_admin_reaches_and_repairs_every_linked_row(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    mine, boss = tenants[0], admin(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    stale = await services.tasks.create(
+        boss, todo(("customer", mine.customer), assignee_id=mine.west_manager)
+    )
+    await uow.commit()
+    await make_stale(app_engine, mine, Task, stale.id)
+
+    await reassign_customer(app_engine, boss, mine, mine.manager)
+
+    assert await stored_owner(app_engine, mine, Task, stale.id) == mine.manager
+
+
+# ---------------------------------------------------------------- work: concurrent changes
+
+
+async def test_work_a_task_moved_to_another_customer_while_the_sync_waits_is_skipped(
+    engine_for: EngineFor, app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """The edit holds the task row; the sync's UPDATE waits, then PostgreSQL re-evaluates its
+    WHERE on the new row version: the task no longer links the customer and is not touched."""
+    mine, boss = tenants[0], admin(tenants[0])
+    other = await customer_for(app_engine, boss, "Other Ltd", owner_id=mine.west_manager)
+    uow, services = await begin(app_engine, boss)
+    moving = await services.tasks.create(boss, todo(("customer", mine.customer)))
+    await uow.commit()
+
+    edit, edit_services = await begin(engine_for("crm_worker"), boss)
+    to_other = TaskUpdate.model_validate(
+        {
+            "related": {"type": "customer", "id": str(other.id)},
+            "expected_updated_at": moving.updated_at.isoformat(),
+        }
+    )
+    await edit_services.tasks.update(boss, moving.id, to_other, moving.updated_at)
+    await edit.session.flush()  # the row is locked by the edit
+
+    sync, sync_services = await begin(app_engine, boss)
+    customer = await sync_services.customers.get(boss, mine.customer)
+    data = CustomerAssign(
+        owner_id=mine.manager, reassign_linked=False, expected_updated_at=customer.updated_at
+    )
+    await sync_services.customers.assign(boss, mine.customer, data)
+    waiting = asyncio.ensure_future(sync.commit())  # the handlers run here (R-5)
+    await asyncio.sleep(0.3)
+    assert not waiting.done()
+    await edit.commit()
+    await waiting
+
+    assert await customer_owner(app_engine, mine) == mine.manager
+    assert await stored_owner(app_engine, mine, Task, moving.id) == mine.west_manager
+
+
+async def test_work_an_activity_cannot_be_moved_so_the_sync_never_races_a_move(
+    engine_for: EngineFor, app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """Revision 0007 grants no UPDATE on an activity's related-record columns (LLD 2.5.5):
+    the move is refused by PostgreSQL, and the sync then stores the new owner."""
+    mine, boss = tenants[0], admin(tenants[0])
+    other = await customer_for(app_engine, boss, "Other Ltd", owner_id=mine.west_manager)
+    uow, services = await begin(app_engine, boss)
+    activity = (await services.activities.log(boss, note("customer", mine.customer))).activity
+    await uow.commit()
+
+    move, _ = await begin(engine_for("crm_worker"), boss)
+    with pytest.raises(DBAPIError) as error:
+        await move.session.execute(
+            update(Activity).where(Activity.id == activity.id).values(customer_id=other.id)
+        )
+    assert sqlstate(error.value) == PERMISSION_DENIED
+    await move.rollback()
+
+    await reassign_customer(app_engine, boss, mine, mine.manager)
+    assert await stored_owner(app_engine, mine, Activity, activity.id) == mine.manager
+
+
+async def test_work_concurrent_edits_are_not_overwritten_by_the_sync(
+    engine_for: EngineFor, app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """The sync writes ``related_owner_id`` only (``updated_at`` keeps the row's own value):
+    the edit's title, status and timestamp survive, and the owner is the new one."""
+    mine, boss = tenants[0], admin(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    task = await services.tasks.create(boss, todo(("customer", mine.customer)))
+    activity = (await services.activities.log(boss, note("customer", mine.customer))).activity
+    await uow.commit()
+
+    edit, edit_services = await begin(engine_for("crm_worker"), boss)
+    renamed = await edit_services.tasks.update(
+        boss,
+        task.id,
+        TaskUpdate(
+            title="Renamed", status=TaskStatus.IN_PROGRESS, expected_updated_at=task.updated_at
+        ),
+        task.updated_at,
+    )
+    reworded = await edit_services.activities.update(
+        boss,
+        activity.id,
+        ActivityUpdate(subject="Reworded", expected_updated_at=activity.updated_at),
+        activity.updated_at,
+    )
+    await edit.session.flush()
+
+    sync, sync_services = await begin(app_engine, boss)
+    customer = await sync_services.customers.get(boss, mine.customer)
+    data = CustomerAssign(
+        owner_id=mine.manager, reassign_linked=False, expected_updated_at=customer.updated_at
+    )
+    await sync_services.customers.assign(boss, mine.customer, data)
+    waiting = asyncio.ensure_future(sync.commit())
+    await asyncio.sleep(0.3)
+    assert not waiting.done()
+    await edit.commit()
+    await waiting
+
+    uow, services = await begin(app_engine, boss)
+    after_task = await services.tasks.get(boss, task.id)
+    after_activity = await services.activities.get(boss, activity.id)
+    await uow.rollback()
+    assert (after_task.title, after_task.status) == ("Renamed", TaskStatus.IN_PROGRESS)
+    assert after_task.updated_at == renamed.updated_at
+    assert after_activity.subject == "Reworded"
+    assert after_activity.updated_at == reworded.updated_at
+    assert await stored_owner(app_engine, mine, Task, task.id) == mine.manager
+    assert await stored_owner(app_engine, mine, Activity, activity.id) == mine.manager
+
+
+async def test_work_an_edit_after_the_sync_keeps_its_expected_timestamp(
+    app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """A sync is not an edit: a client holding the pre-sync ``updated_at`` is not stale."""
+    mine, boss = tenants[0], admin(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    task = await services.tasks.create(boss, todo(("customer", mine.customer)))
+    await uow.commit()
+    await reassign_customer(app_engine, boss, mine, mine.manager)
+
+    uow, services = await begin(app_engine, boss)
+    done = await services.tasks.update(
+        boss,
+        task.id,
+        TaskUpdate(status=TaskStatus.COMPLETED, expected_updated_at=task.updated_at),
+        task.updated_at,
+    )
+    await uow.commit()
+    assert done.status is TaskStatus.COMPLETED
+    assert await stored_owner(app_engine, mine, Task, task.id) == mine.manager
 
 
 async def test_work_a_failing_owner_sync_rolls_the_owner_change_back(
@@ -1057,9 +1262,10 @@ async def test_t_iso_tasks_and_activities_stay_in_their_organization(
         await services.tasks.get(admin(theirs), task.id)
     with pytest.raises(NotFound):
         await services.activities.get(admin(theirs), activity.id)
-    moved = await services.tasks.sync_related_owner(
-        admin(theirs), RecordKey(RecordType.CUSTOMER, mine.customer), theirs.admin
-    )
-    assert moved == 0
+    key = RecordKey(RecordType.CUSTOMER, mine.customer)
+    # Mine stores another owner, yet their UPDATE changes nothing and their yes-or-no check
+    # answers no: RLS and the organization filter keep both inside their organization.
+    assert await services.tasks.sync_related_owner(admin(theirs), key, theirs.admin) == 0
+    assert await services.activities.sync_related_owner(admin(theirs), key, theirs.admin) == 0
     await uow.rollback()
     assert await stored_owner(app_engine, mine, Task, task.id) == mine.executive

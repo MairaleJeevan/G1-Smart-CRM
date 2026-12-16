@@ -35,7 +35,13 @@ from g1crm.modules.work.repository.sql import (
 from g1crm.shared.db.scoped import ScopeViolation
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.records import RecordKey, RecordType
-from g1crm.shared.visibility import ScopeKind, UndecidedVisibilityRule, VisibilityScope
+from g1crm.shared.visibility import (
+    OrgScope,
+    OrgScopePurpose,
+    ScopeKind,
+    UndecidedVisibilityRule,
+    VisibilityScope,
+)
 from tests.support.fake_session import FakeSession, set_columns
 from tests.test_migration_revisions import load
 
@@ -279,3 +285,77 @@ async def test_task_save_stores_a_new_related_owner() -> None:
     await tasks(FakeSession([row])).save(scope(), original, related_owner_id=ME)
 
     assert row.related_owner_id == ME
+
+
+# --------------------------------------------------------------------------- owner changes
+
+CUSTOMER = RecordKey(RecordType.CUSTOMER, uuid4())
+
+
+def integrity(purpose: OrgScopePurpose = OrgScopePurpose.LINKED_RECORD_INTEGRITY) -> OrgScope:
+    return OrgScope(organization_id=ORG, purpose=purpose)
+
+
+def set_clause(sql: str) -> str:
+    return sql.split(" SET ", 1)[1].split(" WHERE ", 1)[0]
+
+
+@pytest.mark.parametrize("repo", [tasks, activities])
+@pytest.mark.asyncio
+async def test_the_sync_is_one_conditional_update_of_the_owner_only(repo: Any) -> None:
+    session = FakeSession([uuid4(), uuid4()])
+    owners = scope(ScopeKind.OWNERS, owners=frozenset({ME}))
+
+    moved = await repo(session).set_related_owner(owners, CUSTOMER, OWNER)
+
+    assert moved == 2
+    (sql,) = session.statements
+    (params,) = session.params
+    assert sql.startswith("UPDATE ")
+    table = sql.split()[1]
+    # Only the owner changes; ``updated_at`` keeps the row's own value (no ``onupdate``).
+    assert set_clause(sql) == (
+        f"related_owner_id=%(related_owner_id)s::UUID, updated_at={table}.updated_at"
+    )
+    where = sql.split(" WHERE ", 1)[1]
+    assert "organization_id = " in where and "customer_id = " in where
+    assert "related_owner_id IN " in where  # the actor's scope, as for reads
+    assert "archived_at" not in where  # archived rows are synced too
+    assert "RETURNING" in sql and "FOR UPDATE" not in sql
+    assert params["related_owner_id"] == OWNER and CUSTOMER.id in params.values()
+    assert ORG in params.values()
+
+
+@pytest.mark.asyncio
+async def test_the_sync_refuses_read_only_none_and_organization_scopes() -> None:
+    with pytest.raises(PermissionDenied):
+        await tasks(FakeSession()).set_related_owner(scope(read_only=True), CUSTOMER, OWNER)
+    with pytest.raises(UndecidedVisibilityRule):  # RB-03: never silently skipped
+        await tasks(FakeSession()).set_related_owner(scope(ScopeKind.NONE), CUSTOMER, OWNER)
+    with pytest.raises(ScopeViolation):
+        await activities(FakeSession()).set_related_owner(integrity(), CUSTOMER, OWNER)  # type: ignore[arg-type]
+    assert (
+        await activities(FakeSession()).set_related_owner(scope(ScopeKind.NONE), CUSTOMER, OWNER)
+        == 0
+    )
+
+
+@pytest.mark.parametrize("repo", [tasks, activities])
+@pytest.mark.asyncio
+async def test_the_integrity_check_is_a_yes_or_no_under_its_purpose(repo: Any) -> None:
+    session = FakeSession([True])
+
+    assert await repo(session).has_other_related_owner(integrity(), CUSTOMER, OWNER) is True
+    (sql,) = session.statements
+    assert sql.startswith("SELECT EXISTS")
+    assert "related_owner_id IS DISTINCT FROM" in sql and "customer_id = " in sql
+    assert "organization_id = " in sql
+    for purpose in set(OrgScopePurpose) - {OrgScopePurpose.LINKED_RECORD_INTEGRITY}:
+        with pytest.raises(ScopeViolation):
+            await repo(FakeSession()).has_other_related_owner(integrity(purpose), CUSTOMER, OWNER)
+    with pytest.raises(ScopeViolation):
+        await repo(FakeSession()).has_other_related_owner(scope(), CUSTOMER, OWNER)
+    assert (
+        await repo(FakeSession([False])).has_other_related_owner(integrity(), CUSTOMER, None)
+        is False
+    )

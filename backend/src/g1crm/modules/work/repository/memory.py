@@ -5,6 +5,10 @@ The methods match ``port.TaskStore`` and ``port.ActivityStore`` (async) and beha
 from that stored value, never from the related record's live owner. A row whose related
 owner was never recorded matches no owner (fail-closed) until it is set.
 
+Owner changes match ``sql.py``: ``set_related_owner`` changes only the stored owner of the
+visible rows linked to the record; ``has_other_related_owner`` answers yes or no under
+``LINKED_RECORD_INTEGRITY``.
+
 ``WorkTables`` keeps the shape the demo composition root uses (``tasks`` and ``activities``
 with ``rows``, ``snapshot`` and ``restore``), so one request stays all-or-nothing (LEAD-12)
 with the stored owners included.
@@ -17,12 +21,14 @@ from uuid import UUID
 
 from g1crm.modules.work.domain.records import ActivityRecord, TaskRecord
 from g1crm.modules.work.repository.port import KeepRelatedOwner, RelatedOwnerWrite
-from g1crm.shared.db.scoped import ScopeViolation
+from g1crm.shared.db.scoped import ScopeViolation, require_purpose
 from g1crm.shared.errors import PermissionDenied
 from g1crm.shared.inmemory import InMemoryTable, TenantRecord
 from g1crm.shared.records import RecordKey
 from g1crm.shared.visibility import (
     RB03_PD7,
+    OrgScope,
+    OrgScopePurpose,
     ScopeKind,
     UndecidedVisibilityRule,
     VisibilityScope,
@@ -119,6 +125,27 @@ def _task_query(scope: VisibilityScope) -> None:
         raise UndecidedVisibilityRule(RB03_PD7)
 
 
+def _sync_scope(scope: VisibilityScope) -> None:
+    if not isinstance(scope, VisibilityScope):
+        raise ScopeViolation("A record write needs a VisibilityScope.")
+    if scope.read_only:
+        raise PermissionDenied(_READ_ONLY)
+
+
+def _other_owner[R: TenantRecord](
+    table: OwnedTable[R],
+    linked: Callable[[R], bool],
+    scope: OrgScope,
+    owner_id: UUID | None,
+) -> bool:
+    """``LINKED_RECORD_INTEGRITY``: a yes or no, never which row."""
+    require_purpose(scope, OrgScopePurpose.LINKED_RECORD_INTEGRITY)
+    return any(
+        linked(r) and table.related_owner(scope.organization_id, r.id) != owner_id
+        for r in table.rows(scope.organization_id)
+    )
+
+
 class InMemoryTaskRepository:
     def __init__(self, tables: WorkTables) -> None:
         self._table = tables.tasks
@@ -174,6 +201,27 @@ class InMemoryTaskRepository:
             raise ScopeViolation("A task without a related record has no related owner.")
         return self._table.replace(record, owner)
 
+    async def set_related_owner(
+        self, scope: VisibilityScope, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        """As the SQL conditional UPDATE: visible rows linked to ``related``, archived
+        included; only the stored owner changes."""
+        _sync_scope(scope)
+        _task_query(scope)
+        linked = [
+            r
+            for r in self._table.rows(scope.organization_id)
+            if r.related == related and self._visible(scope, r)
+        ]
+        for record in linked:
+            self._table.replace(record, owner_id)
+        return len(linked)
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        return _other_owner(self._table, lambda r: r.related == related, scope, owner_id)
+
 
 class InMemoryActivityRepository:
     def __init__(self, tables: WorkTables) -> None:
@@ -218,3 +266,21 @@ class InMemoryActivityRepository:
         if before.related != record.related:
             raise ScopeViolation("The related record of an activity cannot change.")
         return self._table.replace(record, related_owner_id)
+
+    async def set_related_owner(
+        self, scope: VisibilityScope, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        _sync_scope(scope)
+        linked = [
+            r
+            for r in self._table.rows(scope.organization_id)
+            if r.related == related and self._visible(scope, r)
+        ]
+        for record in linked:
+            self._table.replace(record, owner_id)
+        return len(linked)
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        return _other_owner(self._table, lambda r: r.related == related, scope, owner_id)

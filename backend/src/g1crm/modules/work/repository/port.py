@@ -15,9 +15,19 @@ service reads that as "no task visible" (RB-03 decided 2026-12-16: option (a), t
 narrower reading of R-3 bullet 3).
 
 Every write passes ``related_owner_id``: the work service resolves it through the owning
-module's public service, and the ``…OwnerChanged`` handlers keep it current under the acting
-user's own scope (Project Owner decision 2026-12-16, option A). A task saved by a caller
-who cannot see its related record passes ``KEEP_RELATED_OWNER``: the stored value stays.
+module's public service. A task saved by a caller who cannot see its related record passes
+``KEEP_RELATED_OWNER``: the stored value stays.
+
+Owner changes (L1-2; Project Owner decisions 2026-12-16):
+
+- ``set_related_owner``: one conditional UPDATE of ``related_owner_id`` only, for the rows
+  linked to the record **and** visible under the acting user's ``VisibilityScope``,
+  archived included. PostgreSQL re-evaluates the condition after waiting for a concurrent
+  change of a row, so a row moved to another record is not touched, and no other column is
+  ever written (no lost update).
+- ``has_other_related_owner`` (``OrgScopePurpose.LINKED_RECORD_INTEGRITY``): whether any row
+  of the organization linked to the record still stores another owner. A yes or no only:
+  never an ID, an owner or any content. The service rolls the owner change back on yes.
 """
 
 from enum import Enum
@@ -25,7 +35,8 @@ from typing import Final, Protocol
 from uuid import UUID
 
 from g1crm.modules.work.domain.records import ActivityRecord, TaskRecord
-from g1crm.shared.visibility import VisibilityScope
+from g1crm.shared.records import RecordKey
+from g1crm.shared.visibility import OrgScope, VisibilityScope
 
 
 class KeepRelatedOwner(Enum):
@@ -59,6 +70,19 @@ class TaskStore(Protocol):
         related record does not change."""
         ...
 
+    async def set_related_owner(
+        self, scope: VisibilityScope, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        """Store ``owner_id`` on the visible rows linked to ``related``, archived included.
+        Only ``related_owner_id`` changes. Returns the number of rows changed."""
+        ...
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        """``LINKED_RECORD_INTEGRITY``: a row linked to ``related`` stores another owner."""
+        ...
+
 
 class ActivityStore(Protocol):
     async def get(self, scope: VisibilityScope, activity_id: UUID) -> ActivityRecord | None:
@@ -77,6 +101,19 @@ class ActivityStore(Protocol):
         self, scope: VisibilityScope, record: ActivityRecord, *, related_owner_id: UUID | None
     ) -> ActivityRecord:
         """Replace a visible activity. Its related record never changes."""
+        ...
+
+    async def set_related_owner(
+        self, scope: VisibilityScope, related: RecordKey, owner_id: UUID | None
+    ) -> int:
+        """Store ``owner_id`` on the visible rows linked to ``related``, archived included.
+        Only ``related_owner_id`` changes. Returns the number of rows changed."""
+        ...
+
+    async def has_other_related_owner(
+        self, scope: OrgScope, related: RecordKey, owner_id: UUID | None
+    ) -> bool:
+        """``LINKED_RECORD_INTEGRITY``: a row linked to ``related`` stores another owner."""
         ...
 
 

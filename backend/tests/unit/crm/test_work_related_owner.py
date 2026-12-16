@@ -29,6 +29,7 @@ from g1crm.modules.work.service import (
     TaskStatus,
     TaskUpdate,
 )
+from g1crm.modules.work.service.impl import RelatedOwnerOutOfSync
 from g1crm.shared.context import RequestContext, Role, ViewerScope
 from g1crm.shared.errors import NotFound
 from g1crm.shared.ids import new_id
@@ -272,11 +273,10 @@ async def test_a_customer_reassignment_cascades_to_contact_and_deal_records(
     assert activity_owner(s, on_deal.id) == RAHUL  # OpportunityOwnerChanged from the cascade
 
 
-@pytest.mark.asyncio
-async def test_rows_outside_the_acting_users_scope_stay_unchanged(s: DemoServices) -> None:
-    """Option A: the handler writes only what the acting user can see."""
-    in_scope = await s.tasks.create(PRIYA_CTX, task(related=related("lead", PRIYA_LEAD)))
-    stale = TaskRecord(
+def stale_task(owner: UUID) -> TaskRecord:
+    """A task linked to Priya's lead whose stored owner is wrong and outside the North
+    manager's scope (assigned to Karan, West): only a broken invariant produces one."""
+    return TaskRecord(
         organization_id=ORG,
         id=new_id(),
         title="Stale row",
@@ -291,13 +291,82 @@ async def test_rows_outside_the_acting_users_scope_stay_unchanged(s: DemoService
         created_at=NOW,
         updated_at=NOW,
     )
-    s.tables.work.tasks.insert(stale, KARAN)  # outside the North manager's scope
 
-    await assign_lead(s, MANAGER_CTX, RAHUL)
 
-    assert task_owner(s, in_scope.id) == RAHUL
-    assert task_owner(s, stale.id) == KARAN
-    assert s.tables.work.tasks.get(ORG, stale.id) == stale  # content untouched
+@pytest.mark.asyncio
+async def test_a_hidden_stale_task_makes_the_owner_change_fail(s: DemoServices) -> None:
+    """Decision B: the integrity check finds the row the actor cannot see; the error rolls the
+    whole request back (here: the snapshot that ``demo_unit_of_work`` restores)."""
+    in_scope = await s.tasks.create(PRIYA_CTX, task(related=related("lead", PRIYA_LEAD)))
+    stale = stale_task(KARAN)
+    s.tables.work.tasks.insert(stale, KARAN)
+    snapshot = s.tables.snapshot()
+
+    with pytest.raises(RelatedOwnerOutOfSync) as error:
+        await assign_lead(s, MANAGER_CTX, RAHUL)
+    assert str(stale.id) not in str(error.value) and str(KARAN) not in str(error.value)
+
+    s.tables.restore(snapshot)
+    assert s.tables.leads.table.get(ORG, PRIYA_LEAD).owner_id == PRIYA  # type: ignore[union-attr]
+    assert task_owner(s, in_scope.id) == PRIYA and task_owner(s, stale.id) == KARAN
+    assert s.tables.work.tasks.get(ORG, stale.id) == stale
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_stale_activity_makes_the_owner_change_fail(s: DemoServices) -> None:
+    note = (await s.activities.log(PRIYA_CTX, call("lead", PRIYA_LEAD))).activity
+    s.tables.work.activities.set_related_owner(ORG, note.id, KARAN)  # broken invariant
+
+    with pytest.raises(RelatedOwnerOutOfSync):
+        await assign_lead(s, MANAGER_CTX, RAHUL)
+
+
+@pytest.mark.asyncio
+async def test_an_org_admin_repairs_what_a_manager_cannot_see(s: DemoServices) -> None:
+    """The Org Admin's scope is the organization: every linked row is visible and synced."""
+    stale = stale_task(KARAN)
+    s.tables.work.tasks.insert(stale, KARAN)
+
+    await assign_lead(s, ADMIN_CTX, RAHUL)
+
+    assert task_owner(s, stale.id) == RAHUL
+    assert s.tables.work.tasks.get(ORG, stale.id) == stale  # only the stored owner changed
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_stale_row_fails_the_demo_request_without_naming_it() -> None:
+    app = make_app(demo_mode=True)
+    async with client_for(app) as client:
+        demo: DemoServices = app.state.demo
+        stale = stale_task(KARAN)
+        demo.tables.work.tasks.insert(stale, KARAN)
+        api = "/demo/api/v1"
+        lead = (await client.get(f"{api}/leads/{PRIYA_LEAD}")).json()["data"]
+
+        # The demo acts as the Org Admin, who sees every row: the sync repairs it.
+        response = await client.post(
+            f"{api}/leads/{PRIYA_LEAD}/assign",
+            json={"owner_id": str(RAHUL), "expected_updated_at": lead["updated_at"]},
+        )
+        assert response.status_code == 200
+        assert task_owner(demo, stale.id) == RAHUL
+
+        demo.tables.work.tasks.set_related_owner(ORG, stale.id, KARAN)  # broken again
+        lead = (await client.get(f"{api}/leads/{PRIYA_LEAD}")).json()["data"]
+
+        async def sees_nothing(*args: object) -> int:  # as if the row were outside the scope
+            return 0
+
+        demo.tasks._tasks.set_related_owner = sees_nothing  # type: ignore[attr-defined]
+        failed = await client.post(
+            f"{api}/leads/{PRIYA_LEAD}/assign",
+            json={"owner_id": str(PRIYA), "expected_updated_at": lead["updated_at"]},
+        )
+        assert failed.status_code == 500
+        assert str(stale.id) not in failed.text and str(KARAN) not in failed.text
+        after = (await client.get(f"{api}/leads/{PRIYA_LEAD}")).json()["data"]
+        assert after["owner"]["id"] == str(RAHUL)  # rolled back
+        assert task_owner(demo, stale.id) == KARAN
 
 
 @pytest.mark.asyncio

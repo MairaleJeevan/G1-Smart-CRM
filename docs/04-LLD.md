@@ -32,6 +32,7 @@
 | 1.9 | 2026-12-12 | **Section 6 v0.2: Project Owner decisions for the first AI implementation step (data-block encoder).** (1) Correction of approved text: Section 6.10.2 step 3 now names the escapes `\u003c`, `\u003e` and `\u0026` for `<`, `>` and `&`; in v0.1 the targets were lost, so the step read as a no-op. The intended behaviour (T-AI-09) is unchanged. (2) Refinement R-24 (AI module files marked `(new)` in 6.2.3) **approved**; it takes precedence over Section 1.2.1 until folded in, and Section 1.2.1 itself is not edited. (3) New approved decisions D6-41 (`DataBlockKind` values `scoring_input`, `followup_input`, `tool_result`) and D6-42 (`encode_user_element`, permitted elements `question` and `extra_instructions` only). (4) New test T-AI-49 (only the encoder builds the `crm_data` wrapper; production source only). Registers 6.18, 6.19, 6.20, 6.21, 6.21.1, 6.23.1 and 6.24.2 updated. R-25 to R-30 and every OQ6 and G6 item remain open. No other technical content changed. Sections 1 to 5 and Section 7 unchanged, except the approval-status statement of Section 1 (1.19), which now lists R-24 among the refinements that take precedence. |
 | 1.10 | 2026-12-12 | **Clarifications approved by the Project Owner after the review of the data-block encoder; no architecture change.** CL6-1 (Section 6.10.2): user text is encoded as one JSON string literal inside `<question>` or `<extra_instructions>`; its effect on model comprehension is to be measured by the evaluation suite (E4, E5). CL6-2 (6.10.2): NaN, positive and negative infinity and lone surrogates are refused with a fixed `ValueError` message that contains no input and keeps no original exception. CL1-1 (Sections 1.2 and 1.14): `backend/pyproject.toml` (`[tool.importlinter]`) is the single import-linter configuration; there is no `.importlinter` file, and the contracts of 1.14 are unchanged. Section 6 v0.3: 6.10.2, 6.16.2, 6.19 (T-AI-09), 6.21.1 and 6.27 updated. Section 1: clarification notes added to 1.2 and 1.14 and listed in 1.19; no Section 1 rule, contract or layout changed. |
 | 1.11 | 2026-12-15 | **Lock order for linked records, approved by the Project Owner (D3-44).** Section 3.9.1: CRM record rows are locked in the table order leads, customers, contacts, opportunities; a record that is being linked is locked `FOR SHARE` (as Section 2.7.1 already required for customers and contacts) and is validated again after the lock. Section 2.7.1 refers to the rule. No change to the schema, grants, RLS policies or API contracts. |
+| 1.12 | 2026-12-16 | **Keeping `related_owner_id` current, approved by the Project Owner.** Section 1.6: when a lead, customer, contact or opportunity changes owner, the `work` handlers write the new owner to the linked tasks and activities with one conditional `UPDATE` per table. The `UPDATE` uses the acting user's own `VisibilityScope` (no organization-wide write), changes only `related_owner_id` (not `updated_at`, not other fields) and includes archived rows. **Approved extension of `OrgScopePurpose.LINKED_RECORD_INTEGRITY`:** after the `UPDATE`, one yes-or-no check asks whether any linked task or activity still stores another owner. If it does, the whole owner change is rolled back. The check returns only a boolean: no row, ID, owner or content. Permitted callers, security constraints and tests are in Sections 1.6, 1.17 (T-ARCH-08) and 3.9.1. No change to the schema, grants, RLS policies, record visibility rules or API contracts. |
 
 ### Approval Authority (v1.0)
 
@@ -419,6 +420,7 @@ class OrgScopePurpose(StrEnum):
     SYSTEM_JOB = "system_job"                     # retention, overdue scan, closure
     AUDIT_READ = "audit_read"                     # Org Admin audit trail
     USAGE_METERING = "usage_metering"             # AI usage counters
+    LINKED_RECORD_INTEGRITY = "linked_record_integrity"  # yes-or-no checks only (3.9.1; v1.12, 1.6)
 
 @dataclass(frozen=True, slots=True)
 class OrgScope:
@@ -454,6 +456,46 @@ visible(task) =
    OR task.related_owner_id IN scope.owner_ids
    OR (scope.include_unassigned_leads AND task.related_type = 'lead' AND task.related_owner_id IS NULL)
 ```
+
+**Keeping `related_owner_id` current (v1.12, approved by the Project Owner).** The four `…OwnerChanged` handlers call `TaskService.sync_related_owner` and `ActivityService.sync_related_owner`. They run in the request's `UnitOfWork` transaction, after the owner change itself (R-5); an error in either rolls the whole request back.
+
+1. **Conditional `UPDATE`, in the acting user's scope.** Each repository runs one statement:
+
+   ```sql
+   UPDATE tasks                       -- or activities
+      SET related_owner_id = :new_owner, updated_at = tasks.updated_at
+    WHERE organization_id = :org      -- plus RLS
+      AND customer_id = :record       -- the column for the record's type
+      AND <visibility predicate of the acting user's VisibilityScope (R-3)>
+   RETURNING id
+   ```
+
+   - The scope is the user's own `VisibilityScope`, not an `OrgScope`. A read-only scope is refused.
+   - Only `related_owner_id` changes. `updated_at` keeps its value: the sync is not an edit, and a client holding the earlier `updated_at` is not stale.
+   - Archived rows are included; there is no `archived_at` filter.
+   - There is no read before the write. When a concurrent edit holds the row, PostgreSQL waits, then evaluates the `WHERE` again on the newest row version (READ COMMITTED). A task moved to another record in the meantime no longer matches and is left alone, and the edit's other fields are never overwritten.
+   - An activity cannot be moved: `crm_tenant` has no `UPDATE` on its related-record columns (Section 2.5.3).
+
+2. **Integrity check (approved extension of `OrgScopePurpose.LINKED_RECORD_INTEGRITY`).** After the `UPDATE`, each service asks one yes-or-no question with an `OrgScope` of that purpose:
+
+   ```sql
+   SELECT EXISTS (
+     SELECT 1 FROM tasks              -- or activities
+      WHERE organization_id = :org    -- plus RLS
+        AND customer_id = :record
+        AND related_owner_id IS DISTINCT FROM :new_owner)
+   ```
+
+   If the answer is yes, a row the acting user cannot see still stores another owner. The service raises `RelatedOwnerOutOfSync` and the whole owner change rolls back (500). An Org Admin, whose scope is the whole organization, can then make the change, which repairs every linked row.
+
+   Security constraints:
+   - **Permitted callers:** only `TaskServiceImpl.sync_related_owner` and `ActivityServiceImpl.sync_related_owner`, through `_Work._integrity_scope`, and the repositories' `has_other_related_owner`. T-ARCH-08 enforces this list.
+   - **Boolean only.** The check returns no row, ID, owner or content. The error message names no row, and the API answers with the generic 500 body.
+   - **Same organization only.** The query is filtered by organization and runs under RLS. There is no organization-wide read or write of record data.
+   - **Visibility rules unchanged.** The check reads no record for display and grants no access. The `UPDATE` stays limited to the user's scope.
+   - Other purposes, and a `VisibilityScope`, are refused (`ScopeViolation`).
+
+   Under the L1-2 invariant, the acting user sees every linked row: the owner change requires seeing the record, and the task and activity predicate on `related_owner_id` is the same. The check therefore fails only when stored data is already stale, or when a concurrent change made it so. Owner changes in other paths (data import, erasure) must publish the same events.
 
 ## 1.7 Repository Interfaces
 
@@ -1190,7 +1232,7 @@ backend/tests/
 | T-ARCH-05 | Tools are read-only | Every registered `ToolSpec` has `access == "read_only"` and its `call` resolves to a method marked `@read_only` on a public service Protocol. |
 | T-ARCH-06 | Tool argument schemas | No tool argument model has fields named `organization_id`, `org_id`, `user_id`, `actor` or similar identity fields; all schemas are strict (no extra properties). |
 | T-ARCH-07 | Repository signatures | Every public async method of every `ScopedRepository` / `OrgRepository` subclass has a first parameter `scope` annotated `VisibilityScope` or `OrgScope` with no default. |
-| T-ARCH-08 | Org-wide scopes are justified | `OrgScopePurpose.DUPLICATE_CHECK` is used only in leads/customers duplicate checks; `SYSTEM_JOB` only in `jobs.py` handlers (AST scan). |
+| T-ARCH-08 | Org-wide scopes are justified | `OrgScopePurpose.DUPLICATE_CHECK` is used only in leads/customers duplicate checks; `SYSTEM_JOB` only in `jobs.py` handlers; `LINKED_RECORD_INTEGRITY` only in the yes-or-no checks of Section 3.9.1 and, in the `work` module, in `sync_related_owner` (v1.12, Section 1.6) (AST scan). |
 | T-ARCH-09 | Context construction | `ContextFactory` is called only from `g1crm.api.deps`, `g1crm.worker.runner` and test factories; constructing `RequestContext` directly raises. |
 | T-ARCH-10 | Service signatures | Every public method of every service Protocol takes `ctx: RequestContext` (or `pctx: PlatformContext` on platform ports) as its first parameter. |
 | T-ARCH-11 | Endpoint authentication | Every route depends on `get_request_context` or `get_platform_context`, except routes in `public_routes.py`. |
@@ -4420,6 +4462,7 @@ All platform endpoints require a Super Admin session with MFA (Section 3.5.2). T
   - The locking query carries the caller's visibility scope. After a wait, PostgreSQL evaluates it again on the newest row version. Organization, visibility, existence, archive state and "the contact belongs to the customer" are therefore checked on locked rows. A record that left the scope is not found; an archived one is refused with `linked_record_archived`.
   - Some requests learn the links only from a record that comes later in the order: `PATCH` of an opportunity or a contact. They read that record without a lock and validate it, lock the linked records, and then lock the record itself and validate it again. `expected_updated_at` guarantees that both reads saw the same links. A request that changes no link locks only its own record.
   - When only the customer of an opportunity changes, its contact is locked too, including a contact that the caller cannot see. That check returns a yes or no and nothing else (`OrgScopePurpose.LINKED_RECORD_INTEGRITY`).
+  - The `work` handlers of the `…OwnerChanged` events take no explicit locks. Their conditional `UPDATE` locks only the task and activity rows that it changes, and those come after every CRM record row. The yes-or-no check after it uses the same purpose and returns nothing else (v1.12, Section 1.6).
   - Foreign key checks take `FOR KEY SHARE` locks on the linked rows by themselves. Those rows are already locked by then, so the order holds.
   - A row locked `FOR SHARE` is never locked `FOR UPDATE` later in the same transaction: two requests doing this would deadlock.
   - The handlers of `UserRecordsReassignmentRequested` (ORG-04) and `CustomerOwnerChanged` (CUST-07) lock rows, so their order in `api/events_wiring.py` follows this rule.
