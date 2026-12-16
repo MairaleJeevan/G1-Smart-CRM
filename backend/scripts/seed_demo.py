@@ -93,14 +93,23 @@ async def verify_target(connection: AsyncConnection) -> None:
     ).scalar_one_or_none()
     if revision != REQUIRED_REVISION:
         sys.exit(f"The database must be at revision {REQUIRED_REVISION}; run the migrations first.")
-    exists = (
+    organization_exists = (
+        await connection.execute(
+            text("SELECT 1 FROM public.organizations WHERE business_email = :email"),
+            {"email": f"office@{DOMAIN}"},
+        )
+    ).first()
+    admin_credential_exists = (
         await connection.execute(
             text("SELECT 1 FROM auth.credentials WHERE email_normalized = :email"),
             {"email": f"admin@{DOMAIN}"},
         )
     ).first()
-    if exists is not None:
-        sys.exit("The demo organization already exists in this database; nothing was changed.")
+    if organization_exists is not None or admin_credential_exists is not None:
+        sys.exit(
+            "Demo seed data already exists or is incomplete in this database. "
+            "Stop and inspect the demo organization before attempting another seed."
+        )
 
 
 def users(organization: UUID, team: UUID) -> list[dict[str, Any]]:
@@ -148,7 +157,7 @@ async def seed_organization(settings: Settings, password_hash: str) -> list[dict
                     "INSERT INTO public.organizations (id, name, business_email, contact_number, "
                     "default_country, currency, default_timezone, viewer_scope, ai_enabled, "
                     "ai_monthly_token_limit) VALUES (:id, :name, :email, '+91 80 4000 0000', "
-                    "'IN', 'INR', 'Asia/Kolkata', 'organization', true, 200000)"
+                    "'IN', 'INR', 'Asia/Kolkata', 'organization', false, 200000)"
                 ),
                 {"id": organization, "name": ORGANIZATION, "email": f"office@{DOMAIN}"},
             )
