@@ -329,9 +329,12 @@ def env_module(no_database_settings: None, refuse_engine: None) -> ModuleType:
 
 
 def settings_from(monkeypatch: pytest.MonkeyPatch, *envs: dict[str, str]) -> Any:
+    monkeypatch.delenv("G1CRM_DEMO_MODE", raising=False)
+
     for env in envs:
         for name, value in env.items():
             monkeypatch.setenv(name, value)
+
     from g1crm.shared.settings import Settings
 
     return Settings()
