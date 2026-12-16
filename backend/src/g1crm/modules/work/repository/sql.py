@@ -360,6 +360,7 @@ class SqlTaskRepository:
     ) -> TaskRecord:
         _check_write(scope, record.organization_id)
         await self._rows.add(scope, task_row(record, related_owner_id))
+        await self._session.flush()  # sessions do not autoflush: later reads must see it
         return record
 
     async def save(
@@ -378,6 +379,7 @@ class SqlTaskRepository:
         values = _task_values(record, related_owner_id)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        await self._session.flush()
         return record
 
 
@@ -421,6 +423,7 @@ class SqlActivityRepository:
     ) -> ActivityRecord:
         _check_write(scope, record.organization_id)
         await self._rows.add(scope, activity_row(record, related_owner_id))
+        await self._session.flush()
         return record
 
     async def save(
@@ -436,6 +439,7 @@ class SqlActivityRepository:
         values = _activity_values(record, related_owner_id)
         for column in self.update_columns:
             setattr(row, column, values[column])
+        await self._session.flush()
         return record
 
 

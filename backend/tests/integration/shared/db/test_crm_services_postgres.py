@@ -6,12 +6,14 @@ connection of the concurrency tests logs in as ``crm_worker`` (the same ``crm_te
 """
 
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -119,13 +121,50 @@ def west_manager(tenant: Tenant) -> RequestContext:
     )
 
 
+_OPENED: list[UnitOfWork] = []
+
+
 async def begin(engine: AsyncEngine, ctx: RequestContext) -> tuple[UnitOfWork, ServiceContainer]:
     """What the composition root does for a request, with the production subscriptions."""
     uow = make_uow(engine, build_event_bus())
+    _OPENED.append(uow)
     await uow.begin(ctx.organization_id, ctx.user_id)
     container = ServiceContainer(uow, make_settings())
     uow.bind(ctx, container)
     return uow, container
+
+
+async def _end(uow: UnitOfWork) -> None:
+    """Roll back ``uow`` if it is still open; a no-op once it has ended. While a background
+    task still runs a statement or a commit on it, wait for that task (up to 5 seconds)."""
+    deadline = asyncio.get_running_loop().time() + 5
+    while True:
+        try:
+            await uow.rollback()
+            return
+        except Exception:
+            if asyncio.get_running_loop().time() > deadline:
+                raise
+            await asyncio.sleep(0.05)
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def end_open_units(tenants: Tenants) -> AsyncIterator[None]:
+    """Ends every unit of work a test leaves open, also when an assertion fails before the
+    test's own ``commit`` or ``rollback``. It depends on ``tenants``, so it runs before the
+    tenants' rows are deleted: no lock is left held, and every connection goes back to its
+    pool before the engines are disposed. Oldest first, which releases the lock holder."""
+    _OPENED.clear()
+    yield
+    units, failures = list(_OPENED), []
+    _OPENED.clear()
+    for uow in units:
+        try:
+            await _end(uow)
+        except Exception as error:  # still end the others
+            failures.append(error)
+    if failures:
+        raise failures[0]
 
 
 def seeded(tenant: Tenant, table: str) -> UUID:
@@ -1095,10 +1134,12 @@ async def test_work_a_task_moved_to_another_customer_while_the_sync_waits_is_ski
     )
     await sync_services.customers.assign(boss, mine.customer, data)
     waiting = asyncio.ensure_future(sync.commit())  # the handlers run here (R-5)
-    await asyncio.sleep(0.3)
-    assert not waiting.done()
-    await edit.commit()
-    await waiting
+    try:
+        await asyncio.sleep(0.3)
+        assert not waiting.done()
+    finally:  # the edit always ends and the sync's commit always finishes
+        await edit.commit()
+        await waiting
 
     assert await customer_owner(app_engine, mine) == mine.manager
     assert await stored_owner(app_engine, mine, Task, moving.id) == mine.west_manager
@@ -1162,10 +1203,12 @@ async def test_work_concurrent_edits_are_not_overwritten_by_the_sync(
     )
     await sync_services.customers.assign(boss, mine.customer, data)
     waiting = asyncio.ensure_future(sync.commit())
-    await asyncio.sleep(0.3)
-    assert not waiting.done()
-    await edit.commit()
-    await waiting
+    try:
+        await asyncio.sleep(0.3)
+        assert not waiting.done()
+    finally:  # the edit always ends and the sync's commit always finishes
+        await edit.commit()
+        await waiting
 
     uow, services = await begin(app_engine, boss)
     after_task = await services.tasks.get(boss, task.id)

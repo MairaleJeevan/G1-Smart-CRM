@@ -287,6 +287,26 @@ async def test_task_save_stores_a_new_related_owner() -> None:
     assert row.related_owner_id == ME
 
 
+@pytest.mark.asyncio
+async def test_every_write_is_flushed_so_later_reads_in_the_request_see_it() -> None:
+    """Sessions are built with ``autoflush=False``: without a flush, a task created in a
+    request is missing from the next query of that request (the dashboard's pending count)."""
+    session = FakeSession()
+    await tasks(session).add(scope(), task(), related_owner_id=OWNER)
+    await activities(session).add(scope(), activity(), related_owner_id=OWNER)
+    assert len(session.added) == 2 and session.flushes == 2
+
+    original = task()
+    session = FakeSession([task_row(original, related_owner_id=OWNER)])
+    await tasks(session).save(scope(), original, related_owner_id=KEEP_RELATED_OWNER)
+    assert session.flushes == 1
+
+    noted = activity()
+    session = FakeSession([activity_row(noted, related_owner_id=OWNER)])
+    await activities(session).save(scope(), noted, related_owner_id=OWNER)
+    assert session.flushes == 1
+
+
 # --------------------------------------------------------------------------- owner changes
 
 CUSTOMER = RecordKey(RecordType.CUSTOMER, uuid4())
