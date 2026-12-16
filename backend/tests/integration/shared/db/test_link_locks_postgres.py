@@ -42,6 +42,7 @@ from g1crm.modules.leads.service import (
 )
 from g1crm.modules.organization.service import ReassignableType, ReassignRecords
 from g1crm.modules.sales.repository.models import Opportunity
+from g1crm.modules.sales.repository.sql import SqlOpportunityRepository
 from g1crm.modules.sales.service import OpportunityUpdate
 from g1crm.shared.context import RequestContext
 from g1crm.shared.db.uow import UnitOfWork
@@ -664,3 +665,133 @@ async def test_linking_archiving_and_reassigning_at_once_never_deadlock(
     )
     assert broken.scalar_one() == 0
     await uow.rollback()
+
+
+# ---------------------------------------------------------------- shared links, races, order
+
+
+async def test_two_conversions_linking_one_contact_do_not_wait_for_each_other(
+    engine_for: EngineFor, app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """LEAD-12 with ``link`` for both the customer and the contact: each conversion locks the
+    two linked rows ``FOR SHARE`` (D3-44), so two of them never wait for each other."""
+    mine, boss = tenants[0], admin(tenants[0])
+    uow, services = await begin(app_engine, boss)
+    contact, _ = await services.contacts.create(boss, person(mine.customer))
+    await uow.commit()
+    leads = [await qualified_lead(app_engine, boss) for _ in range(2)]
+
+    first, services = await begin(app_engine, boss)
+    second, second_services = await begin(engine_for("crm_worker"), boss)
+    await second.session.execute(text("SET LOCAL lock_timeout = '300ms'"))
+
+    results = [
+        await services.leads.convert(boss, leads[0].id, linking(mine, leads[0], contact.id)),
+        await second_services.leads.convert(boss, leads[1].id, linking(mine, leads[1], contact.id)),
+    ]
+    await second.commit()
+    await first.commit()
+
+    for result in results:
+        assert result.lead.status is LeadStatus.CONVERTED
+        assert result.contact.id == contact.id
+        assert result.customer is not None and result.customer.id == mine.customer
+        assert result.opportunity is not None
+
+
+def linking(mine: Tenant, lead: Any, contact: UUID) -> ConversionRequest:
+    return ConversionRequest(
+        customer=ConversionCustomer(action=CustomerAction.LINK, customer_id=mine.customer),
+        contact=ConversionContact(action=ContactAction.LINK, contact_id=contact),
+        opportunity=ConversionOpportunity(
+            create=True,
+            name="Shared contact",
+            value=Decimal("5.00"),
+            stage_id=mine.open_stage,
+            expected_close_date=CLOSE,
+        ),
+        expected_updated_at=lead.updated_at,
+    )
+
+
+@pytest.mark.parametrize("archive_first", [True, False])
+async def test_cust_06_archiving_a_contact_while_a_deal_edit_links_it(
+    archive_first: bool, engine_for: EngineFor, app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """``PATCH`` of a deal learns its links from the deal, which comes later in the order. It
+    locks the contact first, so the archive and the link see each other's result:
+
+    - archive first: the link waits, then is refused with ``linked_record_archived``;
+    - link first: the archive waits; after a rollback or a commit of the link it archives."""
+    mine, boss = tenants[0], admin(tenants[0])
+    worker = engine_for("crm_worker")
+    uow, services = await begin(app_engine, boss)
+    contact, _ = await services.contacts.create(boss, person(mine.customer))
+    await uow.commit()
+    deal = await deal_for(app_engine, boss, mine, mine.customer)
+    link = OpportunityUpdate(primary_contact_id=contact.id, expected_updated_at=deal.updated_at)
+
+    if archive_first:
+        first, services = await begin(app_engine, boss)
+        await services.contacts.archive(boss, contact.id)
+        second, second_services = await begin(worker, boss)
+        waiting = await waits(
+            second_services.opportunities.update(boss, deal.id, link, deal.updated_at)
+        )
+        await first.commit()
+        with pytest.raises(ValidationFailed) as error:
+            await waiting
+        assert [d.code for d in error.value.details] == ["linked_record_archived"]
+        await second.rollback()
+        uow, services = await begin(app_engine, boss)
+        assert (await services.opportunities.get(boss, deal.id)).primary_contact is None
+        await uow.rollback()
+        return
+
+    for commit in (False, True):
+        first, services = await begin(app_engine, boss)
+        await services.opportunities.update(boss, deal.id, link, deal.updated_at)
+        second, second_services = await begin(worker, boss)
+        waiting = await waits(second_services.contacts.archive(boss, contact.id))
+        await (first.commit() if commit else first.rollback())
+        assert (await waiting).archived
+        await second.rollback()  # keep the contact active for the next round
+
+    uow, services = await begin(app_engine, boss)
+    linked = (await services.opportunities.get(boss, deal.id)).primary_contact
+    assert linked is not None and linked.id == contact.id
+    assert not (await services.contacts.get(boss, contact.id)).archived
+    await uow.rollback()
+
+
+async def test_a_deal_edit_waits_for_its_lead_without_holding_the_deal(
+    engine_for: EngineFor, app_engine: AsyncEngine, tenants: Tenants
+) -> None:
+    """Deadlock-sensitive pair. ORG-04 locks leads, then deals. A deal edit that links a lead
+    starts from the deal, the opposite way round. Under the order of 3.9.1 it locks the lead
+    first and holds nothing while it waits; if it held the deal, the other side's next lock
+    would wait for it, and PostgreSQL would have to abort one of them (40P01)."""
+    scene = await Scene(app_engine, tenants[0]).build()
+    boss = scene.boss
+    scope = VisibilityPolicy().scope_for(boss)
+
+    holder, _ = await begin(engine_for("crm_worker"), boss)
+    await holder.session.execute(text("SET LOCAL lock_timeout = '300ms'"))
+    assert await SqlLeadRepository(holder.session).get(scope, scene.lead.id, for_update=True)
+
+    editor, services = await begin(app_engine, boss)
+    change = OpportunityUpdate(
+        associated_lead_id=scene.lead.id, expected_updated_at=scene.deal.updated_at
+    )
+    waiting = await waits(
+        services.opportunities.update(boss, scene.deal.id, change, scene.deal.updated_at)
+    )
+
+    # The next lock in the order is free: the waiting edit does not hold its deal.
+    deals = SqlOpportunityRepository(holder.session)
+    assert await deals.get(scope, scene.deal.id, for_update=True) is not None
+    await holder.rollback()
+
+    edited = await waiting
+    await editor.commit()
+    assert edited.associated_lead is not None and edited.associated_lead.id == scene.lead.id
