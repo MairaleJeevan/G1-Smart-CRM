@@ -31,6 +31,7 @@ DIALECT = postgresql.dialect()  # type: ignore[no-untyped-call]
 MODEL_MODULES = (
     "g1crm.modules.organization.repository.models",
     "g1crm.modules.platform.repository.models",
+    "g1crm.modules.identity.repository.models",
     "g1crm.modules.customers.repository.models",
     "g1crm.modules.leads.repository.models",
     "g1crm.modules.sales.repository.models",
@@ -48,6 +49,12 @@ TABLES = (
     "platform.platform_settings",
     "platform.health_metrics",
     "platform.organization_closures",
+    "auth.credentials",
+    "auth.sessions",
+    "auth.refresh_tokens",
+    "auth.one_time_tokens",
+    "auth.mfa_secrets",
+    "auth.login_attempts",
     "public.leads",
     "public.customers",
     "public.contacts",
@@ -130,7 +137,7 @@ def _cells(line: str) -> list[str]:
 def lld_columns() -> dict[str, dict[str, LldColumn]]:
     """``schema.table`` -> column -> definition, from the 2.3 column tables."""
     text = LLD.read_text(encoding="utf-8")
-    start = text.index("### 2.3.3 platform module")
+    start = text.index("### 2.3.2 identity module")
     end = text.index("### 2.3.12 Migration metadata")
     result: dict[str, dict[str, LldColumn]] = {}
     current: str | None = None
@@ -201,7 +208,7 @@ def lld_index_names() -> set[str]:
                 names.add(token)
             elif token.startswith("__") and base is not None:
                 names.add(base + token)
-    section = text[text.index("### 2.3.3 platform module") : text.index("### 2.3.12")]
+    section = text[text.index("### 2.3.2 identity module") : text.index("### 2.3.12")]
     names |= set(re.findall(r"`((?:ix|uq)_\w+__\w+)\b", section))
     return names
 

@@ -242,7 +242,11 @@ async def handle_g1_error(request: Request, exc: Exception) -> JSONResponse:
             extra={"reference_id": reference_id},
         )
     code = exc.code if exc.code in MESSAGES else INTERNAL_ERROR
-    return error_response(status_code, code, reference_id, [_detail(d) for d in exc.details])
+    retry_after = getattr(exc, "retry_after", None)
+    headers = {"Retry-After": str(retry_after)} if isinstance(retry_after, int) else None
+    return error_response(
+        status_code, code, reference_id, [_detail(d) for d in exc.details], headers=headers
+    )
 
 
 def _field_path(location: Sequence[object]) -> str:

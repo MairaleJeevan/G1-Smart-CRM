@@ -97,6 +97,9 @@ EXPECTED_CHAIN = [
     "0009_audit",
     "0010_ai",
     "0011_jobs",
+    # RB-04 (Project Owner, 2026-12-16): written after 0005-0011 were applied, so it revises
+    # 0011_jobs and keeps one linear chain.
+    "0004_identity",
 ]
 
 
@@ -106,7 +109,7 @@ def test_only_the_approved_revisions_exist_in_lld_order() -> None:
 
     assert script.get_heads() == [EXPECTED_CHAIN[-1]]
     assert chain == EXPECTED_CHAIN
-    assert not any(r.startswith(("0004", "0012")) for r in chain)
+    assert not any(r.startswith("0012") for r in chain)
 
 
 # --------------------------------------------------------------------------- env.py
@@ -121,6 +124,7 @@ def test_env_offline_mode_needs_no_credentials_and_uses_base_metadata() -> None:
     assert module.MODEL_MODULES == (
         "g1crm.modules.organization.repository.models",
         "g1crm.modules.platform.repository.models",
+        "g1crm.modules.identity.repository.models",
         "g1crm.modules.customers.repository.models",
         "g1crm.modules.leads.repository.models",
         "g1crm.modules.sales.repository.models",
@@ -141,6 +145,12 @@ def test_env_offline_mode_needs_no_credentials_and_uses_base_metadata() -> None:
         "platform.platform_settings",
         "platform.health_metrics",
         "platform.organization_closures",
+        "auth.credentials",
+        "auth.sessions",
+        "auth.refresh_tokens",
+        "auth.one_time_tokens",
+        "auth.mfa_secrets",
+        "auth.login_attempts",
         "customers",
         "contacts",
         "leads",
@@ -184,10 +194,12 @@ def test_env_schema_filter_covers_default_and_model_schemas_only() -> None:
     module, _ = run_env(alembic_config(), as_sql=True)
 
     assert module.include_name(None, "schema", {}) is True
-    # The platform models use the platform schema (LLD 2.3.3); auth has no model yet.
-    assert module.managed_schemas() == frozenset({"platform"})
+    # The platform models use the platform schema (LLD 2.3.3), the identity models the auth
+    # schema (2.3.2, revision 0004); sec holds functions only.
+    assert module.managed_schemas() == frozenset({"platform", "auth"})
     assert module.include_name("platform", "schema", {}) is True
-    assert module.include_name("auth", "schema", {}) is False
+    assert module.include_name("auth", "schema", {}) is True
+    assert module.include_name("sec", "schema", {}) is False
     assert module.include_name("some_table", "table", {"schema_name": None}) is True
 
 

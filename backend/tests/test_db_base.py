@@ -251,10 +251,11 @@ def test_base_metadata_has_no_default_schema() -> None:
 
 def test_only_the_lld_tables_are_registered() -> None:
     """Every models module of ``migrations/env.py`` is imported, so the result does not
-    depend on test order. The ``auth`` tables (LLD 2.3.2) are missing: RB-04."""
+    depend on test order. The ``auth`` tables (LLD 2.3.2) came with RB-04 (2026-12-16)."""
     for module in (
         "g1crm.modules.organization.repository.models",
         "g1crm.modules.platform.repository.models",
+        "g1crm.modules.identity.repository.models",
         "g1crm.modules.customers.repository.models",
         "g1crm.modules.leads.repository.models",
         "g1crm.modules.sales.repository.models",
@@ -276,6 +277,12 @@ def test_only_the_lld_tables_are_registered() -> None:
         "platform.platform_settings",
         "platform.health_metrics",
         "platform.organization_closures",
+        "auth.credentials",
+        "auth.sessions",
+        "auth.refresh_tokens",
+        "auth.one_time_tokens",
+        "auth.mfa_secrets",
+        "auth.login_attempts",
         "customers",
         "contacts",
         "leads",

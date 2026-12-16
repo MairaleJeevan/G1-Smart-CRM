@@ -24,6 +24,11 @@ dependencies = [
     # The Claude API SDK, the approved AI dependency (HLD ADR-06; LLD 6.1.2 AIP13). Imported
     # only by g1crm.modules.ai.gateway (contract C5). Tests mock it; they never call the API.
     "anthropic>=2.20,<3",
+    # Identity (RB-08, approved by the Project Owner on 2026-12-16): Argon2id password hashes
+    # (LLD 2.3.2 ck_credentials__argon2id) and HS256 access tokens (LLD 3.5.1, D3-2).
+    # Imported only by g1crm.modules.identity.
+    "argon2-cffi>=25.1,<26",
+    "PyJWT>=2.10,<3",
 ]
 
 [project.optional-dependencies]
@@ -108,7 +113,7 @@ forbidden_modules = [
 ]
 
 # C1 (LLD 1.13): module order, top to bottom. A module may import only modules below it.
-# Partial: identity, dataio and platform have no service yet.
+# Partial: dataio and platform have no service yet. identity sits beside leads (LLD 1.13).
 [[tool.importlinter.contracts]]
 name = "C1 (partial): module layers"
 type = "layers"
@@ -116,7 +121,7 @@ layers = [
     "g1crm.modules.ai",
     "g1crm.modules.reporting | g1crm.modules.notifications",
     "g1crm.modules.work",
-    "g1crm.modules.leads",
+    "g1crm.modules.leads | g1crm.modules.identity",
     "g1crm.modules.sales",
     "g1crm.modules.customers",
     "g1crm.modules.organization",
@@ -276,12 +281,14 @@ allowed_importers = ["g1crm.api.deps"]
 # exempts (identity.repository, platform.repository, api.container, worker.runner), and
 # import-linter refuses source modules and ignore_imports that match nothing. So today no
 # module and no composition root may import either engine. Add each source module and
-# ignore rule in the phase that creates it (F4, F5, F7).
+# ignore rule in the phase that creates it (F4, F5, F7). identity.repository.auth_lookup: MVP
+# authentication (Project Owner decision 2026-12-16).
 [[tool.importlinter.contracts]]
 name = "C8 (partial): only identity uses the auth engine; only platform uses the platform engine"
 type = "forbidden"
 source_modules = ["g1crm.modules", "g1crm.api"]
 forbidden_modules = ["g1crm.shared.db.auth_engine", "g1crm.shared.db.platform_engine"]
+ignore_imports = ["g1crm.modules.identity.repository.auth_lookup -> g1crm.shared.db.auth_engine"]
 
 # C9 (LLD 1.14): modules never import composition roots. Partial: of the four roots only
 # g1crm.api exists; worker, scheduler and cli are added when they are created (F7, F5).
@@ -306,5 +313,6 @@ containers = [
     "g1crm.modules.reporting",
     "g1crm.modules.notifications",
     "g1crm.modules.audit",
+    "g1crm.modules.identity",
 ]
 layers = ["(api) | (handlers)", "service", "(repository)", "(domain)"]

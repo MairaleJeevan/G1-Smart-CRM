@@ -4,8 +4,9 @@ Every other route must depend on ``get_request_context`` or ``get_platform_conte
 (``g1crm.api.deps``, added in F4b). ``tests/architecture/test_endpoint_auth.py`` checks the
 route table against this module.
 
-- ``PUBLIC_ROUTES``: the public endpoints that exist. The pre-authentication endpoints of
-  LLD 3.5.3 (``/api/v1/auth/...``) are added here when F5 implements them.
+- ``PUBLIC_ROUTES``: the public endpoints that exist. Of the pre-authentication endpoints of
+  LLD 3.5.3 only login and refresh exist (MVP subset, Project Owner decision 2026-12-16);
+  they are installed only when authentication is configured (``g1crm.api.v1``).
 - ``DEMO_ROUTES``: the demo-mode routes (``g1crm.api.demo``). They exist only when
   ``G1CRM_DEMO_MODE`` is on, which is refused in production, and each depends on
   ``g1crm.api.deps.get_demo_context`` (a fixed demo user, not authentication).
@@ -19,6 +20,8 @@ PUBLIC_ROUTES: Final = frozenset(
     {
         ("GET", "/health"),
         ("GET", "/health/db"),
+        ("POST", "/api/v1/auth/login"),  # AUTH-API-04
+        ("POST", "/api/v1/auth/refresh"),  # AUTH-API-06: refresh cookie and CSRF token
     }
 )
 

@@ -112,6 +112,12 @@ class Settings(BaseSettings):
     # Monthly token limit per organization for the in-process usage meter (LLD 6.12, AI-50).
     ai_monthly_token_limit: int = Field(default=2_000_000, ge=1, le=1_000_000_000)
 
+    # ------------------------------------------------------------------ identity (Section 4)
+    # The master secret of the access-token, CSRF and IP-hash keys (LLD 3.5.1, 4.4). Local
+    # development and demos only (RB-09 is open: production secret storage is undecided):
+    # the operator puts it in their own .env. Without it no /api/v1 route is installed.
+    jwt_signing_key: SecretStr | None = None
+
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
         if self.ai_model not in ALLOWED_AI_MODELS:
@@ -122,6 +128,8 @@ class Settings(BaseSettings):
             raise ValueError("G1CRM_DEBUG must be false when G1CRM_ENVIRONMENT=production")
         if self.environment is Environment.PRODUCTION and self.demo_mode:
             raise ValueError("G1CRM_DEMO_MODE must be false when G1CRM_ENVIRONMENT=production")
+        if self.jwt_signing_key is not None and len(self.jwt_signing_key.get_secret_value()) < 32:
+            raise ValueError("G1CRM_JWT_SIGNING_KEY must be at least 32 characters")
 
         self._check_database_settings()
         return self

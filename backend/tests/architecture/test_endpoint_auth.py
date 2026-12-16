@@ -7,7 +7,7 @@ settings. Until F5 the route table contains only allowlisted routes (roadmap 4.4
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
@@ -124,10 +124,48 @@ def test_every_route_is_public_or_needs_a_context(environment: Environment) -> N
     assert violations(app, production=production) == []
 
 
-def test_until_f5_the_route_table_holds_only_allowlisted_routes() -> None:
+# Placeholders: create_app opens no connection (the lifespan does not run here).
+AUTH_CONFIGURED: Final = {
+    "db_host": "db.invalid",
+    "db_name": "g1crm_test",
+    "db_user": "crm_app",
+    "db_password": "placeholder-app",
+    "db_auth_user": "crm_auth",
+    "db_auth_password": "placeholder-auth",
+    "jwt_signing_key": "placeholder-signing-key-of-at-least-32-chars",
+}
+AUTH_ROUTES: Final = frozenset(r for r in PUBLIC_ROUTES if r[1].startswith("/api/v1/auth/"))
+
+
+def test_without_authentication_configured_only_the_health_routes_exist() -> None:
     app = create_app(make_settings(environment=Environment.PRODUCTION, debug=False))
-    assert api_routes(app) == set(PUBLIC_ROUTES)  # every allowlisted route exists, nothing else
+    assert api_routes(app) == set(PUBLIC_ROUTES - AUTH_ROUTES)  # no /api/v1 route at all
     assert all(isinstance(e.route, APIRoute) for e in effective_routes(app.routes))  # no docs
+
+
+@pytest.mark.parametrize("environment", [Environment.PRODUCTION, Environment.DEVELOPMENT])
+def test_with_authentication_every_crm_route_needs_the_request_context(
+    environment: Environment,
+) -> None:
+    app = create_app(make_settings(environment=environment, debug=False, **AUTH_CONFIGURED))
+    routes = api_routes(app)
+
+    assert violations(app, production=environment is Environment.PRODUCTION) == []
+    assert set(PUBLIC_ROUTES) <= routes  # every allowlisted route exists
+    # Only login and refresh are public under /api/v1; the rest need get_request_context.
+    assert {r for r in routes if r[1].startswith("/api/v1/")} - AUTH_ROUTES
+    assert ("POST", "/api/v1/auth/logout") in routes
+    assert ("GET", "/api/v1/users/me") in routes
+    assert not routes & set(DEMO_ROUTES)
+
+
+@pytest.mark.parametrize("missing", ["jwt_signing_key", "db_auth_user"])
+def test_api_is_not_installed_without_every_authentication_setting(missing: str) -> None:
+    values = {k: v for k, v in AUTH_CONFIGURED.items() if k != missing}
+    if missing == "db_auth_user":
+        values.pop("db_auth_password")
+    app = create_app(make_settings(environment=Environment.PRODUCTION, debug=False, **values))
+    assert not {r for r in api_routes(app) if r[1].startswith("/api/v1/")}
 
 
 def test_a_planted_unauthenticated_route_is_reported() -> None:
@@ -173,7 +211,7 @@ def test_demo_mode_adds_exactly_the_demo_routes_each_with_the_demo_context() -> 
     app = create_app(make_settings(environment=Environment.DEVELOPMENT, demo_mode=True))
 
     assert violations(app, production=False, demo_mode=True) == []
-    assert api_routes(app) == set(PUBLIC_ROUTES) | set(DEMO_ROUTES)
+    assert api_routes(app) == set(PUBLIC_ROUTES - AUTH_ROUTES) | set(DEMO_ROUTES)
 
 
 def test_demo_routes_are_absent_without_demo_mode() -> None:

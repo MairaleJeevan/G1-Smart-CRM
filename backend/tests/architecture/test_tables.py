@@ -141,4 +141,11 @@ def test_every_table_with_an_organization_column_is_a_tenant_model_or_a_listed_e
     with_column = {
         name for name, t in Base.metadata.tables.items() if "organization_id" in t.columns
     }
-    assert with_column - tenant == {"ai_usage", "jobs", "platform.organization_closures"}
+    assert with_column - tenant == {
+        "ai_usage",
+        "jobs",
+        "platform.organization_closures",
+        # LLD 2.3.2: reached only through the crm_fn_auth functions, never by crm_tenant.
+        "auth.credentials",
+        "auth.sessions",
+    }

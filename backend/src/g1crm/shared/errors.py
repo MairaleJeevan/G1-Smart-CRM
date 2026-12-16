@@ -195,6 +195,16 @@ class RateLimited(G1Error):
     http_status = 429
     retryable = True
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after: int | None = None,
+        details: list[ErrorDetail] | None = None,
+    ) -> None:
+        super().__init__(message, details=details)
+        self.retry_after = retry_after  # seconds, sent as Retry-After (LLD 4.10.1)
+
 
 class AILimitReached(G1Error):
     code = "ai_limit_reached"

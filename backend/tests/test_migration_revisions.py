@@ -102,6 +102,17 @@ REVISIONS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("g1crm.shared.jobs.models",),
         ("jobs",),
     ),
+    "0004_identity": (
+        ("g1crm.modules.identity.repository.models",),
+        (
+            "auth.credentials",
+            "auth.sessions",
+            "auth.refresh_tokens",
+            "auth.one_time_tokens",
+            "auth.mfa_secrets",
+            "auth.login_attempts",
+        ),
+    ),
 }
 
 NEVER_UPDATED = {"id", "organization_id", "created_at", "created_by", "erased_at", "erased_by"}

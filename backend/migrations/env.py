@@ -87,6 +87,7 @@ from g1crm.shared.settings import Settings
 MODEL_MODULES: tuple[str, ...] = (
     "g1crm.modules.organization.repository.models",
     "g1crm.modules.platform.repository.models",  # platform schema (LLD 2.3.3)
+    "g1crm.modules.identity.repository.models",  # auth schema (LLD 2.3.2)
     "g1crm.modules.customers.repository.models",
     "g1crm.modules.leads.repository.models",
     "g1crm.modules.sales.repository.models",

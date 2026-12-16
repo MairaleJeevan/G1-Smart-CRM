@@ -1,7 +1,23 @@
 """FastAPI dependencies of the HTTP composition root (LLD 1.2, 1.5, 1.9).
 
-F4a provides ``get_uow``. ``get_request_context`` and ``get_platform_context`` (R-1) are
-added in F4b with the Section 4 mechanisms; until then no authenticated route exists.
+``get_uow`` (F4a) and ``get_request_context`` (LLD 3.5.2; the MVP authentication subset
+approved by the Project Owner on 2026-12-16). ``get_platform_context`` (R-1) waits for
+Super Admin login, which is not approved yet.
+
+``get_request_context`` follows LLD 3.5.2:
+
+1. the ``Authorization: Bearer`` access token: signature, ``kid``, ``iss``, ``aud``, ``typ``
+   and ``exp``;
+2. ``auth.get_session(sid)`` as ``crm_auth``: it must exist, be unrevoked and unexpired, be a
+   ``user`` session, and name the token's subject;
+3. the request's unit of work begins as ``crm_app`` with ``app.org_id`` and ``app.user_id``
+   from the session; the user's role, team and status and the organization's status are
+   read under RLS;
+4. ``ContextFactory`` builds the context; it refuses an inactive user or organization
+   (AUTH-10, ORG-20). Every refusal is the same 401.
+
+The request's ``ServiceContainer`` is bound to the unit of work (event handlers receive it)
+and handed to routes through ``request_service``.
 
 ``get_uow`` gives a route one ``UnitOfWork`` on the application (``crm_app``) engine. It is
 not begun here: ``begin`` needs the organization, which comes from the request context (F4b).
@@ -15,13 +31,15 @@ it). It is **not authentication** and is refused unless ``G1CRM_DEMO_MODE`` is o
 production. Real routes will use ``get_request_context`` (F4b).
 """
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import replace
-from typing import Annotated
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, replace
+from typing import Annotated, Any, Final
+from uuid import UUID
 
 from fastapi import Depends, Request
 
+from g1crm.api.container import ServiceContainer
 from g1crm.api.demo_data import (
     DEMO_ADMIN,
     DEMO_ORG_SETTINGS,
@@ -29,11 +47,24 @@ from g1crm.api.demo_data import (
     DEMO_TIMEZONE,
 )
 from g1crm.api.error_handlers import reference_id_of
-from g1crm.shared.context import RequestContext, UserStatus
+from g1crm.api.identity_wiring import TenantLoginSteps
+from g1crm.modules.identity.domain.secrets import IdentityKeys, read_access_token
+from g1crm.modules.identity.repository.auth_lookup import AuthFunctions
+from g1crm.modules.identity.service.impl import IdentityService
+from g1crm.modules.identity.service.ports import LoginSteps
+from g1crm.shared.clock import Clock
+from g1crm.shared.context import (
+    OrganizationStatus,
+    OrgSettingsSnapshot,
+    RequestContext,
+    Role,
+    UserStatus,
+    ViewerScope,
+)
 from g1crm.shared.context_factory import ContextFactory, Principal
 from g1crm.shared.db.engine import Database, DatabaseNotConfiguredError
 from g1crm.shared.db.uow import UnitOfWork, UnitOfWorkStateError
-from g1crm.shared.errors import NotFound
+from g1crm.shared.errors import AuthenticationRequired, NotFound
 from g1crm.shared.events import EventBus
 from g1crm.shared.jobs.api import SqlJobQueue
 
@@ -116,3 +147,131 @@ def get_demo_context(request: Request) -> RequestContext:
         replace(DEMO_ORG_SETTINGS, ai_enabled=settings.ai_enabled),
         reference_id_of(request),
     )
+
+
+# ---------------------------------------------------------------------------- /api/v1
+_NOT_AUTHENTICATED: Final = "Authentication required."
+_BEARER: Final = "bearer "
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityRuntime:
+    """What the lifespan builds when authentication is configured (``app.state.identity``)."""
+
+    functions: AuthFunctions
+    keys: IdentityKeys
+    service: IdentityService
+    clock: Clock
+
+
+def get_identity_runtime(request: Request) -> IdentityRuntime:
+    runtime = getattr(request.app.state, "identity", None)
+    if not isinstance(runtime, IdentityRuntime):
+        raise DatabaseNotConfiguredError("Authentication is not configured")
+    return runtime
+
+
+def get_identity_service(request: Request) -> IdentityService:
+    return get_identity_runtime(request).service
+
+
+def login_transactions(
+    database: Database, bus: EventBus
+) -> Callable[[UUID, UUID], AbstractAsyncContextManager[LoginSteps]]:
+    """The ``crm_app`` transactions of login and refresh (LLD 2.5.4 steps 4 to 6): one unit
+    of work each, with the user's organization and user set; committed when the block ends
+    normally, rolled back on an error."""
+
+    @asynccontextmanager
+    async def open_transaction(organization_id: UUID, user_id: UUID) -> AsyncIterator[LoginSteps]:
+        async with uow_scope(build_uow(database, bus)) as uow:
+            await uow.begin(organization_id, user_id)
+            yield TenantLoginSteps(uow.session)
+
+    return open_transaction
+
+
+def _bearer_token(request: Request) -> str:
+    header = request.headers.get("authorization") or ""
+    if not header.lower().startswith(_BEARER) or not header[len(_BEARER) :].strip():
+        raise AuthenticationRequired(_NOT_AUTHENTICATED)
+    return header[len(_BEARER) :].strip()
+
+
+async def get_request_context(request: Request, uow: UnitOfWorkDep) -> RequestContext:
+    """LLD 3.5.2 for CRM routes. Every refusal is 401 ``authentication_required``."""
+    runtime = get_identity_runtime(request)
+    claims = read_access_token(runtime.keys, _bearer_token(request))
+    session = await runtime.functions.get_session(claims.session_id)
+    if (
+        session is None
+        or session.revoked
+        or session.expires_at <= runtime.clock.now()
+        or session.principal_kind != "user"
+        or session.principal_id != claims.principal_id
+        or session.organization_id is None
+    ):
+        raise AuthenticationRequired(_NOT_AUTHENTICATED)
+
+    organization_id, user_id = session.organization_id, claims.principal_id
+    await uow.begin(organization_id, user_id)
+    row = await TenantLoginSteps(uow.session).principal(organization_id, user_id)
+    if row is None:
+        raise AuthenticationRequired(_NOT_AUTHENTICATED)
+    ctx = ContextFactory().for_user(
+        Principal(
+            user_id=user_id,
+            organization_id=organization_id,
+            role=Role(row.role),
+            status=UserStatus(row.status),
+            team_id=row.team_id,
+            timezone=row.timezone,
+            session_id=claims.session_id,
+        ),
+        row.team_member_ids,
+        ViewerScope(row.viewer_scope),
+        OrgSettingsSnapshot(
+            currency=row.currency,
+            default_country=row.default_country,
+            ai_enabled=row.ai_enabled,
+            status=OrganizationStatus(row.org_status),
+        ),
+        reference_id_of(request),
+    )
+    services = ServiceContainer(uow, request.app.state.settings)
+    uow.bind(ctx, services)
+    request.state.services = services
+    return ctx
+
+
+RequestContextDep = Annotated[RequestContext, Depends(get_request_context)]
+
+
+def request_service(name: str) -> Callable[..., Any]:
+    """A route dependency giving one service of the request's container."""
+
+    def dependency(ctx: RequestContextDep, request: Request) -> Any:
+        return getattr(request.state.services, name)
+
+    dependency.__name__ = f"get_{name}"
+    return dependency
+
+
+def get_tenant_reads(ctx: RequestContextDep, uow: UnitOfWorkDep) -> LoginSteps:
+    """The identity reads and the security event, in the request's ``crm_app`` transaction."""
+    return TenantLoginSteps(uow.session)
+
+
+async def get_ai_context(ctx: RequestContextDep, uow: UnitOfWorkDep) -> RequestContext:
+    """``get_request_context``, then the request's transaction ends at once: AI routes open
+    their own short units of work, so none is open during a Claude call (AIP8)."""
+    await uow.commit()
+    return ctx
+
+
+def get_api_ai(request: Request) -> Any:
+    """The authenticated API's ``AIOrchestrator`` (``app.state.api_ai``)."""
+    ai = getattr(request.app.state, "api_ai", None)
+    if ai is None:
+        raise DatabaseNotConfiguredError("AI is not wired")
+    return ai

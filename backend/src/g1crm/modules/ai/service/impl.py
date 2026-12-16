@@ -18,18 +18,22 @@ returning anything; and logs references only, never content (AIP12).
 It never writes CRM data: no tool, builder or validator has a write path (AIP4). It reads
 only through the public module services with the caller's context (C3, C7).
 
-Differences from the LLD in this build (no PostgreSQL, no worker):
-- scoring runs in the request and returns the validated result; it is not stored
-  (``ai_score_records``, ``sec.apply_ai_score`` need the database);
-- usage, conversations and logs are kept in process memory (``ai_usage``,
-  ``ai_conversations``/``ai_messages`` and ``ai_logs`` need the database).
+Storage (AI-6): conversations, usage, score records and AI logs go to the ports of
+``ai.repository.port``. The authenticated API passes the PostgreSQL implementations (each
+call in its own short unit of work: AIP8); demo mode and the evaluation harness keep the
+in-memory defaults and store no score records or logs.
+
+Differences from the LLD in this build (no worker, no revision 0012):
+- scoring runs in the request; the validated result is stored in ``ai_score_records`` but the
+  lead's own score columns are not updated (``sec.apply_ai_score`` needs revision 0012).
 """
 
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from typing import Any, Final
+from datetime import datetime
+from typing import Any, Final, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
@@ -62,6 +66,13 @@ from g1crm.modules.ai.prompts.registry import PromptRegistry, PromptSpec
 from g1crm.modules.ai.prompts.schemas.followup_v1 import FollowUpOutputV1
 from g1crm.modules.ai.prompts.schemas.scoring_v1 import ScoringOutputV1
 from g1crm.modules.ai.repository.memory import ConversationStore
+from g1crm.modules.ai.repository.port import (
+    AIRecords,
+    ConversationRepository,
+    LogEntry,
+    ScoreRecord,
+    UsageMeterPort,
+)
 from g1crm.modules.ai.service.dtos import (
     AIScoreResultView,
     AIState,
@@ -80,7 +91,7 @@ from g1crm.modules.ai.tools.definitions import build_registry
 from g1crm.modules.ai.tools.executor import ToolExecutor
 from g1crm.modules.ai.tools.handles import LINKABLE, HandleTable
 from g1crm.modules.ai.usage.estimate import estimate
-from g1crm.modules.ai.usage.meter import Reservation, UsageMeter
+from g1crm.modules.ai.usage.meter import Reservation
 from g1crm.modules.ai.validation.answer import EmptyAnswer, LinkTarget, validate_answer
 from g1crm.modules.ai.validation.followup import check_followup
 from g1crm.modules.ai.validation.scoring import check_scoring
@@ -135,6 +146,32 @@ def category_of(score: int) -> str:
     return "high" if score >= 70 else "medium" if score >= 40 else "low"
 
 
+_LOG_FEATURES: Final[dict[AIFeature, Literal["lead_scoring", "followup", "assistant"]]] = {
+    AIFeature.SCORING: "lead_scoring",
+    AIFeature.FOLLOWUP: "followup",
+    AIFeature.ASSISTANT: "assistant",
+}
+
+LogOutcome = Literal[
+    "success", "invalid_response", "timeout", "error", "limit_reached", "ai_disabled"
+]
+
+
+def _outcome(error: G1Error | None) -> LogOutcome:
+    """``ai_logs.outcome`` (LLD 2.3.10)."""
+    if error is None:
+        return "success"
+    if isinstance(error, AILimitReached):
+        return "limit_reached"
+    if isinstance(error, AIDisabled):
+        return "ai_disabled"
+    if isinstance(error, GatewayInvalidResponse):
+        return "invalid_response"
+    if isinstance(error, GatewayFailure) and error.error_code == "timeout":
+        return "timeout"
+    return "error"
+
+
 @dataclass(slots=True)
 class _Log:
     """One AI log entry: references and counts only (AIP12, AI-41)."""
@@ -148,6 +185,8 @@ class _Log:
     tokens: int = 0
     attempts: int = 0
     tool_calls: int = 0
+    started_at: datetime | None = None
+    rubric_version: str | None = None
 
     def write(self, outcome: str, error_code: str | None = None) -> None:
         logger.info(
@@ -184,9 +223,11 @@ class AIOrchestrator:
         services: CrmServices,
         gateway: ClaudeGateway | None,
         switch: AISwitch,
-        meter: UsageMeter,
+        meter: UsageMeterPort,
         clock: Clock,
         monotonic: Callable[[], float] = time.monotonic,
+        conversations: ConversationRepository | None = None,
+        records: AIRecords | None = None,
     ) -> None:
         self._services = services
         self._gateway = gateway
@@ -200,7 +241,8 @@ class AIOrchestrator:
         self._followup = FollowUpContextBuilder(services)
         self._history = AssistantHistoryBuilder(services)
         self._executor = ToolExecutor(self._tools, services)
-        self._conversations = ConversationStore()
+        self._conversations: ConversationRepository = conversations or ConversationStore()
+        self._records = records
         self._busy: set[tuple[UUID, UUID]] = set()
 
     # ------------------------------------------------------------------ guards
@@ -317,6 +359,48 @@ class AIOrchestrator:
                 continue
             raise GatewayInvalidResponse(rule, result.attempts)
 
+    def _log(self, feature: AIFeature, ctx: RequestContext, spec: PromptSpec) -> _Log:
+        log = _Log(feature, ctx, spec.logged_version)
+        log.started_at = self._clock.now()
+        log.rubric_version = spec.rubric_version
+        return log
+
+    async def _finish(
+        self,
+        log: _Log,
+        error: G1Error | None,
+        model: str | None = None,
+        score_record_id: UUID | None = None,
+    ) -> None:
+        """Write the log line, and the ``ai_logs`` row when records are stored (AIP12)."""
+        code = None
+        if error is not None:
+            code = failure_code(error) if isinstance(error, GatewayFailure) else error.code
+            code = getattr(error, "error_code", code)
+        log.write("success" if error is None else "error", code)
+        if self._records is None or log.ctx.user_id is None:
+            return
+        started = log.started_at or self._clock.now()
+        await self._records.log(
+            log.ctx.organization_id,
+            log.ctx.user_id,
+            LogEntry(
+                feature=_LOG_FEATURES[log.feature],
+                started_at=started,
+                duration_ms=int((time.monotonic() - log.started) * 1000),
+                model=model or self._switch.model,
+                prompt_version=log.prompt_version,
+                rubric_version=log.rubric_version,
+                input_record_count=log.input_records,
+                input_fields=log.input_fields,
+                tokens=log.tokens,
+                attempts=max(log.attempts, 1),
+                outcome=_outcome(error),
+                error_code=code,
+                score_record_id=score_record_id,
+            ),
+        )
+
     # ------------------------------------------------------------------ status
 
     async def status(self, ctx: RequestContext) -> AIStatusView:
@@ -353,7 +437,7 @@ class AIOrchestrator:
         gateway = self._check(ctx, Permission.AI_SCORE)
         await self._editable_lead(ctx, lead_id)
         spec = self._prompts.get(AIFeature.SCORING)
-        log = _Log(AIFeature.SCORING, ctx, spec.logged_version)
+        log = self._log(AIFeature.SCORING, ctx, spec)
         key = self._begin(ctx)
         try:
             built = await self._scoring.build(ctx, lead_id)
@@ -363,14 +447,39 @@ class AIOrchestrator:
                 ctx, gateway, spec, ScoringOutputV1, content, log, check_scoring
             )
         except G1Error as error:
-            log.write(
-                "error", failure_code(error) if isinstance(error, GatewayFailure) else error.code
-            )
+            await self._finish(log, error)
             raise
         finally:
             self._end(key)
-        log.write("success")
         out = result.parsed
+        record_id = None
+        if self._records is not None and ctx.user_id is not None:
+            record_id = await self._records.save_score(
+                ctx.organization_id,
+                ctx.user_id,
+                ScoreRecord(
+                    lead_id=lead_id,
+                    score=out.score,
+                    criteria=[
+                        {
+                            "criterion": name,
+                            "rating": getattr(out.criteria, name).rating.value,
+                            "reason": getattr(out.criteria, name).reason,
+                        }
+                        for name in CRITERIA
+                    ],
+                    explanation=out.explanation,
+                    positive_factors=list(out.positive_factors),
+                    negative_factors=list(out.negative_factors),
+                    missing_information=list(out.missing_information),
+                    recommended_action_type=out.recommended_action.type.value,
+                    recommended_action_description=out.recommended_action.description,
+                    rubric_version=spec.rubric_version or "",
+                    prompt_version=spec.prompt_version,
+                    model=result.model,
+                ),
+            )
+        await self._finish(log, None, result.model, record_id)
         return AIScoreResultView(
             lead_id=lead_id,
             score=out.score,
@@ -405,7 +514,7 @@ class AIOrchestrator:
         gateway = self._check(ctx, Permission.AI_FOLLOWUP)
         await self._editable_lead(ctx, lead_id)
         spec = self._prompts.get(AIFeature.FOLLOWUP)
-        log = _Log(AIFeature.FOLLOWUP, ctx, spec.logged_version)
+        log = self._log(AIFeature.FOLLOWUP, ctx, spec)
         key = self._begin(ctx)
         try:
             built = await self._followup.build(
@@ -434,13 +543,11 @@ class AIOrchestrator:
                 ctx, gateway, spec, FollowUpOutputV1, content, log, check
             )
         except G1Error as error:
-            log.write(
-                "error", failure_code(error) if isinstance(error, GatewayFailure) else error.code
-            )
+            await self._finish(log, error)
             raise
         finally:
             self._end(key)
-        log.write("success")
+        await self._finish(log, None, result.model)
         out = result.parsed
         return FollowUpDraft(
             draft_id=uuid4(),
@@ -457,7 +564,9 @@ class AIOrchestrator:
         self._check(ctx, Permission.AI_ASSISTANT)
         now = self._clock.now()
         if request.conversation_id is not None:
-            row = self._conversations.get(ctx.organization_id, ctx.user_id, request.conversation_id)
+            row = await self._conversations.get(
+                ctx.organization_id, ctx.user_id, request.conversation_id
+            )
             if row is None:
                 raise NotFound("Not found.")
         else:
@@ -471,7 +580,7 @@ class AIOrchestrator:
             self._end(key)
             raise
         if row is None:
-            row = self._conversations.create(
+            row = await self._conversations.create(
                 ctx.organization_id, ctx.user_id, request.question, now
             )
         history: list[PriorPair] = []
@@ -482,7 +591,7 @@ class AIOrchestrator:
             elif pending is not None:
                 history.append(PriorPair(pending, message.content, message.record_links))
                 pending = None
-        question = self._conversations.add_message(row, "user", request.question, (), now)
+        question = await self._conversations.add_message(row, "user", request.question, (), now)
         return PreparedAnswer(ctx, row.id, question.id, request.question, tuple(history))
 
     async def answer(
@@ -494,7 +603,7 @@ class AIOrchestrator:
             raise PermissionDenied("This action is not allowed.")
         key = (ctx.organization_id, ctx.user_id)
         spec = self._prompts.get(AIFeature.ASSISTANT)
-        log = _Log(AIFeature.ASSISTANT, ctx, spec.logged_version)
+        log = self._log(AIFeature.ASSISTANT, ctx, spec)
         stats = LoopStats()
         try:
             yield {
@@ -546,12 +655,12 @@ class AIOrchestrator:
                 validated = validate_answer(final.text, linkable)
             except EmptyAnswer:
                 raise GatewayInvalidResponse("empty_answer") from None
-            row = self._conversations.get(
+            row = await self._conversations.get(
                 ctx.organization_id, ctx.user_id, prepared.conversation_id
             )
             if row is None:  # pragma: no cover - conversations are never deleted mid-answer
                 raise NotFound("Not found.")
-            stored = self._conversations.add_message(
+            stored = await self._conversations.add_message(
                 row,
                 "assistant",
                 validated.content,
@@ -560,7 +669,7 @@ class AIOrchestrator:
             )
             log.tokens, log.attempts = stats.usage.counted, stats.turns
             log.tool_calls = len(stats.tool_calls)
-            log.write("success")
+            await self._finish(log, None, final.model)
             yield {
                 "event": "answer",
                 "data": {
@@ -584,7 +693,7 @@ class AIOrchestrator:
             code = self._event_code(error)
             log.tokens, log.attempts = stats.usage.counted, stats.turns
             log.tool_calls = len(stats.tool_calls)
-            log.write("error", getattr(error, "error_code", error.code))
+            await self._finish(log, error)
             yield {
                 "event": "error",
                 "data": {
@@ -643,7 +752,7 @@ class AIOrchestrator:
                 last_message_at=row.last_message_at,
                 created_at=row.created_at,
             )
-            for row in self._conversations.list(ctx.organization_id, ctx.user_id)
+            for row in await self._conversations.list(ctx.organization_id, ctx.user_id)
         ]
 
     async def get_conversation(
@@ -652,7 +761,7 @@ class AIOrchestrator:
         """AIAS-API-03: each stored record link is re-checked against current visibility;
         a record no longer visible is returned with ``visible: false`` and no label."""
         ctx.require(Permission.AI_ASSISTANT)
-        row = self._conversations.get(ctx.organization_id, ctx.user_id, conversation_id)
+        row = await self._conversations.get(ctx.organization_id, ctx.user_id, conversation_id)
         if row is None:
             raise NotFound("Not found.")
         messages: list[MessageView] = []
