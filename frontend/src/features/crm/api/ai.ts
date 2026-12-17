@@ -26,6 +26,8 @@ export const aiStatusSchema = z.object({
   deployment_enabled: z.boolean(),
   organization_enabled: z.boolean(),
   key_configured: z.boolean(),
+  /** `claude` or `ollama` (a model on the server's own computer). */
+  provider: z.string().optional(),
   model: z.string(),
   features: z.array(z.string()),
   tools: z.array(z.string()),
@@ -37,6 +39,8 @@ export const aiStatusSchema = z.object({
   }),
 })
 export type AIStatus = z.infer<typeof aiStatusSchema>
+
+export const isLocalModel = (status: AIStatus) => status.provider === 'ollama'
 
 export const CRITERIA = ['budget', 'authority', 'need', 'timeline', 'fit', 'engagement'] as const
 export const RATINGS = ['strong', 'partial', 'weak', 'unknown'] as const
@@ -223,12 +227,16 @@ export function createAiApi(client: ApiClient) {
   return {
     status: (signal?: AbortSignal) =>
       client.request('/ai/status', aiStatusSchema, signalOption(signal)),
-    score: (leadId: string) =>
-      client.request(`/ai/leads/${enc(leadId)}/score`, aiScoreSchema, { method: 'POST' }),
-    followUp: (leadId: string, body: FollowUpInput) =>
+    score: (leadId: string, signal?: AbortSignal) =>
+      client.request(`/ai/leads/${enc(leadId)}/score`, aiScoreSchema, {
+        method: 'POST',
+        ...signalOption(signal),
+      }),
+    followUp: (leadId: string, body: FollowUpInput, signal?: AbortSignal) =>
       client.request(`/ai/leads/${enc(leadId)}/follow-up`, followUpDraftSchema, {
         method: 'POST',
         body,
+        ...signalOption(signal),
       }),
     chat: async (
       body: { readonly question: string; readonly conversation_id?: string | null },

@@ -17,7 +17,7 @@ import {
 import { useFollowUp } from '../../api/ai-hooks'
 import { Field } from '../../ui/form'
 import { LeadPicker } from '../../ui/pickers'
-import { AiErrorAlert, AiGeneratedLabel, Hint } from './shared'
+import { AiErrorAlert, AiGeneratedLabel, AiWaiting, CancelledNote, Hint } from './shared'
 
 const CHANNEL_LABELS: Readonly<Record<Channel, string>> = {
   email: 'Email',
@@ -41,7 +41,13 @@ const MAX_INSTRUCTIONS = 500
  * Follow-up Assistant: an AI draft for the salesperson to review, copy and send themselves
  * (LLD 3.8.18, AIFU). Nothing is sent and nothing is saved to the CRM.
  */
-export function FollowUpAssistant({ initialLeadId = '' }: { readonly initialLeadId?: string }) {
+export function FollowUpAssistant({
+  initialLeadId = '',
+  local,
+}: {
+  readonly initialLeadId?: string
+  readonly local: boolean
+}) {
   const [leadId, setLeadId] = useState(initialLeadId)
   const [channel, setChannel] = useState<Channel>('email')
   const [purpose, setPurpose] = useState<Purpose>('introduction')
@@ -158,11 +164,19 @@ export function FollowUpAssistant({ initialLeadId = '' }: { readonly initialLead
         {draft.data ? <DraftCard draft={draft.data} /> : null}
         {!draft.data && !draft.isError ? (
           <Card className="grid min-h-48 place-items-center px-6 py-10 text-center">
-            <p className="text-sm text-muted-foreground">
-              {draft.isPending
-                ? 'The AI is writing the draft.'
-                : 'Choose a lead and the kind of message, then select Draft with AI.'}
-            </p>
+            {draft.isPending ? (
+              <AiWaiting
+                label="The AI is writing the draft."
+                local={local}
+                onCancel={draft.cancel}
+              />
+            ) : draft.cancelled ? (
+              <CancelledNote />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Choose a lead and the kind of message, then select Draft with AI.
+              </p>
+            )}
           </Card>
         ) : null}
       </div>

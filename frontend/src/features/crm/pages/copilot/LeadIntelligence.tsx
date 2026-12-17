@@ -10,7 +10,7 @@ import { formatDateTime } from '../../format'
 import { Pill, RecordLinkView } from '../../ui/badges'
 import { Field } from '../../ui/form'
 import { LeadPicker } from '../../ui/pickers'
-import { AiErrorAlert, AiGeneratedLabel, Bullets, Hint } from './shared'
+import { AiErrorAlert, AiGeneratedLabel, AiWaiting, Bullets, CancelledNote, Hint } from './shared'
 
 const CATEGORY_TONES = { high: 'emerald', medium: 'amber', low: 'slate' } as const
 const CATEGORY_LABELS: Readonly<Record<ScoreCategory, string>> = {
@@ -35,7 +35,13 @@ const CRITERION_LABELS: Readonly<Record<string, string>> = {
 }
 
 /** Lead Intelligence: an explained AI score for one lead (LLD 3.8.17, AISC). */
-export function LeadIntelligence({ initialLeadId = '' }: { readonly initialLeadId?: string }) {
+export function LeadIntelligence({
+  initialLeadId = '',
+  local,
+}: {
+  readonly initialLeadId?: string
+  readonly local: boolean
+}) {
   const [leadId, setLeadId] = useState(initialLeadId)
   const score = useScoreLead()
   const result = score.data?.lead_id === leadId ? score.data : undefined
@@ -85,11 +91,19 @@ export function LeadIntelligence({ initialLeadId = '' }: { readonly initialLeadI
         {result ? <ScoreCard result={result} leadId={leadId} /> : null}
         {!result && !score.isError ? (
           <Card className="grid min-h-48 place-items-center px-6 py-10 text-center">
-            <p className="text-sm text-muted-foreground">
-              {score.isPending
-                ? 'The AI is reviewing the lead. This can take up to a minute.'
-                : 'Choose a lead and select Score with AI.'}
-            </p>
+            {score.isPending ? (
+              <AiWaiting
+                label="The AI is reviewing the lead."
+                local={local}
+                onCancel={score.cancel}
+              />
+            ) : score.cancelled ? (
+              <CancelledNote />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Choose a lead and select Score with AI.
+              </p>
+            )}
           </Card>
         ) : null}
       </div>

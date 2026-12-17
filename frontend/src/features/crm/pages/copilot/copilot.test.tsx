@@ -1,15 +1,19 @@
-import { screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { LEAD, fakeCrm } from '@/test/fake-crm'
-import { jsonResponse, renderApp } from '@/test/render-app'
+import { jsonResponse, renderApp, type FetchHandler } from '@/test/render-app'
 
 import type { AIState } from '../../api/ai'
 
 const T = '2026-12-10T10:00:00Z'
 
-function status(state: AIState, deploymentEnabled = state !== 'disabled') {
+function status(
+  state: AIState,
+  deploymentEnabled = state !== 'disabled',
+  ai: Record<string, unknown> = {},
+) {
   return jsonResponse(200, {
     data: {
       state,
@@ -17,6 +21,7 @@ function status(state: AIState, deploymentEnabled = state !== 'disabled') {
       organization_enabled: state !== 'disabled',
       key_configured: state === 'ready',
       model: 'claude-opus-5-5',
+      ...ai,
       features: ['scoring', 'followup', 'assistant'],
       tools: ['search_leads'],
       usage: { month: '2026-12', tokens_used: 1200, limit: 2_000_000, percent: 0.06 },
@@ -317,5 +322,212 @@ describe('AI Copilot', () => {
     expect(alert).toHaveTextContent('The question needs too much data. Narrow it down.')
     expect(alert).toHaveTextContent('ref-chat')
     expect(within(panel).getByLabelText('Your question')).toBeEnabled()
+  })
+})
+
+const LOCAL = { provider: 'ollama', model: 'qwen3:4b', key_configured: false }
+const ANSWER = [
+  ['conversation', { conversation_id: 'c-1', question_message_id: 'm-1' }],
+  [
+    'answer',
+    {
+      message_id: 'm-2',
+      content: 'There are 9 open deals.',
+      record_links: [],
+      model: 'qwen3:4b',
+      ai_generated: true,
+    },
+  ],
+  ['done', {}],
+] as const
+
+/** A chat stream that reports progress and then stays open, like a slow local model. */
+function slowChat() {
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+  const send = (event: string, data: unknown) =>
+    controller?.enqueue(
+      new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+    )
+  const response = () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c
+        send('progress', { stage: 'thinking', tool_calls_used: 0 })
+      },
+    })
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  return { response, send }
+}
+
+function localBackend(chat: () => Response = () => sse(ANSWER)) {
+  return fakeCrm((call) => {
+    if (call.path === '/ai/status') return status('ready', true, LOCAL)
+    if (call.path === '/ai/conversations') return jsonResponse(200, { data: [], warnings: [] })
+    if (call.path === '/ai/chat') return chat()
+    return undefined
+  })
+}
+
+/** Calls to `path` get no response until the browser cancels them, as with a real `fetch`. */
+function hanging(path: string): FetchHandler {
+  const backend = localBackend()
+  return (url, init) =>
+    url.includes(path)
+      ? new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        })
+      : backend.handler(url, init)
+}
+
+async function openSales(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('tab', { name: 'Sales Intelligence' }))
+  return screen.getByRole('tabpanel', { name: 'Sales Intelligence' })
+}
+
+const QUESTION = 'How many open deals are there and what is their value?'
+
+describe('AI Copilot: the provider', () => {
+  it('names a local model and never Anthropic', async () => {
+    renderApp('/copilot', localBackend().handler)
+
+    expect(await screen.findByText('Local Ollama: qwen3:4b')).toBeVisible()
+    expect(document.body).not.toHaveTextContent(/anthropic|claude/i)
+  })
+
+  it.each([{}, { provider: 'claude' }])('does not call Claude local (%o)', async (ai) => {
+    const backend = fakeCrm((call) =>
+      call.path === '/ai/status' ? status('ready', true, ai) : undefined,
+    )
+    renderApp('/copilot', backend.handler)
+
+    expect(await screen.findByText('Model: claude-opus-5-5')).toBeVisible()
+    expect(document.body).not.toHaveTextContent(/ollama|local/i)
+  })
+})
+
+describe('AI Copilot: suggested questions', () => {
+  it('suits an Org Admin who owns no records', async () => {
+    const user = userEvent.setup()
+    renderApp('/copilot', localBackend().handler)
+
+    const sales = await openSales(user)
+    expect(within(sales).getByRole('button', { name: QUESTION })).toBeVisible()
+    await user.click(screen.getByRole('tab', { name: 'Reporting' }))
+    const reporting = screen.getByRole('tabpanel', { name: 'Reporting' })
+    expect(
+      within(reporting).getByRole('button', {
+        name: 'What is the total value of our open pipeline?',
+      }),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: /\bmy\b/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('AI Copilot: waiting and cancelling', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('counts the time and explains that a local model is slow', async () => {
+    const user = userEvent.setup()
+    renderApp('/copilot', localBackend(slowChat().response).handler)
+    const panel = await openSales(user)
+
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    fireEvent.click(within(panel).getByRole('button', { name: QUESTION }))
+    const timer = await within(panel).findByRole('timer', { name: 'Elapsed time' })
+    expect(timer).toHaveTextContent('0:00')
+    act(() => {
+      vi.advanceTimersByTime(65_000)
+    })
+
+    expect(timer).toHaveTextContent('1:05')
+    expect(within(panel).getByText(/runs locally on this computer/)).toBeVisible()
+    expect(await within(panel).findByText('Thinking…')).toBeVisible()
+  })
+
+  it('cancels a question, ignores late events and can ask it again', async () => {
+    const user = userEvent.setup()
+    const slow = slowChat()
+    let chats = 0
+    const backend = localBackend(() => (++chats === 1 ? slow.response() : sse(ANSWER)))
+    renderApp('/copilot', backend.handler)
+    const panel = await openSales(user)
+    await user.click(within(panel).getByRole('button', { name: QUESTION }))
+    await within(panel).findByText('Thinking…')
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }))
+
+    expect(await within(panel).findByText('Cancelled. No answer was received.')).toBeVisible()
+    expect(within(panel).queryByRole('timer')).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(panel).getByLabelText('Your question')).toBeEnabled()
+    await act(async () => {
+      slow.send('answer', { ...ANSWER[1][1], content: 'Too late.' })
+      await Promise.resolve()
+    })
+    expect(within(panel).queryByText('Too late.')).not.toBeInTheDocument()
+
+    await user.click(within(panel).getByRole('button', { name: 'Ask again' }))
+
+    expect(await within(panel).findByText('There are 9 open deals.')).toBeVisible()
+    expect(within(panel).getAllByText(QUESTION)).toHaveLength(1)
+    expect(within(panel).queryByText(/Cancelled/)).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Ask again' })).not.toBeInTheDocument()
+  })
+
+  it('cancels before the server has answered at all', async () => {
+    const user = userEvent.setup()
+    renderApp('/copilot', hanging('/ai/chat'))
+    const panel = await openSales(user)
+    await user.click(within(panel).getByRole('button', { name: QUESTION }))
+
+    await user.click(await within(panel).findByRole('button', { name: 'Cancel' }))
+
+    expect(await within(panel).findByText('Cancelled. No answer was received.')).toBeVisible()
+    expect(within(panel).getByLabelText('Your question')).toBeEnabled()
+  })
+
+  it.each([
+    ['an error event', () => sse([['error', { code: 'ai_unavailable', message: 'Not now.' }]])],
+    ['a connection that ends early', () => sse([ANSWER[0]])],
+  ])('offers to ask again after %s', async (_, failed) => {
+    const user = userEvent.setup()
+    let chats = 0
+    renderApp('/copilot', localBackend(() => (++chats === 1 ? failed() : sse(ANSWER))).handler)
+    const panel = await openSales(user)
+    await user.click(within(panel).getByRole('button', { name: QUESTION }))
+
+    expect(await within(panel).findByRole('alert')).toBeVisible()
+    await user.click(within(panel).getByRole('button', { name: 'Ask again' }))
+
+    expect(await within(panel).findByText('There are 9 open deals.')).toBeVisible()
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Lead Intelligence', 'Score with AI'],
+    ['Follow-up Assistant', 'Draft with AI'],
+  ])('cancels a request in %s', async (tab, action) => {
+    const user = userEvent.setup()
+    const { fetchMock } = renderApp(`/copilot?lead=${LEAD.id}`, hanging('/ai/leads/'))
+    await user.click(await screen.findByRole('tab', { name: tab }))
+    const panel = screen.getByRole('tabpanel', { name: tab })
+    await within(panel).findByRole('option', { name: /Arjun Desai/ })
+    await user.click(within(panel).getByRole('button', { name: action }))
+    expect(await within(panel).findByRole('timer')).toBeVisible()
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }))
+
+    expect(await within(panel).findByText(/^Cancelled\./)).toBeVisible()
+    await waitFor(() => {
+      expect(within(panel).getByRole('button', { name: action })).toBeEnabled()
+    })
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+    const request = fetchMock.mock.calls.find(([url]) => url.includes('/ai/leads/'))
+    expect(request?.[1]?.signal?.aborted).toBe(true)
   })
 })

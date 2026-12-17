@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCanUseAi } from '@/features/auth/auth-context'
 import { LoadingRegion, QueryError, Skeleton } from '@/features/demo/components'
 
-import type { AIStatus } from '../../api/ai'
+import { isLocalModel, type AIStatus } from '../../api/ai'
 import { useAiStatus, useChat } from '../../api/ai-hooks'
 import { Pill } from '../../ui/badges'
 import { ChatPanel } from './ChatPanel'
@@ -17,17 +17,17 @@ import { FollowUpAssistant } from './FollowUpAssistant'
 import { LeadIntelligence } from './LeadIntelligence'
 
 const SALES_SUGGESTIONS = [
+  'How many open deals are there and what is their value?',
   'Which open deals are expected to close this month?',
-  'Which of my leads need attention this week?',
-  'What tasks are overdue, and for which records?',
-  'Summarise recent activity on my biggest deals.',
+  'Which leads are qualified?',
+  'Which tasks are overdue across the organization?',
 ] as const
 
 const REPORTING_SUGGESTIONS = [
-  'Summarise sales performance for this quarter.',
+  'What is the total value of our open pipeline?',
   'How does the pipeline look by stage?',
+  'Summarise sales performance for this quarter.',
   'Compare team performance this month.',
-  'What were the main reasons deals were lost recently?',
 ] as const
 
 /**
@@ -73,7 +73,7 @@ export function CopilotPage() {
           </p>
         </StatusPanel>
       ) : (
-        <CopilotTabs />
+        <CopilotTabs local={isLocalModel(status.data)} />
       )}
     </PageContainer>
   )
@@ -84,7 +84,9 @@ function UsageBadge({ status }: { readonly status: AIStatus }) {
   const { tokens_used, limit, percent } = status.usage
   return (
     <div className="flex flex-col items-end gap-1 text-right">
-      <Pill tone="violet">Model: {status.model}</Pill>
+      <Pill tone="violet">
+        {isLocalModel(status) ? 'Local Ollama' : 'Model'}: {status.model}
+      </Pill>
       <p className="text-xs text-muted-foreground">
         {tokens_used.toLocaleString()} of {limit.toLocaleString()} tokens this month (
         {Math.round(percent)}%)
@@ -93,7 +95,7 @@ function UsageBadge({ status }: { readonly status: AIStatus }) {
   )
 }
 
-function CopilotTabs() {
+function CopilotTabs({ local }: { readonly local: boolean }) {
   // `?lead=` preselects a lead (the link on the lead page).
   const [params] = useSearchParams()
   const initialLeadId = params.get('lead') ?? ''
@@ -143,12 +145,12 @@ function CopilotTabs() {
       {/* forceMount keeps each panel's state (results, drafts) when switching tabs. */}
       {score ? (
         <TabsContent value="lead-intelligence" forceMount className="data-[state=inactive]:hidden">
-          <LeadIntelligence initialLeadId={initialLeadId} />
+          <LeadIntelligence initialLeadId={initialLeadId} local={local} />
         </TabsContent>
       ) : null}
       {followUp ? (
         <TabsContent value="follow-up" forceMount className="data-[state=inactive]:hidden">
-          <FollowUpAssistant initialLeadId={initialLeadId} />
+          <FollowUpAssistant initialLeadId={initialLeadId} local={local} />
         </TabsContent>
       ) : null}
       {assistant ? (
@@ -159,6 +161,7 @@ function CopilotTabs() {
               title="Sales Intelligence"
               description="Ask about leads, deals, tasks and activity."
               suggestions={SALES_SUGGESTIONS}
+              local={local}
             />
           </TabsContent>
           <TabsContent value="reporting" forceMount className="data-[state=inactive]:hidden">
@@ -167,6 +170,7 @@ function CopilotTabs() {
               title="Reporting"
               description="Ask for summaries of sales, pipeline and team performance."
               suggestions={REPORTING_SUGGESTIONS}
+              local={local}
             />
           </TabsContent>
         </>

@@ -1,4 +1,4 @@
-import { History, Loader2, MessageSquarePlus, SendHorizontal } from 'lucide-react'
+import { History, MessageSquarePlus, RotateCw, SendHorizontal } from 'lucide-react'
 import { useId, useState, type KeyboardEvent, type SyntheticEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,7 @@ import { useConversations, type useChat } from '../../api/ai-hooks'
 import { formatDateTime } from '../../format'
 import { FormAlert } from '../../ui/form'
 import { AnswerText } from './AnswerText'
-import { AiGeneratedLabel, Hint } from './shared'
+import { AiGeneratedLabel, AiWaiting, Hint } from './shared'
 
 const MAX_QUESTION = 1000
 
@@ -22,13 +22,14 @@ interface ChatPanelProps {
   readonly title: string
   readonly description: string
   readonly suggestions: readonly string[]
+  readonly local: boolean
 }
 
 /**
  * Sales Intelligence and Reporting: questions answered by the assistant from read-only CRM
  * tools (LLD 3.8.19, AIAS). The assistant can read, never change, CRM records.
  */
-export function ChatPanel({ chat, title, description, suggestions }: ChatPanelProps) {
+export function ChatPanel({ chat, title, description, suggestions, local }: ChatPanelProps) {
   const [question, setQuestion] = useState('')
   const inputId = useId()
 
@@ -38,6 +39,8 @@ export function ChatPanel({ chat, title, description, suggestions }: ChatPanelPr
     setQuestion('')
     void chat.ask(trimmed)
   }
+  const last = chat.messages.at(-1)
+  const unanswered = !chat.busy && last?.role === 'user' ? last.content : null
   const submit = (event: SyntheticEvent) => {
     event.preventDefault()
     send(question)
@@ -93,10 +96,13 @@ export function ChatPanel({ chat, title, description, suggestions }: ChatPanelPr
               <MessageBubble key={message.id} message={message} />
             ))}
             {chat.progress ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-                {chat.progress}
-              </p>
+              chat.canCancel ? (
+                <AiWaiting label={chat.progress} local={local} onCancel={chat.cancel} />
+              ) : (
+                <p className="text-sm text-muted-foreground" role="status">
+                  {chat.progress}
+                </p>
+              )
             ) : null}
             {chat.error ? (
               <FormAlert>
@@ -107,6 +113,24 @@ export function ChatPanel({ chat, title, description, suggestions }: ChatPanelPr
                   </p>
                 ) : null}
               </FormAlert>
+            ) : null}
+            {chat.cancelled ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Cancelled. No answer was received.
+              </p>
+            ) : null}
+            {unanswered && (chat.error ?? chat.cancelled) ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => {
+                  send(unanswered)
+                }}
+              >
+                <RotateCw aria-hidden="true" />
+                Ask again
+              </Button>
             ) : null}
           </div>
 

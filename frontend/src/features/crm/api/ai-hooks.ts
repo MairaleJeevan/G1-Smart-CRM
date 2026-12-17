@@ -35,21 +35,49 @@ export function aiErrorMessage(error: unknown): string {
   return 'Something went wrong. Try again.'
 }
 
-export function useScoreLead() {
+/**
+ * One AI request that can be cancelled. Cancelling only stops the browser waiting: the server
+ * may finish the request first, and refuses a second one until then.
+ */
+function useCancellable<Input, Result>(
+  run: (input: Input, signal: AbortSignal) => Promise<{ readonly data: Result }>,
+) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (leadId: string) => (await aiApi.score(leadId)).data,
+  const abort = useRef<AbortController | null>(null)
+  const [cancelled, setCancelled] = useState(false)
+  const mutation = useMutation({
+    mutationFn: async (input: Input) => {
+      const controller = new AbortController()
+      abort.current = controller
+      return (await run(input, controller.signal)).data
+    },
+    onMutate: () => {
+      setCancelled(false)
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: aiKeys.status }),
   })
+  const { reset: resetMutation } = mutation
+  const reset = useCallback(() => {
+    abort.current?.abort()
+    abort.current = null
+    setCancelled(false)
+    resetMutation()
+  }, [resetMutation])
+  const cancel = useCallback(() => {
+    reset()
+    setCancelled(true)
+  }, [reset])
+  return { ...mutation, reset, cancel, cancelled }
+}
+
+export function useScoreLead() {
+  return useCancellable((leadId: string, signal) => aiApi.score(leadId, signal))
 }
 
 export function useFollowUp() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ leadId, input }: { leadId: string; input: FollowUpInput }) =>
-      (await aiApi.followUp(leadId, input)).data,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: aiKeys.status }),
-  })
+  return useCancellable(({ leadId, input }: { leadId: string; input: FollowUpInput }, signal) =>
+    aiApi.followUp(leadId, input, signal),
+  )
 }
 
 export function useConversations() {
@@ -97,6 +125,10 @@ export interface ChatState {
   readonly progress: string | null
   readonly busy: boolean
   readonly error: ChatError | null
+  /** A question is waiting for its answer (opening a saved chat is not cancellable). */
+  readonly canCancel: boolean
+  /** The user cancelled the last question. */
+  readonly cancelled: boolean
 }
 
 const EMPTY: ChatState = {
@@ -105,6 +137,14 @@ const EMPTY: ChatState = {
   progress: null,
   busy: false,
   error: null,
+  canCancel: false,
+  cancelled: false,
+}
+
+const NO_ANSWER: ChatError = {
+  code: 'no_answer',
+  message: 'The connection ended before the answer arrived. Try again.',
+  referenceId: null,
 }
 
 function toChatError(error: unknown): ChatError {
@@ -140,9 +180,14 @@ export function useChat() {
         ...s,
         busy: true,
         error: null,
+        canCancel: true,
+        cancelled: false,
         progress: 'Starting…',
         messages: [
-          ...s.messages,
+          // Asking again after a failure replaces the unanswered question.
+          ...(s.messages.at(-1)?.role === 'user' && s.messages.at(-1)?.content === question
+            ? s.messages.slice(0, -1)
+            : s.messages),
           {
             id: `pending-${now}`,
             role: 'user',
@@ -152,12 +197,16 @@ export function useChat() {
           },
         ],
       }))
+      let settled = false
       try {
         const events = await aiApi.chat(
           { question, conversation_id: state.conversationId },
           controller.signal,
         )
         for await (const event of events) {
+          // Events that were already received must not revive a cancelled question.
+          if (controller.signal.aborted) return
+          if (event.event === 'answer' || event.event === 'error') settled = true
           switch (event.event) {
             case 'conversation':
               setState((s) => ({ ...s, conversationId: event.data.conversation_id }))
@@ -196,13 +245,14 @@ export function useChat() {
               break
           }
         }
+        if (!settled && !controller.signal.aborted) setState((s) => ({ ...s, error: NO_ANSWER }))
       } catch (error) {
         if (controller.signal.aborted) return
         setState((s) => ({ ...s, error: toChatError(error) }))
       } finally {
         if (abort.current === controller) abort.current = null
         if (!controller.signal.aborted) {
-          setState((s) => ({ ...s, busy: false, progress: null }))
+          setState((s) => ({ ...s, busy: false, canCancel: false, progress: null }))
           void queryClient.invalidateQueries({ queryKey: aiKeys.all })
         }
       }
@@ -229,5 +279,20 @@ export function useChat() {
     setState(EMPTY)
   }, [])
 
-  return { ...state, ask, open, reset }
+  /** Stops waiting. The question stays on screen so it can be asked again. */
+  const cancel = useCallback(() => {
+    if (!abort.current) return
+    abort.current.abort()
+    abort.current = null
+    setState((s) => ({
+      ...s,
+      busy: false,
+      canCancel: false,
+      progress: null,
+      cancelled: true,
+    }))
+    void queryClient.invalidateQueries({ queryKey: aiKeys.all })
+  }, [queryClient])
+
+  return { ...state, ask, open, reset, cancel }
 }
