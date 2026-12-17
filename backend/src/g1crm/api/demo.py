@@ -28,15 +28,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, Request
 from pydantic import BaseModel
 
+from g1crm.api.ai_gateway import build_gateway, build_switch
 from g1crm.api.demo_data import DEMO_ADMIN, DEMO_ORGANIZATION_ID, DemoTables, build_demo_tables
 from g1crm.api.deps import get_demo_context
 from g1crm.api.events_wiring import build_event_bus
 from g1crm.api.public_routes import DEMO_PREFIX
 from g1crm.modules.ai.api.router import build_router as ai_router
 from g1crm.modules.ai.crm import CrmServices
-from g1crm.modules.ai.gateway.client import ClaudeGateway, ClientFactory, build_client
-from g1crm.modules.ai.gateway.policy import PolicyTable
-from g1crm.modules.ai.service.impl import AIOrchestrator, AISwitch
+from g1crm.modules.ai.gateway.client import ClientFactory, build_client
+from g1crm.modules.ai.gateway.ollama import OllamaClientFactory, build_ollama_client
+from g1crm.modules.ai.service.impl import AIOrchestrator
 from g1crm.modules.ai.usage.meter import UsageMeter
 from g1crm.modules.audit.service.impl import AuditServiceImpl
 from g1crm.modules.customers.api.router import build_router as customers_router
@@ -313,12 +314,14 @@ def _info_router() -> APIRouter:
 
 
 def build_demo_ai(
-    services: DemoServices, settings: Settings, client_factory: ClientFactory
+    services: DemoServices,
+    settings: Settings,
+    client_factory: ClientFactory,
+    ollama_client_factory: OllamaClientFactory = build_ollama_client,
 ) -> AIOrchestrator:
     """The AI orchestrator over the demo services (LLD Section 6). AI stays off unless
-    ``G1CRM_AI_ENABLED`` is true; without ``G1CRM_ANTHROPIC_API_KEY`` no client exists and
-    the AI endpoints answer 503 "not configured". The key is read only by the gateway."""
-    client = client_factory(settings) if settings.ai_enabled else None
+    ``G1CRM_AI_ENABLED`` is true. ``build_gateway`` chooses the provider, as in the
+    authenticated API. The Claude key is read only by the gateway."""
     return AIOrchestrator(
         services=CrmServices(
             leads=services.leads,
@@ -331,12 +334,8 @@ def build_demo_ai(
             directory=services.directory,
             pipeline=services.pipeline,
         ),
-        gateway=ClaudeGateway(client, PolicyTable(settings.ai_model)) if client else None,
-        switch=AISwitch(
-            deployment_enabled=settings.ai_enabled,
-            key_configured=settings.anthropic_api_key is not None,
-            model=settings.ai_model,
-        ),
+        gateway=build_gateway(settings, client_factory, ollama_client_factory),
+        switch=build_switch(settings),
         meter=UsageMeter(settings.ai_monthly_token_limit),
         clock=services.clock,
     )
@@ -350,12 +349,17 @@ def get_demo_ai(request: Request) -> AIOrchestrator:
 
 
 def install_demo(
-    app: FastAPI, settings: Settings, ai_client_factory: ClientFactory | None = None
+    app: FastAPI,
+    settings: Settings,
+    ai_client_factory: ClientFactory | None = None,
+    ollama_client_factory: OllamaClientFactory = build_ollama_client,
 ) -> None:
     if not settings.demo_mode or settings.is_production:
         return
     app.state.demo = build_demo_services()
-    app.state.demo_ai = build_demo_ai(app.state.demo, settings, ai_client_factory or build_client)
+    app.state.demo_ai = build_demo_ai(
+        app.state.demo, settings, ai_client_factory or build_client, ollama_client_factory
+    )
     ctx = get_demo_context
     routers = (
         _info_router(),

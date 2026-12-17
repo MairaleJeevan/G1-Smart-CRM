@@ -19,8 +19,11 @@ from g1crm.modules.ai.tools.definitions.common import (
     money,
     user_out,
 )
+from g1crm.modules.ai.tools.definitions.deal_scope import deal_scope, deal_totals
 from g1crm.modules.ai.tools.registry import ServiceCall, ToolInvocation, ToolResult, ToolSpec
+from g1crm.modules.ai.validation.deals import DealScope
 from g1crm.modules.reporting.service import RangeName, ReportingService
+from g1crm.modules.sales.service import OpportunityService
 from g1crm.shared.context import Role
 from g1crm.shared.pagination import SortDirection, SortSpec
 
@@ -85,6 +88,7 @@ TEAM_PERFORMANCE_NOTES: Final = (
 
 
 class SalesSummary(ToolResult):
+    deal_scope: DealScope
     range: Range
     scope: str
     currency: str
@@ -109,6 +113,7 @@ async def get_sales_summary(inv: ToolInvocation[RangeArgs]) -> ToolResult:
     view = await inv.services.reporting.dashboard(inv.ctx, a.range, a.from_date, a.to_date)
     m = view.metrics
     return SalesSummary(
+        deal_scope=await deal_totals(inv),
         range=Range(
             name=view.range.name,
             from_date=view.range.from_.isoformat(),
@@ -157,6 +162,7 @@ class PerformanceOut(BaseModel):
 
 
 class TeamPerformance(ToolResult):
+    deal_scope: DealScope
     range: Range
     currency: str
     rows: list[PerformanceOut]
@@ -169,6 +175,7 @@ async def get_team_performance(inv: ToolInvocation[RangeArgs]) -> ToolResult:
         inv.ctx, a.range, a.from_date, a.to_date, SortSpec("won_value", SortDirection.DESC)
     )
     return TeamPerformance(
+        deal_scope=deal_scope(inv.ctx),
         range=Range(
             name=report.range.name,
             from_date=report.range.from_.isoformat(),
@@ -206,7 +213,10 @@ TOOLS = (
             "overdue follow-ups and leads by source. " + _RANGE_HELP
         ),
         arguments=RangeArgs,
-        calls=(ServiceCall(ReportingService, "dashboard"),),
+        calls=(
+            ServiceCall(ReportingService, "dashboard"),
+            ServiceCall(OpportunityService, "pipeline_summary"),
+        ),
         run=get_sales_summary,
     ),
     ToolSpec(

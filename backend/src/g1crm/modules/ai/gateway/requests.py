@@ -99,6 +99,9 @@ class ConversationRequest:
     tools: Sequence[ToolDefinition]  # role-filtered, sorted by name
     messages: Sequence[Message]
     deadline: float
+    # The tool call the server would make first for this question. An adapter may return it as
+    # its first turn instead of asking the model; the loop runs it like any other call.
+    first_call: ToolCall | None = None
 
 
 @dataclass(frozen=True, slots=True)

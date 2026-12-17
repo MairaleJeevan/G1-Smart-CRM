@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from g1crm.modules.ai.prompts.schemas.followup_v1 import Channel, Purpose, Tone
 from g1crm.shared.records import RecordLink
+from g1crm.shared.settings import AIProvider
 
 type AIState = Literal["disabled", "not_configured", "ready"]
 
@@ -30,12 +31,15 @@ class AIUsageView(_View):
 
 class AIStatusView(_View):
     """Not in the LLD API catalogue: lets the UI show the disabled and not-configured states
-    without making an AI call. Never contains the key or any part of it."""
+    without making an AI call. Never contains the key or any part of it, or the address of
+    a local model server. ``state`` is about the selected ``provider``; ``key_configured`` is
+    only about the Claude key."""
 
     state: AIState
     deployment_enabled: bool
     organization_enabled: bool
     key_configured: bool
+    provider: AIProvider
     model: str
     features: list[str]
     tools: list[str]

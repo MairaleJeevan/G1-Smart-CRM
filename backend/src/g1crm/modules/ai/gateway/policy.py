@@ -1,7 +1,8 @@
 """Features and client policies (LLD 6.4.1, 6.4.2; R-26 fields). Built once, immutable."""
 
 import hashlib
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal
 
@@ -72,8 +73,10 @@ def _initial(model: str) -> dict[AIFeature, ClientPolicy]:
 
 
 class PolicyTable:
-    def __init__(self, model: str) -> None:
-        self._policies = _initial(model)
+    def __init__(
+        self, model: str, policies: Mapping[AIFeature, ClientPolicy] | None = None
+    ) -> None:
+        self._policies = policies or _initial(model)
 
     def for_feature(self, feature: AIFeature) -> ClientPolicy:
         return self._policies[feature]
@@ -83,3 +86,24 @@ class PolicyTable:
         p = self._policies[feature]
         raw = f"{p.model}|{p.effort}|{p.max_output_tokens}|{p.prompt_version}"
         return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def local_policies(model: str) -> PolicyTable:
+    """For a model on the demonstrator's own computer (about 12 output tokens per second on a
+    laptop): more time, less output, no transport retries. The Claude values do not change."""
+    deadlines = {AIFeature.SCORING: 300.0, AIFeature.FOLLOWUP: 300.0, AIFeature.ASSISTANT: 420.0}
+    return PolicyTable(
+        model,
+        {
+            feature: replace(
+                policy,
+                timeout_seconds=240.0,
+                max_retries=0,
+                max_output_tokens=2_048,
+                deadline_seconds=deadlines[feature],
+                app_overload_retries=0,
+                min_time_for_retry_seconds=90.0,
+            )
+            for feature, policy in _initial(model).items()
+        },
+    )

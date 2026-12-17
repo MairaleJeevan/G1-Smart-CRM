@@ -4,6 +4,8 @@
   and adds one user message with all tool results of that turn, in call order.
 - Ends at ``end_turn`` (answer), at the 10th tool call (the next requested call is not run),
   or when less than 5 seconds remain for another turn: both are ``question_too_broad``.
+- ``first_call`` is offered to the gateway for the first turn only, and only when the user's
+  role has that tool. The executor checks and runs it like a call chosen by the model.
 - Text in a turn that also requests tools is ignored; only the final text is the answer.
 - Progress events carry tool names only, never arguments or results.
 - Every Claude call is preceded by a usage reservation and followed by its settlement.
@@ -18,9 +20,14 @@ from typing import Any, Final, Literal, Protocol
 
 from g1crm.modules.ai.gateway.errors import GatewayFailure
 from g1crm.modules.ai.gateway.policy import AIFeature
-from g1crm.modules.ai.gateway.requests import ConversationRequest, GatewayTurn, TokenUsage
+from g1crm.modules.ai.gateway.requests import (
+    ConversationRequest,
+    GatewayTurn,
+    TokenUsage,
+    ToolCall,
+)
 from g1crm.modules.ai.prompts.registry import PromptSpec
-from g1crm.modules.ai.tools.executor import ToolCallRecord, ToolExecutor
+from g1crm.modules.ai.tools.executor import ToolCallRecord, ToolExecutor, ToolOutcome
 from g1crm.modules.ai.tools.handles import HandleTable
 from g1crm.modules.ai.tools.registry import ToolRegistry
 from g1crm.shared.context import RequestContext
@@ -40,7 +47,7 @@ class QuestionTooBroad(G1Error):
 
 
 class Converser(Protocol):
-    """What the loop needs from ``ClaudeGateway`` (kept structural: no SDK import here)."""
+    """What the loop needs from an ``AIGateway`` (kept structural: no SDK import here)."""
 
     async def converse(self, feature: AIFeature, request: ConversationRequest) -> GatewayTurn: ...
 
@@ -63,6 +70,8 @@ class LoopStats:
     turns: int = 0
     usage: TokenUsage = field(default_factory=TokenUsage)
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
+    # What the model was given, to check its answer. In memory only: never logged or stored.
+    outcomes: list[ToolOutcome] = field(default_factory=list)
 
 
 Reserve = Callable[[], Awaitable[object]]
@@ -94,9 +103,12 @@ class AssistantLoop:
         stats: LoopStats,
         reserve: Reserve,
         settle: Settle,
+        first_call: ToolCall | None = None,
     ) -> AsyncIterator[Progress | FinalText]:
         tools = self._registry.definitions_for(ctx)
         messages: list[dict[str, Any]] = list(initial_messages)
+        if first_call is not None and first_call.name not in {t.name for t in tools}:
+            first_call = None
         used = 0
         while True:
             if deadline - self._clock() < MIN_SECONDS_FOR_TURN:
@@ -106,7 +118,7 @@ class AssistantLoop:
             try:
                 turn: GatewayTurn = await self._gateway.converse(
                     AIFeature.ASSISTANT,
-                    ConversationRequest(spec, tools, list(messages), deadline),
+                    ConversationRequest(spec, tools, list(messages), deadline, first_call),
                 )
             except GatewayFailure as failure:
                 stats.usage = stats.usage + failure.usage
@@ -115,6 +127,7 @@ class AssistantLoop:
             except BaseException:
                 await settle(reservation, 0)
                 raise
+            first_call = None
             stats.turns += 1
             stats.usage = stats.usage + turn.usage
             await settle(reservation, turn.usage.counted)
@@ -130,5 +143,6 @@ class AssistantLoop:
                 yield Progress("tool", call.name, used)
                 outcome = await self._executor.execute(ctx, call, handles, self._now())
                 stats.tool_calls.append(outcome.record)
+                stats.outcomes.append(outcome)
                 results.append(outcome.as_block())
             messages.append({"role": "user", "content": results})

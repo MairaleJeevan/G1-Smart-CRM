@@ -26,6 +26,7 @@ from g1crm.modules.ai.tools.registry import (
     ToolResult,
     ToolSpec,
 )
+from g1crm.modules.ai.validation.deals import DealScope
 from g1crm.shared.context import RequestContext
 from g1crm.shared.errors import G1Error, NotFound, ValidationFailed
 
@@ -51,6 +52,7 @@ class ToolOutcome:
     content: str
     is_error: bool
     record: ToolCallRecord
+    deal_scope: DealScope | None = None  # for the check of the final answer
 
     def as_block(self) -> dict[str, Any]:
         block: dict[str, Any] = {
@@ -104,7 +106,13 @@ class ToolExecutor:
     ) -> ToolOutcome:
         started = time.monotonic()
 
-        def done(content: str, *, error: str | None = None, rows: int = 0) -> ToolOutcome:
+        def done(
+            content: str,
+            *,
+            error: str | None = None,
+            rows: int = 0,
+            deals: DealScope | None = None,
+        ) -> ToolOutcome:
             record = ToolCallRecord(
                 tool_name=call.name[:64],
                 decision="rejected" if error in _REJECTIONS else "allowed",
@@ -112,7 +120,7 @@ class ToolExecutor:
                 row_count=rows,
                 duration_ms=int((time.monotonic() - started) * 1000),
             )
-            return ToolOutcome(call.id, content, error is not None, record)
+            return ToolOutcome(call.id, content, error is not None, record, deals)
 
         spec = self._registry.get(call.name)
         if spec is None:  # step 1
@@ -154,7 +162,10 @@ class ToolExecutor:
             )
             return done("The tool failed", error="tool_failed")
         encoded, rows = shape(result, spec)  # step 6
-        return done(encoded, rows=rows)  # step 7: allowed, not an error
+        deals = getattr(result, "deal_scope", None)
+        return done(  # step 7: allowed, not an error
+            encoded, rows=rows, deals=deals if isinstance(deals, DealScope) else None
+        )
 
 
 _REJECTIONS: Final = frozenset({"unknown_tool", "role_not_allowed", "invalid_parameters"})

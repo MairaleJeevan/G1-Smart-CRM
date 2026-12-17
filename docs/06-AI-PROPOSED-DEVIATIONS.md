@@ -179,3 +179,4 @@ These were reported when the AI platform was implemented. They are listed here s
 | PDV-8 | UI capability names (Lead Intelligence, Follow-up Assistant, Sales Intelligence, Reporting) map onto the LLD features scoring, follow-up and assistant |
 | PDV-9 | In demo mode the demo organization's AI switch follows `G1CRM_AI_ENABLED` |
 | PDV-10 | Not implemented: follow-up outcome recording (AIFU-API-02) and answer feedback (AIAS-API-04); `ideal_customer_profile` and `organization_name` are always null (G6-4) |
+| PDV-11 | Deal tools return a `deal_scope` (what the user can see, and the open-deal totals of that scope and of the user's own deals), and a rule after 6.11.4 (`validation/deals.py`) puts those facts above an answer about deal totals and drops model text that contradicts them. `owner: "unassigned"` is refused for deals. Tool names, descriptions, arguments and prompts are unchanged, so `assistant-v1+tools-v1` is too |

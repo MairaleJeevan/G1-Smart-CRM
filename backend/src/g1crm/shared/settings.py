@@ -4,6 +4,7 @@ No secret has a default value. Values are validated at start-up, so a bad config
 fails fast instead of at first use. Error messages name settings, never their values.
 """
 
+import re
 from enum import StrEnum
 from functools import lru_cache
 from typing import Final, Literal, Self
@@ -27,6 +28,14 @@ _FORBIDDEN_DB_USERS = frozenset({"postgres", "root", "admin", "rdsadmin", "azure
 
 # LLD 6.4.2, 6.4.3: one evaluated model in v1. An unknown model ID stops start-up.
 ALLOWED_AI_MODELS = frozenset({"claude-opus-5-5"})
+
+type AIProvider = Literal["claude", "ollama"]
+
+# The whole URL is matched, so no user info, path, host name or other address can hide in it.
+_OLLAMA_URL: Final = re.compile(r"http://(?:127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?/?")
+_OLLAMA_MODEL: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*(?::[A-Za-z0-9._-]+)?")
+# A local Ollama server relays "cloud" models (":cloud", ":480b-cloud") to its vendor.
+_OLLAMA_CLOUD_MODEL: Final = re.compile(r"[:-]cloud$", re.IGNORECASE)
 
 
 def is_administrative_db_user(user: str) -> bool:
@@ -106,9 +115,14 @@ class Settings(BaseSettings):
     # the AI endpoints answer 503 ``ai_unavailable`` ("not configured") and nothing is sent.
     # The key is read only by the gateway (LLD 6.3.2) and never logged or returned.
     ai_enabled: bool = False
+    # The one provider used when AI is on. There is no fallback between providers.
+    ai_provider: AIProvider = "claude"
     anthropic_api_key: SecretStr | None = None
     # LLD 6.4.3: validated at start-up against the allow-list of evaluated models.
     ai_model: str = "claude-opus-5-5"
+    # Local demonstrations only: this computer only, never in production, no key.
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
     # Monthly token limit per organization for the in-process usage meter (LLD 6.12, AI-50).
     ai_monthly_token_limit: int = Field(default=2_000_000, ge=1, le=1_000_000_000)
 
@@ -124,6 +138,7 @@ class Settings(BaseSettings):
             raise ValueError("G1CRM_AI_MODEL is not an evaluated model (LLD 6.4.3)")
         if self.anthropic_api_key is not None and not self.anthropic_api_key.get_secret_value():
             raise ValueError("G1CRM_ANTHROPIC_API_KEY must not be empty when set")
+        self._check_ollama_settings()
         if self.environment is Environment.PRODUCTION and self.debug:
             raise ValueError("G1CRM_DEBUG must be false when G1CRM_ENVIRONMENT=production")
         if self.environment is Environment.PRODUCTION and self.demo_mode:
@@ -133,6 +148,22 @@ class Settings(BaseSettings):
 
         self._check_database_settings()
         return self
+
+    def _check_ollama_settings(self) -> None:
+        """Checked whichever provider is chosen, so switching cannot reveal a bad value."""
+        if self.environment is Environment.PRODUCTION and self.ai_provider == "ollama":
+            raise ValueError(
+                "G1CRM_AI_PROVIDER must not be ollama when G1CRM_ENVIRONMENT=production"
+            )
+        url = _OLLAMA_URL.fullmatch(self.ollama_base_url)
+        if url is None or not 1 <= int(url.group(1) or 80) <= 65_535:
+            raise ValueError(
+                "G1CRM_OLLAMA_BASE_URL must be a loopback address such as http://127.0.0.1:11434"
+            )
+        if _OLLAMA_MODEL.fullmatch(self.ollama_model) is None:
+            raise ValueError("G1CRM_OLLAMA_MODEL is not a valid model name")
+        if _OLLAMA_CLOUD_MODEL.search(self.ollama_model):
+            raise ValueError("G1CRM_OLLAMA_MODEL must be a local model, not an Ollama cloud model")
 
     def _check_database_settings(self) -> None:
         """Completeness and safety of the database settings. Messages name settings only."""
@@ -207,8 +238,15 @@ class Settings(BaseSettings):
 
     @property
     def ai_configured(self) -> bool:
-        """AI is switched on and has an API key (the key's value is not inspected)."""
-        return self.ai_enabled and self.anthropic_api_key is not None
+        """AI is switched on and its provider has what it needs: an API key for Claude (the
+        key's value is not inspected), nothing more for Ollama."""
+        return self.ai_enabled and (
+            self.ai_provider == "ollama" or self.anthropic_api_key is not None
+        )
+
+    @property
+    def active_ai_model(self) -> str:
+        return self.ollama_model if self.ai_provider == "ollama" else self.ai_model
 
 
 def _env_name(prefix: str, part: str) -> str:

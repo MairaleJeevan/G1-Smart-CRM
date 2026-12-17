@@ -2,7 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -12,12 +12,14 @@ from g1crm.modules.ai.tools.definitions.common import (
     ActivityBrief,
     HandleRef,
     Limit,
+    OwnerFilter,
     OwnerRef,
     RecordOut,
     Text,
     UserOut,
     brief,
     dates,
+    invalid_reference,
     limit_of,
     local_day,
     money,
@@ -26,8 +28,10 @@ from g1crm.modules.ai.tools.definitions.common import (
     resolve_record,
     user_out,
 )
+from g1crm.modules.ai.tools.definitions.deal_scope import deal_scope, deal_totals
 from g1crm.modules.ai.tools.handles import HandleKind
 from g1crm.modules.ai.tools.registry import ServiceCall, ToolInvocation, ToolResult, ToolSpec
+from g1crm.modules.ai.validation.deals import DealScope
 from g1crm.modules.organization.service import PipelineService
 from g1crm.modules.sales.service import (
     DealStatus,
@@ -41,6 +45,15 @@ from g1crm.shared.records import RecordKey, RecordType
 
 StageName = Annotated[str, Field(min_length=1, max_length=60)]
 Amount = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
+
+
+def _deal_owner(value: str | None, inv: ToolInvocation[Any]) -> OwnerFilter:
+    """Deals always have an owner. ``unassigned`` is refused: ignoring it would return every
+    visible deal as if it had none."""
+    owner = owner_filter(value, "owner", inv.ctx, inv.handles)
+    if owner.unassigned:
+        raise invalid_reference("owner")
+    return owner
 
 
 class SearchOpportunitiesArgs(BaseModel):
@@ -69,6 +82,7 @@ class OpportunityRow(BaseModel):
 
 
 class OpportunityRows(ToolResult):
+    deal_scope: DealScope
     total_matching: int
     unknown_stages: list[str]
     rows: list[OpportunityRow]
@@ -89,7 +103,14 @@ def _row(o: OpportunitySummary, inv: ToolInvocation[SearchOpportunitiesArgs]) ->
 
 async def search_opportunities(inv: ToolInvocation[SearchOpportunitiesArgs]) -> ToolResult:
     a = inv.args
-    owner = owner_filter(a.owner, "owner", inv.ctx, inv.handles)
+    owner = _deal_owner(a.owner, inv)
+    # Other filters: the rows are a selection, and open-deal totals would not describe them.
+    selective = a.model_dump(exclude={"owner", "status", "limit"}, exclude_none=True)
+    scope = (
+        await deal_totals(inv, owner.ids)
+        if a.status is DealStatus.OPEN and not selective
+        else deal_scope(inv.ctx)
+    )
     customer_id = (
         resolve_record(a.customer, HandleKind.CUSTOMER, "customer", inv.handles)[1]
         if a.customer
@@ -103,7 +124,9 @@ async def search_opportunities(inv: ToolInvocation[SearchOpportunitiesArgs]) -> 
         stage_ids = frozenset(stages[n.casefold()] for n in a.stage if n.casefold() in stages)
         unknown = [n for n in a.stage if n.casefold() not in stages]
         if not stage_ids:
-            return OpportunityRows(total_matching=0, unknown_stages=unknown, rows=[])
+            return OpportunityRows(
+                deal_scope=scope, total_matching=0, unknown_stages=unknown, rows=[]
+            )
     page = await inv.services.opportunities.list(
         inv.ctx,
         OpportunityFilter(
@@ -121,6 +144,7 @@ async def search_opportunities(inv: ToolInvocation[SearchOpportunitiesArgs]) -> 
         SortSpec("expected_close_date"),
     )
     return OpportunityRows(
+        deal_scope=scope,
         total_matching=page.total_items,
         unknown_stages=unknown,
         rows=[_row(o, inv) for o in page.items],
@@ -193,14 +217,20 @@ class StageRow(BaseModel):
 
 
 class PipelineResult(ToolResult):
+    """``stages`` cover ``owner_filter`` when one was used, else every visible deal."""
+
+    deal_scope: DealScope
+    owner_filter: str | None
     currency: str
     stages: list[StageRow]
 
 
 async def get_pipeline_summary(inv: ToolInvocation[PipelineArgs]) -> ToolResult:
-    owner = owner_filter(inv.args.owner, "owner", inv.ctx, inv.handles)
+    owner = _deal_owner(inv.args.owner, inv)
     summary = await inv.services.opportunities.pipeline_summary(inv.ctx, owner_ids=owner.ids)
     return PipelineResult(
+        deal_scope=await deal_totals(inv, owner.ids),
+        owner_filter=inv.args.owner,
         currency=inv.ctx.org.currency,
         stages=[
             StageRow(stage=c.stage.name, count=c.count, total_value=money(c.total_value))
@@ -220,6 +250,7 @@ TOOLS = (
         arguments=SearchOpportunitiesArgs,
         calls=(
             ServiceCall(OpportunityService, "list"),
+            ServiceCall(OpportunityService, "pipeline_summary"),
             ServiceCall(PipelineService, "list_stages"),
         ),
         run=search_opportunities,

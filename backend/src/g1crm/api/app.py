@@ -37,6 +37,7 @@ from g1crm.api.middleware import RequestMiddleware
 from g1crm.api.routes import health
 from g1crm.api.v1 import api_configured, install_api
 from g1crm.modules.ai.gateway.client import ClientFactory, build_client
+from g1crm.modules.ai.gateway.ollama import OllamaClientFactory, build_ollama_client
 from g1crm.modules.identity.domain.secrets import IdentityKeys, Passwords
 from g1crm.modules.identity.repository.auth_lookup import AuthFunctions, build_auth_engine
 from g1crm.modules.identity.service.impl import IdentityService
@@ -63,6 +64,7 @@ def create_app(
     *,
     database_factory: DatabaseFactory = Database.from_settings,
     ai_client_factory: ClientFactory = build_client,
+    ollama_client_factory: OllamaClientFactory = build_ollama_client,
 ) -> FastAPI:
     settings = settings or get_settings()
 
@@ -93,7 +95,12 @@ def create_app(
                 clock=clock,
             )
             app.state.api_ai = build_api_ai(
-                settings, database, app.state.event_bus, ai_client_factory, clock
+                settings,
+                database,
+                app.state.event_bus,
+                ai_client_factory,
+                ollama_client_factory,
+                clock,
             )
         try:
             yield
@@ -130,6 +137,6 @@ def create_app(
     app.include_router(health.router)
     install_api(app, settings)  # /api/v1, only when authentication is configured
     install_demo(
-        app, settings, ai_client_factory
+        app, settings, ai_client_factory, ollama_client_factory
     )  # only when G1CRM_DEMO_MODE=true, never in production
     return app

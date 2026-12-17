@@ -24,6 +24,9 @@ dependencies = [
     # The Claude API SDK, the approved AI dependency (HLD ADR-06; LLD 6.1.2 AIP13). Imported
     # only by g1crm.modules.ai.gateway (contract C5). Tests mock it; they never call the API.
     "anthropic>=2.20,<3",
+    # Async HTTP client of the local Ollama gateway (g1crm.modules.ai.gateway.ollama). Already
+    # installed by the anthropic SDK, with the same range: declared because it is imported.
+    "httpx2>=2.0.0,<3",
     # Identity (RB-08, approved by the Project Owner on 2026-12-16): Argon2id password hashes
     # (LLD 2.3.2 ck_credentials__argon2id) and HS256 access tokens (LLD 3.5.1, D3-2).
     # Imported only by g1crm.modules.identity.

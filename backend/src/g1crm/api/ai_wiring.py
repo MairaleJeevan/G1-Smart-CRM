@@ -1,7 +1,8 @@
 """The AI orchestrator of the authenticated API (LLD Section 6; AI-6; Project Owner decision
-2026-12-16: Claude only, AI off unless the operator configures their own key).
+2026-12-16: AI off unless the operator enables it, with their own Claude key or, for local
+demonstrations, an Ollama model: ``g1crm.api.ai_gateway``).
 
-No transaction is ever open during a Claude call (AIP8):
+No transaction is ever open during a model call (AIP8):
 
 - AI routes use ``get_ai_context``: the request's unit of work ends as soon as the context is
   built;
@@ -21,18 +22,19 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from g1crm.api.ai_gateway import build_gateway, build_switch
 from g1crm.api.container import ServiceContainer
 from g1crm.api.deps import build_uow, uow_scope
 from g1crm.modules.ai.crm import CrmServices
-from g1crm.modules.ai.gateway.client import ClaudeGateway, ClientFactory
-from g1crm.modules.ai.gateway.policy import PolicyTable
+from g1crm.modules.ai.gateway.client import ClientFactory
+from g1crm.modules.ai.gateway.ollama import OllamaClientFactory
 from g1crm.modules.ai.repository.sql import (
     SqlAIRecords,
     SqlConversationStore,
     SqlUsageMeter,
     Unit,
 )
-from g1crm.modules.ai.service.impl import AIOrchestrator, AISwitch
+from g1crm.modules.ai.service.impl import AIOrchestrator
 from g1crm.shared.clock import Clock
 from g1crm.shared.context import RequestContext
 from g1crm.shared.db.engine import Database
@@ -108,21 +110,16 @@ def build_api_ai(
     database: Database,
     bus: EventBus,
     client_factory: ClientFactory,
+    ollama_client_factory: OllamaClientFactory,
     clock: Clock,
 ) -> AIOrchestrator:
-    """AI stays off unless ``G1CRM_AI_ENABLED`` is true; without ``G1CRM_ANTHROPIC_API_KEY``
-    no client exists and the AI endpoints answer 503 "not configured". The key is read only
-    by the gateway."""
-    client = client_factory(settings) if settings.ai_enabled else None
+    """AI stays off unless ``G1CRM_AI_ENABLED`` is true. ``build_gateway`` chooses the
+    provider, as in demo mode. The Claude key is read only by the gateway."""
     unit = short_unit(database, bus)
     return AIOrchestrator(
         services=short_crm_services(database, bus, settings, clock),
-        gateway=ClaudeGateway(client, PolicyTable(settings.ai_model)) if client else None,
-        switch=AISwitch(
-            deployment_enabled=settings.ai_enabled,
-            key_configured=settings.anthropic_api_key is not None,
-            model=settings.ai_model,
-        ),
+        gateway=build_gateway(settings, client_factory, ollama_client_factory),
+        switch=build_switch(settings),
         meter=SqlUsageMeter(unit, settings.ai_monthly_token_limit),
         clock=clock,
         conversations=SqlConversationStore(unit),

@@ -52,7 +52,6 @@ from g1crm.modules.ai.context_builders.untrusted import (
     encode_user_element,
 )
 from g1crm.modules.ai.crm import CrmServices
-from g1crm.modules.ai.gateway.client import ClaudeGateway
 from g1crm.modules.ai.gateway.errors import (
     NOT_CONFIGURED_MESSAGE,
     GatewayFailure,
@@ -61,6 +60,7 @@ from g1crm.modules.ai.gateway.errors import (
     failure_code,
 )
 from g1crm.modules.ai.gateway.policy import AIFeature
+from g1crm.modules.ai.gateway.port import AIGateway
 from g1crm.modules.ai.gateway.requests import GatewayResult, StructuredRequest
 from g1crm.modules.ai.prompts.registry import PromptRegistry, PromptSpec
 from g1crm.modules.ai.prompts.schemas.followup_v1 import FollowUpOutputV1
@@ -88,11 +88,13 @@ from g1crm.modules.ai.service.dtos import (
     RecommendedActionView,
 )
 from g1crm.modules.ai.tools.definitions import build_registry
+from g1crm.modules.ai.tools.definitions.deal_scope import first_deal_call
 from g1crm.modules.ai.tools.executor import ToolExecutor
 from g1crm.modules.ai.tools.handles import LINKABLE, HandleTable
 from g1crm.modules.ai.usage.estimate import estimate
 from g1crm.modules.ai.usage.meter import Reservation
 from g1crm.modules.ai.validation.answer import EmptyAnswer, LinkTarget, validate_answer
+from g1crm.modules.ai.validation.deals import ground_deals
 from g1crm.modules.ai.validation.followup import check_followup
 from g1crm.modules.ai.validation.scoring import check_scoring
 from g1crm.modules.leads.service import LeadStatus
@@ -111,6 +113,7 @@ from g1crm.shared.errors import (
     ValidationFailed,
 )
 from g1crm.shared.records import RecordLink, RecordType
+from g1crm.shared.settings import AIProvider
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +140,14 @@ class AISwitch:
     """Deployment settings the orchestrator needs. The key itself is never passed here."""
 
     deployment_enabled: bool
-    key_configured: bool
+    key_configured: bool  # the Claude key, whichever provider is selected
     model: str
+    provider: AIProvider = "claude"
+
+    @property
+    def provider_configured(self) -> bool:
+        """Ollama needs no key."""
+        return self.provider == "ollama" or self.key_configured
 
 
 def category_of(score: int) -> str:
@@ -221,7 +230,7 @@ class AIOrchestrator:
         self,
         *,
         services: CrmServices,
-        gateway: ClaudeGateway | None,
+        gateway: AIGateway | None,
         switch: AISwitch,
         meter: UsageMeterPort,
         clock: Clock,
@@ -250,11 +259,11 @@ class AIOrchestrator:
     def _state(self, ctx: RequestContext) -> AIState:
         if not (self._switch.deployment_enabled and ctx.org.ai_enabled):
             return "disabled"
-        if not self._switch.key_configured or self._gateway is None:
+        if not self._switch.provider_configured or self._gateway is None:
             return "not_configured"
         return "ready"
 
-    def _check(self, ctx: RequestContext, permission: Permission) -> ClaudeGateway:
+    def _check(self, ctx: RequestContext, permission: Permission) -> AIGateway:
         ctx.require(permission)
         state = self._state(ctx)
         if state == "disabled":
@@ -317,7 +326,7 @@ class AIOrchestrator:
     async def _structured[T: BaseModel](
         self,
         ctx: RequestContext,
-        gateway: ClaudeGateway,
+        gateway: AIGateway,
         spec: PromptSpec,
         schema: type[T],
         user_content: str,
@@ -420,6 +429,7 @@ class AIOrchestrator:
             deployment_enabled=self._switch.deployment_enabled,
             organization_enabled=ctx.org.ai_enabled,
             key_configured=self._switch.key_configured,
+            provider=self._switch.provider,
             model=self._switch.model,
             features=features,
             tools=[d.name for d in self._tools.definitions_for(ctx)],
@@ -622,6 +632,7 @@ class AIOrchestrator:
                 gateway, self._executor, self._tools, self._monotonic, self._clock.now
             )
             chars = sum(len(str(m["content"])) for m in messages)
+            first_call = first_deal_call(prepared.question)
 
             async def reserve() -> object:
                 return await self._reserve(ctx, spec, chars)
@@ -632,7 +643,7 @@ class AIOrchestrator:
 
             final: FinalText | None = None
             async for event in loop.run(
-                ctx, spec, messages, handles, deadline, stats, reserve, settle
+                ctx, spec, messages, handles, deadline, stats, reserve, settle, first_call
             ):
                 if isinstance(event, FinalText):
                     final = event
@@ -651,8 +662,21 @@ class AIOrchestrator:
                 for ref, entry in handles.issued().items()
                 if entry.kind in LINKABLE
             }
+            if not final.text.strip():
+                raise GatewayInvalidResponse("empty_answer")
+            text = ground_deals(
+                final.text,
+                question=prepared.question,
+                scopes=[o.deal_scope for o in stats.outcomes if o.deal_scope is not None],
+                sources=[
+                    prepared.question,
+                    *(o.content for o in stats.outcomes),
+                    *(pair.answer for pair in prepared.history),
+                ],
+                currency=ctx.org.currency,
+            )
             try:
-                validated = validate_answer(final.text, linkable)
+                validated = validate_answer(text, linkable)
             except EmptyAnswer:
                 raise GatewayInvalidResponse("empty_answer") from None
             row = await self._conversations.get(
