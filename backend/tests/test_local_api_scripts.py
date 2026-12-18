@@ -48,7 +48,8 @@ from g1crm.shared.settings import Settings
 s = Settings()
 json.dump({"env": dict(os.environ), "argv": sys.argv, "name": s.db_name, "user": s.db_user,
            "migrate": s.db_login("crm_migrate") is not None, "ai": s.ai_enabled,
-           "demo": s.demo_mode}, open(sys.argv[1], "w"))
+           "demo": s.demo_mode, "provider": s.ai_provider,
+           "ollama": s.ollama_base_url}, open(sys.argv[1], "w"))
 sys.exit(int(sys.argv[2]))
 """
 
@@ -66,6 +67,7 @@ function Read-Host {
     return $secure
 }
 function Test-PortInUse { param([int]$Port) return $false }
+function Get-OllamaProblem { return $null }
 function Get-CheckArguments { return "`"$out\\recorder.py`" `"$out\\check.json`" $env:TEST_CHECK" }
 function Get-ApiArguments { return "`"$out\\recorder.py`" `"$out\\api.json`" 7" }
 __OVERRIDES__
@@ -171,6 +173,47 @@ def test_the_api_gets_only_its_own_settings_and_its_exit_code_is_kept(launcher: 
 
 
 @windows_only
+def test_ollama_ai_adds_only_the_local_provider(launcher: Launcher) -> None:
+    result = launcher.run(overrides="$OllamaAI = $true")
+
+    assert result.returncode == 7, result.stdout + result.stderr
+    api = launcher.recorded("api")
+    assert api is not None
+    given = {k: v for k, v in api["env"].items() if k.startswith(("G1CRM_AI", "G1CRM_OLLAMA"))}
+    assert given == {
+        "G1CRM_AI_ENABLED": "true",
+        "G1CRM_AI_PROVIDER": "ollama",
+        "G1CRM_OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+        "G1CRM_OLLAMA_MODEL": "qwen3:4b",
+    }
+    assert (api["ai"], api["provider"], api["demo"]) == (True, "ollama", False)
+    assert (api["name"], api["user"], api["migrate"]) == (THROWAWAY, "crm_app", False)
+    assert "ANTHROPIC_API_KEY" not in api["env"] and "G1CRM_ANTHROPIC_API_KEY" not in api["env"]
+    assert "AI on: local Ollama qwen3:4b" in result.stdout
+
+
+@windows_only
+def test_ollama_ai_stops_before_any_prompt_without_the_model(launcher: Launcher) -> None:
+    missing = "function Get-OllamaProblem { return 'The Ollama model qwen3:4b is not installed.' }"
+
+    result = launcher.run("", "", overrides=f"$OllamaAI = $true\n{missing}")
+
+    assert result.returncode == 1
+    assert "qwen3:4b is not installed" in result.stdout
+    assert launcher.recorded("check") is None and launcher.recorded("api") is None
+
+
+@windows_only
+def test_without_ollama_ai_ollama_is_never_contacted(launcher: Launcher) -> None:
+    result = launcher.run(overrides="function Get-OllamaProblem { throw 'contacted' }")
+
+    assert result.returncode == 7, result.stdout + result.stderr
+    api = launcher.recorded("api")
+    assert api is not None and api["ai"] is False
+    assert "AI off, demo mode off" in result.stdout
+
+
+@windows_only
 @pytest.mark.parametrize(
     ("app", "auth", "message"),
     [
@@ -264,6 +307,12 @@ def test_the_launchers_settings_are_accepted() -> None:
     assert check_local_api.settings_problems(make_settings(**GOOD)) == []
 
 
+def test_local_ollama_ai_is_accepted() -> None:
+    ollama = make_settings(**GOOD, ai_enabled=True, ai_provider="ollama")
+
+    assert check_local_api.settings_problems(ollama) == []
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -276,6 +325,8 @@ def test_the_launchers_settings_are_accepted() -> None:
         {"db_migrate_user": "crm_migrate", "db_migrate_password": "fake"},
         {"jwt_signing_key": None},
         {"ai_enabled": True},
+        {"ai_enabled": True, "ai_provider": "claude"},
+        {"ai_enabled": True, "ai_provider": "ollama", "anthropic_api_key": "fake"},
         {"anthropic_api_key": "fake"},
         {"demo_mode": True},
         {"environment": Environment.PRODUCTION},

@@ -1,7 +1,8 @@
 """Checks made by ``start-local-api.ps1`` before it starts the API. Read-only.
 
 1. The settings, as the application itself reads them, name the approved throwaway database
-   and only the ``crm_app`` and ``crm_auth`` logins, with AI and demo mode off.
+   and only the ``crm_app`` and ``crm_auth`` logins, with demo mode off. AI is off, or on with
+   the local Ollama provider only (``-OllamaAI``): never Claude, and never with an API key.
 2. Only then, each login connects once: the server must report that login and a database that
    carries the bootstrap provenance marker. Nothing is written.
 
@@ -50,7 +51,10 @@ def settings_problems(settings: Settings) -> list[str]:
         (auth is not None and auth[0] == "crm_auth", "G1CRM_DB_AUTH_USER must be crm_auth."),
         (not others, f"Logins the API must not have are configured: {', '.join(others)}."),
         (settings.jwt_signing_key is not None, "G1CRM_JWT_SIGNING_KEY is missing."),
-        (not settings.ai_enabled, "G1CRM_AI_ENABLED must be false."),
+        (
+            not settings.ai_enabled or settings.ai_provider == "ollama",
+            "G1CRM_AI_ENABLED must be false, or the provider must be ollama.",
+        ),
         (settings.anthropic_api_key is None, "No AI key may be configured."),
         (not settings.demo_mode, "G1CRM_DEMO_MODE must be false."),
         (not settings.is_production, "G1CRM_ENVIRONMENT must not be production."),

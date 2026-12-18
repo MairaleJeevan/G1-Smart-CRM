@@ -14,16 +14,24 @@ database logins, then runs the API on http://127.0.0.1:8000 until Ctrl+C.
   set in this window cannot reach it.
 - backend\.env is neither read nor changed: the settings look for .env in the working folder,
   and the API runs from backend\src, which has none.
-- AI and demo mode are off.
+- Demo mode is off. AI is off unless -OllamaAI is given.
 
 .PARAMETER CheckOnly
 Run every check, including both database logins, but do not start the API.
 
+.PARAMETER OllamaAI
+Turn AI on with the local Ollama model qwen3:4b at http://127.0.0.1:11434 (loopback only, no
+API key, no fallback to Claude). Ollama must be running with the model installed. The
+organization's own AI switch must also be on for the AI Copilot to appear.
+
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1
+
+.EXAMPLE
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1 -OllamaAI
 #>
 [CmdletBinding()]
-param([switch]$CheckOnly)
+param([switch]$CheckOnly, [switch]$OllamaAI)
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -36,6 +44,8 @@ $CheckScript = Join-Path $PSScriptRoot 'check_local_api.py'
 $DatabaseName = 'g1crm_f3a_throwaway_20261214'
 $ApiHost = '127.0.0.1'
 $ApiPort = 8000
+$OllamaUrl = 'http://127.0.0.1:11434'
+$OllamaModel = 'qwen3:4b'
 
 # Removed from every child process before its own values are set. UVICORN_* could name an env
 # file or change the address; PYTHON* could change which code runs.
@@ -125,7 +135,7 @@ function New-JwtSigningKey {
 function New-ApiEnvironment {
     param([string]$AppPassword, [string]$AuthPassword, [string]$SigningKey)
 
-    return @{
+    $environment = @{
         G1CRM_ENVIRONMENT      = 'development'
         G1CRM_DEBUG            = 'false'
         G1CRM_DEMO_MODE        = 'false'
@@ -139,6 +149,27 @@ function New-ApiEnvironment {
         G1CRM_DB_AUTH_PASSWORD = $AuthPassword
         G1CRM_JWT_SIGNING_KEY  = $SigningKey
     }
+    if ($OllamaAI) {
+        $environment['G1CRM_AI_ENABLED'] = 'true'
+        $environment['G1CRM_AI_PROVIDER'] = 'ollama'
+        $environment['G1CRM_OLLAMA_BASE_URL'] = $OllamaUrl
+        $environment['G1CRM_OLLAMA_MODEL'] = $OllamaModel
+    }
+    return $environment
+}
+
+function Get-OllamaProblem {
+    # A problem message, or $null when Ollama runs on this computer with the model installed.
+    try {
+        $tags = Invoke-RestMethod -Uri "$OllamaUrl/api/tags" -TimeoutSec 5
+    }
+    catch {
+        return "Ollama is not running at $OllamaUrl. Start the Ollama app, then try again."
+    }
+    if (@($tags.models | ForEach-Object { $_.name }) -notcontains $OllamaModel) {
+        return "The Ollama model $OllamaModel is not installed. Run: ollama pull $OllamaModel"
+    }
+    return $null
 }
 
 function Get-CheckArguments { return '"' + $CheckScript + '"' }
@@ -168,11 +199,16 @@ function Assert-Prerequisites {
         throw ("Port $ApiPort is already in use, probably by another API window. " +
             'Stop it there with Ctrl+C, then run this script again.')
     }
+    if ($OllamaAI) {
+        $problem = Get-OllamaProblem
+        if ($problem) { throw $problem }
+    }
 }
 
 function Start-LocalApi {
     Assert-Prerequisites
-    Write-Host "Database: $DatabaseName on 127.0.0.1 (AI off, demo mode off)"
+    $ai = if ($OllamaAI) { "AI on: local Ollama $OllamaModel" } else { 'AI off' }
+    Write-Host "Database: $DatabaseName on 127.0.0.1 ($ai, demo mode off)"
 
     $environment = $null
     try {
