@@ -16,18 +16,20 @@ import { ChatPanel } from './ChatPanel'
 import { FollowUpAssistant } from './FollowUpAssistant'
 import { LeadIntelligence } from './LeadIntelligence'
 
+/*
+ * Questions about open-deal totals: the server reads the totals itself and checks the answer
+ * against them, so they are quick and reliable even on a small local model. Other questions
+ * can still be typed. Keep this list in step with the backend test of these exact questions
+ * (tests/ai/unit/test_deal_first_call.py).
+ */
 const SALES_SUGGESTIONS = [
-  'How many open deals are there and what is their value?',
-  'Which open deals are expected to close this month?',
-  'Which leads are qualified?',
-  'Which tasks are overdue across the organization?',
+  'How many open deals are there and what is their total pipeline value?',
+  'How many open deals are there in the organization?',
 ] as const
 
 const REPORTING_SUGGESTIONS = [
   'What is the total value of our open pipeline?',
-  'How does the pipeline look by stage?',
-  'Summarise sales performance for this quarter.',
-  'Compare team performance this month.',
+  'What is the total value of open deals?',
 ] as const
 
 /**

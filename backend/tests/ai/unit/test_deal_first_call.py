@@ -181,6 +181,21 @@ async def test_the_model_may_still_call_more_tools() -> None:
 
 @pytest.mark.parametrize(
     "question",
+    [  # frontend/src/features/crm/pages/copilot/CopilotPage.tsx: the suggested questions
+        "How many open deals are there and what is their total pipeline value?",
+        "How many open deals are there in the organization?",
+        "What is the total value of our open pipeline?",
+        "What is the total value of open deals?",
+    ],
+)
+def test_the_suggested_questions_need_no_model_turn_to_choose_a_tool(question: str) -> None:
+    made = first_deal_call(question)
+
+    assert made is not None and made.name == "get_pipeline_summary" and made.input == {}
+
+
+@pytest.mark.parametrize(
+    "question",
     [
         "How many open deals are in the Proposal stage?",
         "How many open deals are there this month?",

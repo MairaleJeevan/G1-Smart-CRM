@@ -47,20 +47,25 @@ This uses Demo Mode: fictional data in memory, no database and no sign-in. The c
    ollama list
    ```
 
-2. Open a **new** PowerShell window in `backend\src` and run these one at a time:
+2. Stop any API or frontend that is already running (`Ctrl+C` in its window). A frontend started with `start-local-frontend.ps1` uses real sign-in and sends the browser to `/api/v1/auth/login`, which Demo Mode does not serve (404).
+
+3. **Window 1, from `backend`:** start the demo API with Ollama. It checks the port, Ollama and the model first, and stops with a message if one is missing.
 
    ```powershell
-   $env:G1CRM_DEMO_MODE="true"; $env:G1CRM_AI_ENABLED="true"; $env:G1CRM_AI_PROVIDER="ollama"
-   ..\.venv\Scripts\python.exe -m uvicorn --factory g1crm.api.app:create_app --host 127.0.0.1 --port 8000
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-demo-api.ps1
    ```
 
-3. In a second window, check the status. Expect `state` = `ready` and `provider` = `ollama`:
+4. **Window 2, from `frontend`:** start the frontend in Demo Mode, then open http://127.0.0.1:5173. There is no sign-in page.
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-demo-frontend.ps1
+   ```
+
+5. Optional check, in a third window. Expect `state` = `ready` and `provider` = `ollama`:
 
    ```powershell
    (Invoke-RestMethod http://127.0.0.1:8000/demo/api/v1/ai/status).data
    ```
-
-4. In the second window, from `frontend`, run `npm run dev` and open http://127.0.0.1:5173.
 
 The first request also loads the model, so it is the slowest.
 

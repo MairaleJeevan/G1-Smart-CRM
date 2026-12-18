@@ -283,7 +283,7 @@ describe('AI Copilot', () => {
     await user.click(await screen.findByRole('tab', { name: 'Reporting' }))
     const panel = screen.getByRole('tabpanel', { name: 'Reporting' })
     await user.click(
-      within(panel).getByRole('button', { name: 'How does the pipeline look by stage?' }),
+      within(panel).getByRole('button', { name: 'What is the total value of open deals?' }),
     )
     expect(await within(panel).findByText('Answer 1')).toBeVisible()
     await user.type(within(panel).getByLabelText('Your question'), 'And last month?{Enter}')
@@ -291,7 +291,7 @@ describe('AI Copilot', () => {
 
     const chats = backend.calls.filter((c) => c.path === '/ai/chat').map((c) => c.body)
     expect(chats).toEqual([
-      { question: 'How does the pipeline look by stage?', conversation_id: null },
+      { question: 'What is the total value of open deals?', conversation_id: null },
       { question: 'And last month?', conversation_id: 'c-1' },
     ])
   })
@@ -387,7 +387,7 @@ async function openSales(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole('tabpanel', { name: 'Sales Intelligence' })
 }
 
-const QUESTION = 'How many open deals are there and what is their value?'
+const QUESTION = 'How many open deals are there and what is their total pipeline value?'
 
 describe('AI Copilot: the provider', () => {
   it('names a local model and never Anthropic', async () => {
