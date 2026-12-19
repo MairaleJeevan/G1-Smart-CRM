@@ -30,13 +30,22 @@ class ClientPolicy:
 
 
 def _initial(model: str) -> dict[AIFeature, ClientPolicy]:
-    """LLD 6.4.2 initial values. Scoring runs interactively in the demo (no worker), so it
-    keeps its 100 s deadline but is bounded by the HTTP request instead of a job."""
+    """LLD 6.4.2 initial values, except the time limits, raised by the Project Owner on
+    2026-12-19 (FRD AI-C5 and LLD 6.4.2 still say 30 s a call). With ``claude-opus-5-5``,
+    which always thinks first, a medium-effort score can take longer than 30 s: each attempt
+    is then cut off and retried until the deadline, every attempt may be billed, and none
+    can finish. Now one attempt gets nearly the whole deadline. A timed-out attempt leaves
+    less time than a retry needs (``min_time_for_retry_seconds``), so it is never retried;
+    a quick failure (a 5xx, a dropped connection) still is.
+
+    Scoring runs interactively (no worker), so it keeps its 100 s deadline but is bounded by
+    the HTTP request instead of a job. The assistant keeps the 60 s limit for a whole answer
+    (AI-C5); one call may use all of it."""
     return {
         AIFeature.SCORING: ClientPolicy(
             model=model,
             effort="medium",
-            timeout_seconds=30.0,
+            timeout_seconds=90.0,
             max_retries=2,
             max_output_tokens=8_000,
             prompt_version="scoring-v1",
@@ -48,11 +57,11 @@ def _initial(model: str) -> dict[AIFeature, ClientPolicy]:
         AIFeature.FOLLOWUP: ClientPolicy(
             model=model,
             effort="low",
-            timeout_seconds=30.0,
+            timeout_seconds=90.0,
             max_retries=0,
             max_output_tokens=6_000,
             prompt_version="followup-v1",
-            deadline_seconds=60.0,
+            deadline_seconds=100.0,
             schema_retries=1,
             app_overload_retries=1,
             min_time_for_retry_seconds=15.0,
@@ -60,7 +69,7 @@ def _initial(model: str) -> dict[AIFeature, ClientPolicy]:
         AIFeature.ASSISTANT: ClientPolicy(
             model=model,
             effort="low",
-            timeout_seconds=30.0,
+            timeout_seconds=60.0,
             max_retries=0,
             max_output_tokens=6_000,
             prompt_version="assistant-v1",

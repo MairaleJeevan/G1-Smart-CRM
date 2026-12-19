@@ -1,7 +1,7 @@
 """ClaudeGateway (LLD 6.3) against a fake client: request assembly, stop-reason checks,
 error mapping and retries. No network, no API key."""
 
-from typing import cast
+from typing import Any, cast
 
 import anthropic
 import pytest
@@ -131,7 +131,7 @@ async def test_structured_request_shape_and_parse() -> None:
     assert request["output_config"]["format"]["type"] == "json_schema"
     assert request["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert "thinking" not in request and "tool_choice" not in request
-    assert client.options == [{"timeout": 30.0, "max_retries": 0}]
+    assert client.options == [{"timeout": 90.0, "max_retries": 0}]
 
 
 def test_strict_schema_requires_every_property_and_forbids_extras() -> None:
@@ -362,3 +362,51 @@ async def test_a_rejected_request_logs_the_api_message_but_not_the_request(
     assert record.__dict__["anthropic_error_type"] == "invalid_request_error"
     assert record.__dict__["anthropic_error_message"] == "Schema is too complex."
     assert "sk-" not in caplog.text and "messages" not in record.__dict__
+
+
+@pytest.mark.parametrize(
+    ("feature", "timeout", "retries", "deadline"),
+    [
+        (AIFeature.SCORING, 90.0, 2, 100.0),
+        (AIFeature.FOLLOWUP, 90.0, 0, 100.0),
+        (AIFeature.ASSISTANT, 60.0, 0, 60.0),
+    ],
+)
+def test_one_claude_attempt_can_use_nearly_the_whole_deadline(
+    feature: AIFeature, timeout: float, retries: int, deadline: float
+) -> None:
+    """Raised by the Project Owner on 2026-12-19: a 30 s attempt was cut off before a
+    thinking model could answer, and retried. A timed-out attempt is no longer retried;
+    a quick failure still is (test_scoring_transport_retries_twice)."""
+    policy = PolicyTable("claude-opus-5-5").for_feature(feature)
+
+    assert (policy.timeout_seconds, policy.max_retries, policy.deadline_seconds) == (
+        timeout,
+        retries,
+        deadline,
+    )
+    assert deadline - timeout < policy.min_time_for_retry_seconds  # no second long attempt
+
+
+class SlowClaude(FakeAnthropic):
+    """Each attempt uses its whole time limit before its reply arrives."""
+
+    def __init__(self, clock: Clock, *replies: Any) -> None:
+        super().__init__(*replies)
+        self.clock = clock
+
+    def with_options(self, **options: Any) -> "FakeAnthropic":
+        self.clock.now += options["timeout"]
+        return super().with_options(**options)
+
+
+@pytest.mark.asyncio
+async def test_a_scoring_attempt_that_times_out_is_not_retried() -> None:
+    clock = Clock()
+    client = SlowClaude(clock, timeout_error(), json_text(scoring_output()))
+
+    with pytest.raises(GatewayUnavailable) as raised:
+        await gateway(client, clock).structured(AIFeature.SCORING, scoring_request())
+
+    assert client.options == [{"timeout": 90.0, "max_retries": 0}]  # one attempt, 90 s
+    assert [a.outcome for a in raised.value.attempts] == ["timeout"]

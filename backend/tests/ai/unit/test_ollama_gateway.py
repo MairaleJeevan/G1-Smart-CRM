@@ -349,6 +349,6 @@ def test_local_policies_leave_the_claude_policies_unchanged() -> None:
     claude = PolicyTable("claude-opus-5-5").for_feature(AIFeature.ASSISTANT)
     local = local_policies(MODEL).for_feature(AIFeature.ASSISTANT)
 
-    assert (claude.timeout_seconds, claude.deadline_seconds) == (30.0, 60.0)
+    assert (claude.timeout_seconds, claude.deadline_seconds) == (60.0, 60.0)
     assert local.model == MODEL and local.timeout_seconds > claude.timeout_seconds
     assert local.prompt_version == claude.prompt_version
