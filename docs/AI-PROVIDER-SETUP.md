@@ -69,7 +69,7 @@ This uses Demo Mode: fictional data in memory, no database and no sign-in. The c
 
 The first request also loads the model, so it is the slowest.
 
-`scripts/start-local-api.ps1` (real sign-in) always turns AI off, so it cannot be used with Ollama.
+`scripts/start-local-api.ps1` (real sign-in) starts with AI off. Add `-OllamaAI` for this local model, or `-ClaudeAI` for Claude, which asks for the Anthropic key at a hidden prompt (see `backend/README.md`). With real sign-in, an Org Admin must also switch AI on for the organization (`PATCH /api/v1/organization/ai-settings`).
 
 ## Switch provider, or turn AI off
 

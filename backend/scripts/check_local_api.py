@@ -1,17 +1,21 @@
 """Checks made by ``start-local-api.ps1`` before it starts the API. Read-only.
 
 1. The settings, as the application itself reads them, name the approved throwaway database
-   and only the ``crm_app`` and ``crm_auth`` logins, with demo mode off. AI is off, or on with
-   the local Ollama provider only (``-OllamaAI``): never Claude, and never with an API key.
+   and only the ``crm_app`` and ``crm_auth`` logins, with demo mode off. The AI settings must
+   be exactly those of the mode the launcher asked for (``--ai``, default ``off``): off and
+   without a key; the local Ollama provider without a key (``-OllamaAI``); or Claude with a
+   key (``-ClaudeAI``). A key is accepted in Claude mode only, and its value is never read.
 2. Only then, each login connects once: the server must report that login and a database that
    carries the bootstrap provenance marker. Nothing is written.
 
 Prints what is wrong, never a setting's secret value. Exit code 0 means every check passed.
 """
 
+import argparse
 import asyncio
 import sys
-from typing import Final
+from collections.abc import Sequence
+from typing import Final, Literal, get_args
 
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -31,6 +35,10 @@ APPROVED_HOST: Final = "127.0.0.1"
 APPROVED_PORT: Final = 5432
 APPROVED_DATABASE: Final = "g1crm_f3a_throwaway_20261214"
 
+# The launcher's AI options: none, -OllamaAI or -ClaudeAI.
+type AIMode = Literal["off", "ollama", "claude"]
+AI_MODES: Final = get_args(AIMode.__value__)
+
 _SQLSTATE_MESSAGES: Final = {
     "28P01": "PostgreSQL refused the password.",
     "28000": "PostgreSQL refused this login.",
@@ -38,7 +46,21 @@ _SQLSTATE_MESSAGES: Final = {
 }
 
 
-def settings_problems(settings: Settings) -> list[str]:
+def ai_problem(settings: Settings, ai_mode: AIMode) -> str | None:
+    """The AI settings must match the requested mode exactly. A key only in Claude mode."""
+    key = settings.anthropic_api_key is not None
+    if ai_mode == "off":
+        if settings.ai_enabled or key:
+            return "AI must be off, with no AI key configured."
+    elif ai_mode == "ollama":
+        if not settings.ai_enabled or settings.ai_provider != "ollama" or key:
+            return "AI must be on with the ollama provider, and no AI key may be configured."
+    elif not settings.ai_enabled or settings.ai_provider != "claude" or not key:
+        return "AI must be on with the claude provider and G1CRM_ANTHROPIC_API_KEY set."
+    return None
+
+
+def settings_problems(settings: Settings, ai_mode: AIMode = "off") -> list[str]:
     auth = settings.db_login("crm_auth")
     others = [r for r in DB_IDENTITY_SETTING_PREFIXES if r != "crm_auth" and settings.db_login(r)]
     checks = (
@@ -51,11 +73,7 @@ def settings_problems(settings: Settings) -> list[str]:
         (auth is not None and auth[0] == "crm_auth", "G1CRM_DB_AUTH_USER must be crm_auth."),
         (not others, f"Logins the API must not have are configured: {', '.join(others)}."),
         (settings.jwt_signing_key is not None, "G1CRM_JWT_SIGNING_KEY is missing."),
-        (
-            not settings.ai_enabled or settings.ai_provider == "ollama",
-            "G1CRM_AI_ENABLED must be false, or the provider must be ollama.",
-        ),
-        (settings.anthropic_api_key is None, "No AI key may be configured."),
+        (ai_problem(settings, ai_mode) is None, str(ai_problem(settings, ai_mode))),
         (not settings.demo_mode, "G1CRM_DEMO_MODE must be false."),
         (not settings.is_production, "G1CRM_ENVIRONMENT must not be production."),
         (api_configured(settings), "The /api/v1 routes would not be installed."),
@@ -104,13 +122,16 @@ async def login_problems(settings: Settings) -> list[str]:
     return [problem for problem in found if problem is not None]
 
 
-def main() -> int:
+def main(argv: Sequence[str] = ()) -> int:
+    parser = argparse.ArgumentParser(prog="check_local_api.py")
+    parser.add_argument("--ai", choices=AI_MODES, default="off")
+    ai_mode: AIMode = parser.parse_args(argv).ai
     try:
         settings = Settings()
     except ValidationError as error:
         problems = [str(item["msg"]) for item in error.errors(include_input=False)]
     else:
-        problems = settings_problems(settings) or asyncio.run(login_problems(settings))
+        problems = settings_problems(settings, ai_mode) or asyncio.run(login_problems(settings))
     for problem in problems:
         print(f"CHECK FAILED: {problem}", flush=True)
     if not problems:
@@ -119,4 +140,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

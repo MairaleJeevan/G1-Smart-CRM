@@ -31,14 +31,19 @@ from g1crm.modules.leads.api.router import build_router as leads_router
 from g1crm.modules.notifications.api.router import build_router as notifications_router
 from g1crm.modules.organization.api.router import build_router as organization_router
 from g1crm.modules.organization.service import (
+    AISettingsUpdate,
+    AISettingsView,
     OrganizationService,
+    OrganizationSettingsUpdate,
     OrganizationSummary,
     OrganizationView,
 )
 from g1crm.modules.reporting.api.router import build_router as reporting_router
 from g1crm.modules.sales.api.router import build_router as sales_router
 from g1crm.modules.work.api.router import build_router as work_router
+from g1crm.shared.context import Permission, RequestContext
 from g1crm.shared.envelopes import DataEnvelope
+from g1crm.shared.record_rules import require_fresh
 from g1crm.shared.settings import Settings
 
 API_PREFIX: Final = "/api/v1"
@@ -52,8 +57,45 @@ def api_configured(settings: Settings) -> bool:
     )
 
 
+def _ai_settings(view: OrganizationView | OrganizationSummary) -> AISettingsView:
+    if not isinstance(view, OrganizationView):  # pragma: no cover - callers require Org Admin
+        raise TypeError("AI settings need the Org Admin view of the organization")
+    return AISettingsView(
+        ai_enabled=view.ai_enabled,
+        ideal_customer_profile=view.ideal_customer_profile,
+        updated_at=view.updated_at,
+    )
+
+
+async def _update_ai_settings(
+    ctx: RequestContext, service: OrganizationService, body: AISettingsUpdate
+) -> OrganizationView | OrganizationSummary:
+    """ORG-API-04 through the existing service methods, in the request's transaction: the
+    switch first (ORG-09), then the profile (ORG-10) with the ``updated_at`` it returned, as
+    ``OrganizationService.set_ai_enabled`` documents. Each locks the row, requires
+    ``org.administer``, checks the version and writes its own audit entry."""
+    ctx.require(Permission.ORG_ADMINISTER)
+    changes = body.changes()
+    expected = body.expected_updated_at
+    view: OrganizationView | None = None
+    if body.ai_enabled is not None:
+        view = await service.set_ai_enabled(ctx, body.ai_enabled, expected)
+        expected = view.updated_at
+    if "ideal_customer_profile" in changes:
+        profile = OrganizationSettingsUpdate(
+            ideal_customer_profile=body.ideal_customer_profile, expected_updated_at=expected
+        )
+        view = await service.update_settings(ctx, profile, expected)
+    if view is not None:
+        return view
+    current = await service.settings(ctx)  # nothing to change: still a fresh version
+    require_fresh(_ai_settings(current).updated_at, expected)
+    return current
+
+
 def _organization_router() -> APIRouter:
-    """ORG-API-01: Org Admins get ``OrganizationView``, everyone else the summary."""
+    """ORG-API-01: Org Admins get ``OrganizationView``, everyone else the summary.
+    ORG-API-03, 04: the AI settings, Org Admin only."""
     router = APIRouter()
     Organization = Annotated[  # noqa: N806 - type alias
         OrganizationService, Depends(request_service("organization"))
@@ -68,6 +110,20 @@ def _organization_router() -> APIRouter:
         return DataEnvelope[OrganizationView | OrganizationSummary](
             data=await service.settings(ctx)
         )
+
+    @router.get("/organization/ai-settings", response_model=DataEnvelope[AISettingsView])
+    async def ai_settings(
+        ctx: RequestContextDep, service: Organization
+    ) -> DataEnvelope[AISettingsView]:
+        ctx.require(Permission.ORG_ADMINISTER)
+        return DataEnvelope[AISettingsView](data=_ai_settings(await service.settings(ctx)))
+
+    @router.patch("/organization/ai-settings", response_model=DataEnvelope[AISettingsView])
+    async def update_ai_settings(
+        body: AISettingsUpdate, ctx: RequestContextDep, service: Organization
+    ) -> DataEnvelope[AISettingsView]:
+        view = await _update_ai_settings(ctx, service, body)
+        return DataEnvelope[AISettingsView](data=_ai_settings(view))
 
     return router
 

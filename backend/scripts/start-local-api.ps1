@@ -14,7 +14,7 @@ database logins, then runs the API on http://127.0.0.1:8000 until Ctrl+C.
   set in this window cannot reach it.
 - backend\.env is neither read nor changed: the settings look for .env in the working folder,
   and the API runs from backend\src, which has none.
-- Demo mode is off. AI is off unless -OllamaAI is given.
+- Demo mode is off. AI is off unless -OllamaAI or -ClaudeAI is given (not both).
 
 .PARAMETER CheckOnly
 Run every check, including both database logins, but do not start the API.
@@ -24,14 +24,24 @@ Turn AI on with the local Ollama model qwen3:4b at http://127.0.0.1:11434 (loopb
 API key, no fallback to Claude). Ollama must be running with the model installed. The
 organization's own AI switch must also be on for the AI Copilot to appear.
 
+.PARAMETER ClaudeAI
+Turn AI on with Claude, the evaluated provider. Asks for your Anthropic API key at a hidden
+prompt, after the two database passwords. The key goes only into the environment of the check
+and the API process: it is never printed, saved or passed as an argument, and inherited
+ANTHROPIC_* variables (ANTHROPIC_BASE_URL included) never reach the API. Claude calls are paid.
+The organization's own AI switch must also be on.
+
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1
 
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1 -OllamaAI
+
+.EXAMPLE
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local-api.ps1 -ClaudeAI
 #>
 [CmdletBinding()]
-param([switch]$CheckOnly, [switch]$OllamaAI)
+param([switch]$CheckOnly, [switch]$OllamaAI, [switch]$ClaudeAI)
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -53,10 +63,10 @@ $InheritedVariablesRemoved =
     '^(G1CRM_|PG|ANTHROPIC_|UVICORN_|PYTHON|WEB_CONCURRENCY$|FORWARDED_ALLOW_IPS$)'
 
 function ConvertFrom-PasswordPrompt {
-    param([System.Security.SecureString]$Value, [string]$Label)
+    param([System.Security.SecureString]$Value, [string]$Label, [string]$Noun = 'password')
 
     if ($null -eq $Value -or $Value.Length -eq 0) {
-        throw "No password was entered for $Label. The API was not started."
+        throw "No $Noun was entered for $Label. The API was not started."
     }
     $pointer = [IntPtr]::Zero
     try {
@@ -70,7 +80,7 @@ function ConvertFrom-PasswordPrompt {
     }
     # Ctrl+V at a hidden prompt can enter a control character instead of the clipboard text.
     if ($plain -match '[\x00-\x1F\x7F]') {
-        throw ("The password for $Label contains a control character. Paste with a right-click " +
+        throw ("The $Noun for $Label contains a control character. Paste with a right-click " +
             'instead of Ctrl+V, or type it. The API was not started.')
     }
     return $plain
@@ -82,6 +92,17 @@ function Read-LoginPassword {
     $secure = Read-Host -Prompt "Password for $Role" -AsSecureString
     try {
         return ConvertFrom-PasswordPrompt -Value $secure -Label $Role
+    }
+    finally {
+        if ($null -ne $secure) { $secure.Dispose() }
+    }
+}
+
+function Read-AnthropicKey {
+    # The value is checked only for presence and control characters, never shown or logged.
+    $secure = Read-Host -Prompt 'Anthropic API key' -AsSecureString
+    try {
+        return ConvertFrom-PasswordPrompt -Value $secure -Label 'Claude' -Noun 'API key'
     }
     finally {
         if ($null -ne $secure) { $secure.Dispose() }
@@ -133,7 +154,7 @@ function New-JwtSigningKey {
 }
 
 function New-ApiEnvironment {
-    param([string]$AppPassword, [string]$AuthPassword, [string]$SigningKey)
+    param([string]$AppPassword, [string]$AuthPassword, [string]$SigningKey, [string]$AnthropicKey)
 
     $environment = @{
         G1CRM_ENVIRONMENT      = 'development'
@@ -155,6 +176,11 @@ function New-ApiEnvironment {
         $environment['G1CRM_OLLAMA_BASE_URL'] = $OllamaUrl
         $environment['G1CRM_OLLAMA_MODEL'] = $OllamaModel
     }
+    if ($ClaudeAI) {
+        $environment['G1CRM_AI_ENABLED'] = 'true'
+        $environment['G1CRM_AI_PROVIDER'] = 'claude'
+        $environment['G1CRM_ANTHROPIC_API_KEY'] = $AnthropicKey
+    }
     return $environment
 }
 
@@ -172,7 +198,14 @@ function Get-OllamaProblem {
     return $null
 }
 
-function Get-CheckArguments { return '"' + $CheckScript + '"' }
+function Get-AIMode {
+    if ($ClaudeAI) { return 'claude' }
+    if ($OllamaAI) { return 'ollama' }
+    return 'off'
+}
+
+# The AI mode is not a secret; the check refuses any AI setting that does not match it.
+function Get-CheckArguments { return '"' + $CheckScript + '" --ai ' + (Get-AIMode) }
 
 function Get-ApiArguments {
     return "-m uvicorn --factory g1crm.api.app:create_app --host $ApiHost --port $ApiPort"
@@ -186,6 +219,9 @@ function Test-PortInUse {
 }
 
 function Assert-Prerequisites {
+    if ($ClaudeAI -and $OllamaAI) {
+        throw 'Choose -ClaudeAI or -OllamaAI, not both. The API was not started.'
+    }
     if (-not (Test-Path -LiteralPath $PythonPath -PathType Leaf)) {
         throw "Python was not found at $PythonPath. Create the virtual environment first (README)."
     }
@@ -207,15 +243,24 @@ function Assert-Prerequisites {
 
 function Start-LocalApi {
     Assert-Prerequisites
-    $ai = if ($OllamaAI) { "AI on: local Ollama $OllamaModel" } else { 'AI off' }
+    $ai = switch (Get-AIMode) {
+        'claude' { 'AI on: Claude (paid Anthropic API)' }
+        'ollama' { "AI on: local Ollama $OllamaModel" }
+        default { 'AI off' }
+    }
     Write-Host "Database: $DatabaseName on 127.0.0.1 ($ai, demo mode off)"
 
     $environment = $null
     try {
+        $appPassword = Read-LoginPassword 'crm_app'
+        $authPassword = Read-LoginPassword 'crm_auth'
+        $anthropicKey = if ($ClaudeAI) { Read-AnthropicKey } else { '' }
         $environment = New-ApiEnvironment `
-            -AppPassword (Read-LoginPassword 'crm_app') `
-            -AuthPassword (Read-LoginPassword 'crm_auth') `
-            -SigningKey (New-JwtSigningKey)
+            -AppPassword $appPassword `
+            -AuthPassword $authPassword `
+            -SigningKey (New-JwtSigningKey) `
+            -AnthropicKey $anthropicKey
+        $appPassword = $authPassword = $anthropicKey = $null
 
         Write-Host 'Checking the settings and both database logins (read-only)...'
         $check = New-ChildProcess -Arguments (Get-CheckArguments) -Environment $environment

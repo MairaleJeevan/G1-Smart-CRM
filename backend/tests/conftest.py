@@ -23,9 +23,9 @@ FAKE_DB_SETTINGS: dict[str, Any] = {
 def make_settings(**overrides: Any) -> Settings:
     """Settings for unit tests: ignores the developer's .env file."""
     values: dict[str, Any] = {
-    "environment": Environment.TEST,
-    "demo_mode": False,
-    "ai_enabled": False,
-    **overrides,
-}
+        "environment": Environment.TEST,
+        "demo_mode": False,
+        "ai_enabled": False,
+        **overrides,
+    }
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]

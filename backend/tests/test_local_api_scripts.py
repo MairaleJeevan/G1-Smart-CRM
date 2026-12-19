@@ -29,6 +29,7 @@ THROWAWAY: Final = "g1crm_f3a_throwaway_20261214"
 DEVELOPMENT: Final = "g1_smart_crm_dev"
 APP_PASSWORD: Final = "fake app pass\"word' $x `n é"  # quoting must not matter
 AUTH_PASSWORD: Final = "fake-auth-password"
+CLAUDE_KEY: Final = "fake-claude-key-$x `n"  # quoting must not matter
 REFUSED: Final = {
     "G1CRM_DB_NAME": DEVELOPMENT,
     "G1CRM_DB_USER": "g1crm_dev",
@@ -60,7 +61,8 @@ $out = $PSScriptRoot
 function Read-Host {
     param([string]$Prompt, [switch]$AsSecureString)
     if (-not $AsSecureString) { throw 'the prompt is not hidden' }
-    $value = if ($Prompt -match 'crm_auth') { $env:TEST_AUTH } else { $env:TEST_APP }
+    $value = if ($Prompt -match 'crm_auth') { $env:TEST_AUTH }
+        elseif ($Prompt -match 'Anthropic') { $env:TEST_KEY } else { $env:TEST_APP }
     if ($value -eq 'NULL') { return $null }
     $secure = New-Object System.Security.SecureString
     if ($value) { foreach ($c in $value.ToCharArray()) { $secure.AppendChar($c) } }
@@ -95,6 +97,7 @@ class Launcher:
         *,
         check_exit: int = 0,
         overrides: str = "",
+        key: str = CLAUDE_KEY,
     ) -> "subprocess.CompletedProcess[str]":
         driver = self.root / "driver.ps1"
         driver.write_text(DRIVER.replace("__OVERRIDES__", overrides), encoding="ascii")
@@ -106,6 +109,9 @@ class Launcher:
             "TEST_PYTHON": sys.executable,
             "TEST_APP": app,
             "TEST_AUTH": auth,
+            "TEST_KEY": key,
+            "ANTHROPIC_API_KEY": "inherited-anthropic-secret",
+            "ANTHROPIC_BASE_URL": "http://inherited.example",
             "TEST_CHECK": str(check_exit),
         }
         assert POWERSHELL is not None
@@ -190,6 +196,79 @@ def test_ollama_ai_adds_only_the_local_provider(launcher: Launcher) -> None:
     assert (api["name"], api["user"], api["migrate"]) == (THROWAWAY, "crm_app", False)
     assert "ANTHROPIC_API_KEY" not in api["env"] and "G1CRM_ANTHROPIC_API_KEY" not in api["env"]
     assert "AI on: local Ollama qwen3:4b" in result.stdout
+
+
+@windows_only
+def test_claude_ai_puts_the_prompted_key_only_into_the_child_environment(
+    launcher: Launcher,
+) -> None:
+    result = launcher.run(overrides="$ClaudeAI = $true")
+
+    assert result.returncode == 7, result.stdout + result.stderr
+    api, check = launcher.recorded("api"), launcher.recorded("check")
+    assert api is not None and check is not None
+    given = {k: v for k, v in api["env"].items() if k.startswith(("G1CRM_AI", "G1CRM_OLLAMA"))}
+    assert given == {"G1CRM_AI_ENABLED": "true", "G1CRM_AI_PROVIDER": "claude"}
+    assert api["env"]["G1CRM_ANTHROPIC_API_KEY"] == CLAUDE_KEY  # not the inherited one
+    assert check["env"]["G1CRM_ANTHROPIC_API_KEY"] == CLAUDE_KEY
+    assert not [name for name in api["env"] if name.startswith("ANTHROPIC_")]
+    assert (api["ai"], api["provider"], api["demo"]) == (True, "claude", False)
+    assert (api["name"], api["user"], api["migrate"]) == (THROWAWAY, "crm_app", False)
+    output = result.stdout + result.stderr
+    assert CLAUDE_KEY not in output
+    assert CLAUDE_KEY not in " ".join(api["argv"]) + " ".join(check["argv"])
+    assert "AI on: Claude" in result.stdout
+    assert "PARENT CHANGED" not in output
+
+
+@windows_only
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [("", "No API key was entered for Claude"), ("\x16", "Claude contains a control character")],
+)
+def test_claude_ai_without_a_usable_key_stops_the_start(
+    launcher: Launcher, key: str, message: str
+) -> None:
+    result = launcher.run(overrides="$ClaudeAI = $true", key=key)
+
+    assert result.returncode == 1
+    assert message in result.stdout
+    assert launcher.recorded("check") is None and launcher.recorded("api") is None
+
+
+@windows_only
+def test_claude_and_ollama_together_stop_before_any_prompt(launcher: Launcher) -> None:
+    result = launcher.run("", "", overrides="$ClaudeAI = $true\n$OllamaAI = $true", key="")
+
+    assert result.returncode == 1
+    assert "Choose -ClaudeAI or -OllamaAI, not both" in result.stdout
+    assert launcher.recorded("check") is None and launcher.recorded("api") is None
+
+
+@windows_only
+@pytest.mark.parametrize(
+    ("switches", "mode"),
+    [("", "off"), ("$OllamaAI = $true", "ollama"), ("$ClaudeAI = $true", "claude")],
+)
+def test_the_check_is_told_which_ai_mode_to_expect(
+    tmp_path: Path, switches: str, mode: str
+) -> None:
+    probe = tmp_path / "probe.ps1"
+    probe.write_text(
+        f'. "{LAUNCHER}"\n{switches}\nWrite-Output (Get-CheckArguments)', encoding="ascii"
+    )
+    assert POWERSHELL is not None
+    result = subprocess.run(  # noqa: S603 - a fixed program and a file of this test
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith(f'check_local_api.py" --ai {mode}')
 
 
 @windows_only
@@ -310,7 +389,45 @@ def test_the_launchers_settings_are_accepted() -> None:
 def test_local_ollama_ai_is_accepted() -> None:
     ollama = make_settings(**GOOD, ai_enabled=True, ai_provider="ollama")
 
-    assert check_local_api.settings_problems(ollama) == []
+    assert check_local_api.settings_problems(ollama, "ollama") == []
+
+
+def test_claude_ai_is_accepted_only_with_a_key_and_when_asked_for() -> None:
+    claude = make_settings(**GOOD, ai_enabled=True, ai_provider="claude", anthropic_api_key="k")
+
+    assert check_local_api.settings_problems(claude, "claude") == []
+    assert check_local_api.settings_problems(claude, "off") != []
+    assert check_local_api.settings_problems(claude, "ollama") != []
+
+
+@pytest.mark.parametrize(
+    ("mode", "change"),
+    [
+        ("off", {"ai_enabled": True, "ai_provider": "ollama"}),
+        ("ollama", {}),
+        ("ollama", {"ai_enabled": True, "ai_provider": "claude"}),
+        ("ollama", {"ai_enabled": True, "ai_provider": "ollama", "anthropic_api_key": "k"}),
+        ("claude", {}),
+        ("claude", {"ai_enabled": True, "ai_provider": "claude"}),
+        ("claude", {"ai_enabled": True, "ai_provider": "ollama", "anthropic_api_key": "k"}),
+        ("claude", {"ai_provider": "claude", "anthropic_api_key": "k"}),
+    ],
+)
+def test_ai_settings_must_match_the_requested_mode(
+    mode: str, change: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def connect(*_: object) -> list[str]:
+        raise AssertionError("refused settings must never reach a connection")
+
+    monkeypatch.setattr(check_local_api, "Settings", lambda: make_settings(**{**GOOD, **change}))
+    monkeypatch.setattr(check_local_api, "login_problems", connect)
+
+    assert check_local_api.main(["--ai", mode]) == 1
+
+
+def test_an_unknown_ai_mode_is_refused() -> None:
+    with pytest.raises(SystemExit):
+        check_local_api.main(["--ai", "openai"])
 
 
 @pytest.mark.parametrize(

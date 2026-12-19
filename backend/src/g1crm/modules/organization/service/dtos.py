@@ -62,6 +62,23 @@ class OrganizationView(OrganizationSummary):
     updated_at: datetime
 
 
+class AISettingsView(_View):
+    """ORG-API-03, 04: the organization's AI switch (ORG-09) and ideal customer profile."""
+
+    ai_enabled: bool
+    ideal_customer_profile: str | None
+    updated_at: datetime
+
+
+class AISettingsUpdate(PatchInput):
+    """ORG-API-04. ``ai_enabled`` may be left out but never sent as ``null``."""
+
+    required_fields: ClassVar[tuple[str, ...]] = ("ai_enabled",)
+
+    ai_enabled: bool | None = None
+    ideal_customer_profile: OptionalText2000 = None
+
+
 class ClosureView(_View):
     """ORG-API-06. Requesting and cancelling closure need the functions of revision 0012."""
 

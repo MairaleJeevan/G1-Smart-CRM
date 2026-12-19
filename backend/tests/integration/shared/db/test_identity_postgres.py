@@ -386,3 +386,52 @@ async def test_http_logout_ends_the_session_on_the_next_request(
     assert logout.status_code == 204
 
     assert (await client.get("/api/v1/users/me", headers=bearer)).status_code == 401
+
+
+AI_SETTINGS = "/api/v1/organization/ai-settings"
+
+
+@pytest.mark.asyncio
+async def test_http_ai_settings_change_only_the_callers_organization(
+    client: httpx.AsyncClient, accounts: Tenants
+) -> None:
+    """ORG-API-03, 04 over RLS: Org Admin only, version-checked, and only the caller's own
+    organization changes."""
+    acme, rival = accounts
+    admin = await sign_in(client, acme.admin)
+    current = await client.get(AI_SETTINGS, headers=admin)
+    assert current.status_code == 200, current.text
+    before = current.json()["data"]
+    assert set(before) == {"ai_enabled", "ideal_customer_profile", "updated_at"}
+    assert before["ai_enabled"] is False
+
+    stale = await client.patch(
+        AI_SETTINGS,
+        headers=admin,
+        json={"ai_enabled": True, "expected_updated_at": "2020-01-01T00:00:00Z"},
+    )
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "stale_record"
+
+    changed = await client.patch(
+        AI_SETTINGS,
+        headers=admin,
+        json={"ai_enabled": True, "expected_updated_at": before["updated_at"]},
+    )
+    assert changed.status_code == 200, changed.text
+    after = changed.json()["data"]
+    assert after["ai_enabled"] is True and after["updated_at"] != before["updated_at"]
+    status = await client.get("/api/v1/ai/status", headers=admin)
+    assert status.json()["data"]["organization_enabled"] is True
+
+    executive = await sign_in(client, acme.executive)
+    assert (await client.get(AI_SETTINGS, headers=executive)).status_code == 403
+    refused = await client.patch(
+        AI_SETTINGS,
+        headers=executive,
+        json={"ai_enabled": False, "expected_updated_at": after["updated_at"]},
+    )
+    assert refused.status_code == 403
+
+    other = await sign_in(client, rival.admin)
+    theirs = await client.get(AI_SETTINGS, headers=other)
+    assert theirs.status_code == 200 and theirs.json()["data"]["ai_enabled"] is False

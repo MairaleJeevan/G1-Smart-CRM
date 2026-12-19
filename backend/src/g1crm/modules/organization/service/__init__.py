@@ -1,6 +1,8 @@
 """Public package of the organization module (LLD 1.2): the only one other modules may import."""
 
 from g1crm.modules.organization.service.dtos import (
+    AISettingsUpdate,
+    AISettingsView,
     AssignPurpose,
     ClosureView,
     OrganizationSettingsUpdate,
@@ -38,6 +40,8 @@ from g1crm.modules.organization.service.interface import (
 from g1crm.modules.organization.service.ownership import resolve_creation_owner
 
 __all__ = [
+    "AISettingsUpdate",
+    "AISettingsView",
     "AssignPurpose",
     "ClosureView",
     "CurrencyUsagePort",

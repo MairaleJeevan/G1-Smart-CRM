@@ -167,14 +167,18 @@ Use this instead of setting `$env:G1CRM_...` by hand. It works in Windows PowerS
 
 What the API script guarantees:
 - The database is fixed to the approved throwaway database on this computer. There is no parameter for it and no fallback. `check_local_api.py` refuses any other name before connecting, then confirms each login and the bootstrap marker with read-only queries.
-- The API process gets only its own settings. Inherited `G1CRM_*` and `PG*` variables, including a migration login, are removed, and `.env` is neither read nor changed. AI and demo mode are off.
-- Passwords and the signing key are never printed, saved or passed as arguments. The key is new on every start, so access tokens from an earlier run stop working.
+- The API process gets only its own settings. Inherited `G1CRM_*` and `PG*` variables, including a migration login, and every `ANTHROPIC_*` variable are removed, and `.env` is neither read nor changed. Demo mode is off. AI is off unless you add `-OllamaAI` (local model, free) or `-ClaudeAI` (paid); not both.
+- Passwords, the signing key and the Anthropic key are never printed, saved or passed as arguments. The key is new on every start, so access tokens from an earlier run stop working.
 
 Add `-CheckOnly` to run the checks without starting the API.
+
+Add `-ClaudeAI` to turn AI on with Claude. After the two database passwords it asks for your Anthropic API key at a hidden prompt; the key goes only into the check and the API process, never into `backend\.env`. Every AI request is then a paid Anthropic call. The AI Copilot also needs the organization's own switch: an Org Admin turns it on with `PATCH /api/v1/organization/ai-settings` (or in the frontend's AI settings), and `GET /api/v1/ai/status` then shows `organization_enabled` = `true`.
 
 | Message | What to do |
 |---|---|
 | `No password was entered` or `contains a control character` | Run it again; paste with a right-click, or type the password |
+| `No API key was entered for Claude` | Run it again and paste the key with a right-click |
+| `Choose -ClaudeAI or -OllamaAI, not both` | Pick one AI provider |
 | `Port 8000 is already in use` | Stop the other API window with `Ctrl+C` |
 | `PostgreSQL refused the password` | The password does not match that role in PostgreSQL |
 | `/api/v1` answers 404 | The API was started some other way, without the sign-in settings; use the script |
